@@ -118,7 +118,7 @@ export function HopPane(props: Props) {
   return (
     <section className="pane" aria-labelledby={`pane-${hop.id}`} ref={(el) => props.registerPane(paneIndex, el)}>
       <header className="pane__header">
-        <h2 className="pane__title" id={`pane-${hop.id}`}>
+        <h2 className="pane__title" id={`pane-${hop.id}`} title={hop.title}>
           {hop.title}
         </h2>
         <p className="pane__logical" title={iface.logicalName}>

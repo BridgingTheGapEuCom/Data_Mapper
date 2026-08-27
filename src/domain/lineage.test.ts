@@ -154,7 +154,7 @@ describe('computeLineage across a fan-out', () => {
     const lineage = computeLineage(fanout, seed)
 
     expect(describeLineage(fanout, seed, lineage)).toBe(
-      'x-correlation-id in Composed Service (orchestrator) maps to 4 fields across 5 systems.',
+      'x-correlation-id in Composed Service maps to 4 fields across 5 systems.',
     )
   })
 })

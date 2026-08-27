@@ -134,7 +134,7 @@ const hops: Hop[] = [
   },
   {
     id: 'channel',
-    title: 'Dedicated Service (channel layer)',
+    title: 'Dedicated Service',
     role: 'intermediary',
     interface: {
       logicalName: 'channel.systema.onboarding',
@@ -153,7 +153,7 @@ const hops: Hop[] = [
   },
   {
     id: 'composition',
-    title: 'Composed Service (orchestrator)',
+    title: 'Composed Service',
     role: 'intermediary',
     interface: {
       logicalName: 'composition.onboarding',

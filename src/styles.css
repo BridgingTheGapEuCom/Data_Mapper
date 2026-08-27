@@ -380,6 +380,11 @@ body {
   font-size: 12px;
   font-weight: 600;
   line-height: 1.3;
+  /* One line, always. The header height is fixed so rows stay aligned across
+     columns, so a wrapping title would push the URI onto the first field row. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .pane__logical {
