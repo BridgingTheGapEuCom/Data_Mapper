@@ -1,36 +1,104 @@
-# Overview
-Simple web tool to provide integration architects with the ability to create mockings/ and models for their needs in an extremely easily digestible way.
+# Integration Data Mapper
 
-One use case: We can click a field and easily see how it flows through the system. 
+**Read a data mapping the way you read a diagram, not a spreadsheet.**
 
-@Data Mapper PoC.docx contains a lot of useful context. 
-@Blank Data Mapping.xlsx is useful for data examples
-\mapper screenshots\ directory contains ways other software has address the readability of data mappings. We hope to use these as inspiration not a direct copy. 
+A lightweight tool for integration architects to define and trace how data flows between systems.
+Click a field → see every hop it touches, end to end.
 
-1. Scope of data needed to be captured
-- Relationship between two or more models
-- Mapping of individual attributes
-- Functional transformation on attributes and objects (iteration, concat, loops, splitting text/parsing)
-- Cardinality of child objects and attributes in a tree
-- Simple or Complex Types
-- Namespaces
-- Attribute restrictions, enumerations, field length
-- Comments
-- Sample data per attribute
-- Mapping rules (IFs)
-- IsSensitive flag for masking
-- Metadata
-    - Standard protocols headers/metadata (HTTP/JMS/AMQP/SMF/MQTT/JDBC)
-    - Custom metadata
-- Error handling data/metadata
-- Interface name / identifier
-    - Application implementing this model
-    - Path/URI
-- Interface type
-    - Communication mode (sync/async)
-    - Protocol type
-    - Payload formatting (JSON/XML/CSV/blob(CDATA))
+It replaces the `Blank Data Mapping.xlsx` workflow: same information, actually navigable.
 
+## Status
 
-2. Accessibility
-- WCAG Compliance
+Slice 1 of 8 — read-only chain view with field lineage, running on a bundled fixture.
+No editing, no persistence yet. Roadmap in [PLAN.md](PLAN.md).
+
+```bash
+npm install
+npm run dev     # http://localhost:5173
+npm test        # 15 tests
+```
+
+## Why not just a web app
+
+Some target environments won't accept hosted web apps. So the build is deliberately boring —
+a static SPA with no server — and ships three ways from one codebase:
+
+| Mode | Status |
+|---|---|
+| Hosted static files | works today |
+| Single-file offline HTML, opens from `file://` | slice 3 |
+| Desktop binary (Tauri, ~5 MB) | slice 8 |
+
+## Two decisions worth knowing
+
+**DOM + SVG, never `<canvas>`.** Canvas can't be made accessible without rebuilding everything the
+browser already gives you. WCAG 2.2 AA is a per-slice gate here, not a cleanup task.
+
+**Files, not a database.** Mappings are YAML in git. Diffable, reviewable, no shared server.
+
+## What it captures
+
+**Structure** — relationships between models · per-attribute mapping · cardinality of child objects ·
+simple and complex types · namespaces
+
+**Rules** — transformations (iterate, concat, loop, split, parse) · conditional mapping (IFs) ·
+restrictions, enumerations, field length
+
+**Context** — comments · sample data per attribute · `isSensitive` flag for masking
+
+**Interfaces** — logical name and owning application · path/URI · sync vs async ·
+protocol (REST/SOAP/JMS/JDBC/AMQP/MQTT/SMF) · payload format (JSON/XML/CSV/blob)
+
+**Metadata** — standard protocol headers (HTTP/JMS/AMQP/SMF/MQTT/JDBC) · custom metadata ·
+error-handling data
+
+## Layout
+
+```
+src/domain/     pure logic — the dm/v1 types, lineage traversal, tree flattening
+src/ui/         ChainView, HopPane, Inspector, Ribbons
+src/fixtures/   sample project, hand-converted from the spreadsheet
+```
+
+## Driving it
+
+The fixture is the spreadsheet's `Ex. async JMSRESTJDBC` chain: CRM → 3 Mulesoft layers → billing
+system over JDBC.
+
+- **Click any field** to trace it. Click again, or `Esc`, to clear.
+- **Scope picker is breadcrumbed** — `Request | Response` › `Positive | Error` › `Payload | Headers`.
+  An error is a *case of a response*, matching the spreadsheet's `POSITIVE CASE` / `ERROR CASE` rows,
+  so the Error tab only appears under Response. Empty channels are struck through and disabled.
+- Response and error ribbons are **dashed and run right-to-left** — traffic flowing back.
+- **Keyboard:** `↑` `↓` move, `→` `←` expand and collapse, `←` on a leaf jumps to its parent,
+  `Enter` traces, `Tab` moves between systems, `/` focuses the filter.
+- Worth a look: trace `POSTAL` in the billing system — it walks back to `addresses/postalCode` and
+  surfaces the one non-trivial rule, `postalCode[type=BILLING] → POSTAL`, with 3 passthroughs
+  collapsed out of the way.
+
+Lighthouse accessibility: 100. Dimming untraced rows never drops text below 4.5:1 — the type badges
+drop out instead of the text fading.
+
+## Fixture fidelity
+
+Field names, types, cardinalities, restrictions and mapping rules are transcribed from the
+spreadsheet. Two readings were judgement calls:
+
+- Sheet row 29 has a stray `contact: Object` whose children use `contactInformation` paths (row 30+).
+  Modelled as `contactInformation`.
+- JMS and HTTP headers that share a spreadsheet row (`JMSCorrelationID` / `client_id`) are treated as
+  layout coincidence, not a mapping. Only same-name headers are linked.
+
+## Reference material
+
+| File | What it's for |
+|---|---|
+| `Data Mapper PoC.docx` | Mapping syntax, folder structure, function list |
+| `Blank Data Mapping.xlsx` | The artifact being replaced — and the S4 importer target |
+| `data mapper` (draw.io) | 2D canvas mockup for the eventual canvas view |
+| `mapper screenshots/` | How other tools solved readability — inspiration, not a template |
+
+## Not in v1
+
+Executing mappings at runtime · multi-user collaboration · auth · code generation for
+Mule/Camel/BizTalk · remote `$ref` resolution.

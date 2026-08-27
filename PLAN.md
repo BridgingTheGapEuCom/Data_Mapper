@@ -1,0 +1,183 @@
+# Implementation Plan — Integration Data Mapper
+
+## The point
+
+Build a **local-first, file-based data mapping tool** that replaces the `Blank Data Mapping.xlsx`
+workflow. One codebase, three delivery modes (hosted web, single-file offline HTML, desktop binary)
+so it works in govt environments. North-star interaction: **click a field → see how it flows through
+every hop.**
+
+## Source context
+
+| Source | What it gives us |
+|---|---|
+| `README.md` | Scope of captured data, WCAG requirement, "web app *or maybe not*", lightweight |
+| `Data Mapper PoC.docx` | Model/mapping syntax, folder structure, function list, horizontal/vertical layout rules |
+| `Blank Data Mapping.xlsx` | The real-world artifact being replaced — 5 hops × 9 columns, section layout, picklists |
+| `data mapper` (draw.io) | 2D canvas mockup: alternating model / mapping / model layers, REQ/RES × Payload/Metadata/Error |
+| docx `image1.png` | Legacy mapper tree UI — type icons, italics for optional |
+
+**Missing:** README points at a `mapper screenshots/` directory that is not in the repo. Need it before
+the canvas view slice (S7).
+
+---
+
+## Architecture decisions
+
+| Decision | Choice | Why |
+|---|---|---|
+| Runtime | Static SPA, **no server** | Air-gap friendly; nothing to accredit; "as lightweight as possible" |
+| Stack | Vite + React + TypeScript | Node 22 already local; smallest viable toolchain |
+| Rendering | **DOM + SVG overlay, never `<canvas>`** | Canvas is a WCAG dead end; DOM gives us free semantics + keyboard |
+| State | Small immutable store (zustand) | Undo/redo comes free from snapshotting |
+| Model format | OpenAPI 3.1 `components.schemas` (YAML) | Mandated by the PoC doc; interoperable |
+| Mapping format | New YAML DSL + JSON Schema (ajv) | Git-diffable = "save as syntax for versioning" |
+| Persistence | File System Access API → zip import/export fallback | Real folder workspace where supported, works everywhere else |
+| Desktop | Tauri, deferred to S8 | ~5 MB binary vs Electron's ~120 MB. **Rust is not installed locally — needs setup** |
+
+### Delivery modes (same bundle)
+
+1. **Hosted** — static files behind any web server.
+2. **Offline single-file HTML** — inlined bundle, opens from `file://`, project in/out via zip. This is
+   the interim govt answer, available from S3.
+3. **Desktop (Tauri)** — real `/workspace` folder access. S8.
+
+---
+
+## Data model
+
+Mirrors the PoC doc's folder structure exactly:
+
+```
+workspace/{project}/models/**.yaml      # OpenAPI schemas, tagged payload|metadata|error
+workspace/{project}/mappings/*.yaml     # mapping definitions
+workspace/{project}/project.yaml        # manifest
+```
+
+Mapping file sketch:
+
+```yaml
+apiVersion: dm/v1
+kind: Mapping
+name: eshop.order → billingsys
+hops:                                   # vertical layers, consumer → provider
+  - id: consumer
+    role: consumer                      # consumer | intermediary | provider
+    interface:
+      logicalName: crm.customer
+      protocol: JMS                     # REST|SOAP|JMS|JDBC|AMQP|MQTT|SMF
+      mode: async                       # sync | async
+      payloadFormat: json               # json|xml|csv|blob
+      uri: /customers
+      method: POST
+    channels:                           # horizontal axis
+      request:  { payload: models/…#/Order, metadata: models/jms/headers.yaml#/H }
+      response: { payload: …, metadata: …, error: … }
+links:                                  # exactly one per adjacent hop pair per channel
+  - from: consumer
+    to: eapi
+    channel: request.payload
+    rules:
+      - from: ["$.orderItem[*].basePrice"]
+        to: "$.lines[*].amount"
+        targeting: for-each              # one-to-one | if-else | for-each
+        when: "$.status == 'ACTIVE'"     # optional guard (the spreadsheet's "Mapping Rules")
+        transform: [{ fn: concat, args: { separator: " " } }]
+        note: free text
+variables: [{ name: correlationId, scope: instance }]
+layout: { hops: { consumer: { x: 0, y: 0 } } }
+```
+
+**Invariant from the PoC doc:** two models can never be adjacent — a mapping always separates them.
+Enforce in the schema validator, not just the UI.
+
+Per-attribute fields carried from the spreadsheet: `path`, `field`, `dataType`, `restriction/regex/length`,
+`nillable`, `sensitive`, `cardinality (min/max)`, `comment`, `sample`.
+
+---
+
+## Vertical slices
+
+Each slice is independently demoable. Ensemble-friendly: small, test-first.
+
+### S1 — Chain view + field lineage ★ north star
+- Bundled fixture project (hand-converted from the xlsx `Ex. async JMSRESTJDBC` sheet).
+- N-hop columns × field rows, grouped: `URI PARAMS / QUERY PARAMS / HEADERS / PAYLOAD`, sectioned
+  `REQUEST / RESPONSE-positive / RESPONSE-error`.
+- **Click a field → highlight its full path across all hops, dim the rest.**
+- Read-only. No persistence. No editing.
+- *Done when:* an architect can trace `basePrice → amount` across 5 hops by clicking once.
+
+### S2 — Model tree + import
+- Tree renderer with type indicator, cardinality, optional, sensitive, nillable (legacy-icon parity).
+- Import OpenAPI YAML; **generate model from example JSON/XML** (a documented PoC function).
+- Local `$ref` resolution only — no remote fetch.
+
+### S3 — Persistence + offline build
+- Save/load workspace via File System Access API; zip fallback.
+- `dm/v1` JSON Schema + ajv validation with human-readable errors.
+- Ship the single-file offline HTML build.
+
+### S4 — xlsx importer
+- Read the existing `Blank Data Mapping.xlsx` layout → `dm/v1` project.
+- This is the adoption path — teams arrive with spreadsheets, not YAML.
+
+### S5 — Mapping editing
+- Create/edit rules; targeting behaviours (1:1, if/else, for-each).
+- Transform pipeline: trim, concat, substring, cast, string search, tokenize, parse/render (CDATA),
+  hex/base64 encode+decode, custom-annotated.
+- Comments, sample data, mapping rules (IFs).
+
+### S6 — Metadata, error, variables
+- Protocol header picklists (HTTP req/res, JMS) seeded from the xlsx `Picklists` sheet.
+- Error-case channel, runtime-generated variables, `isSensitive` masking in the UI.
+
+### S7 — Canvas view
+- The draw.io 2D layout: alternating model/mapping layers, user-positioned, saved to `layout`.
+- **Blocked on the missing `mapper screenshots/` directory.**
+
+### S8 — Exports + desktop
+- Save as PNG/SVG; generate example payload from model; generate OpenAPI spec from model + mapping.
+- Tauri packaging (requires Rust toolchain install).
+
+---
+
+## Accessibility (cross-cutting, gated per slice)
+
+Target **WCAG 2.2 AA**. This is why the rendering decision is DOM-first.
+
+- Chain view = real table semantics; trees = `role="tree"` with roving tabindex.
+- Lineage never signalled by color alone — add a visible marker + `aria-current`.
+- Lineage results announced through a live region ("`basePrice` maps to 4 fields across 5 hops").
+- Full keyboard path for every mouse action; visible focus everywhere.
+- Gate: `axe-core` in Playwright, zero serious/critical violations, per slice.
+
+## Testing
+
+- Vitest + Testing Library for units and component behaviour.
+- Playwright + axe for the a11y gate and the lineage interaction.
+- Golden-file tests on the mapping serializer — round-trip stability matters for git diffs.
+
+## Non-goals for v1
+
+Executing mappings at runtime · server/multi-user collaboration · auth · code generation for
+Mule/Camel/BizTalk · remote `$ref` resolution.
+
+## Risks
+
+| Risk | Mitigation |
+|---|---|
+| Canvas-based UI would sink WCAG | DOM+SVG only, decided up front |
+| 5-hop × 100-field views get unreadable | Lineage filtering is S1, not an afterthought |
+| xlsx variants differ per team | S4 importer reports unmapped columns instead of guessing |
+| File System Access API is Chromium-only | Zip fallback in the same slice |
+| Tauri needs Rust, not installed | Desktop deferred to S8; single-file HTML covers air-gap sooner |
+
+## Open questions
+
+1. Where is `mapper screenshots/`? Needed for S7.
+2. Which govt environments specifically — does "no web apps" mean no hosted URL, or no browser at all?
+   (Changes whether S8 is optional or mandatory.)
+3. Is the xlsx column layout stable across teams, or does S4 need to be configurable?
+4. Single-user files-in-git, or is shared editing expected later? Affects whether the format needs
+   stable IDs from day one.
