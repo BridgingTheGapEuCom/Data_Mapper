@@ -16,13 +16,13 @@ single line.
 
 ## Status
 
-Slice 1 of 8 — read-only chain view with field lineage, running on a bundled fixture.
+Slice 1 of 8 — read-only chain view with field lineage, running on bundled fixtures.
 No editing, no persistence yet. Roadmap in [PLAN.md](PLAN.md).
 
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # 15 tests
+npm test        # 42 tests
 ```
 
 ## Why not just a web app
@@ -62,15 +62,25 @@ error-handling data
 ## Layout
 
 ```
-src/domain/     pure logic — the dm/v1 types, lineage traversal, tree flattening
+src/domain/     pure logic — the dm/v1 types, call-graph layering, lineage traversal, tree flattening
 src/ui/         ChainView, HopPane, Inspector, Ribbons
-src/fixtures/   sample project, hand-converted from the spreadsheet
+src/fixtures/   two sample projects — a linear chain and an orchestrator fan-out
 ```
 
 ## Driving it
 
-The fixture is the spreadsheet's `Ex. async JMSRESTJDBC` chain: CRM → 3 Mulesoft layers → billing
+Pick a mapping in the top-left. Two are bundled:
+
+**Linear chain** — the spreadsheet's `Ex. async JMSRESTJDBC`: CRM → 3 Mulesoft layers → billing
 system over JDBC.
+
+**Orchestrated fan-out** — a composed service calling two data services in parallel, each fronting
+its own backing system. Columns four and five hold two systems each, stacked:
+
+```
+System A → channel → composition ─┬─ party adapter   → System B
+                                  └─ billing adapter → System C
+```
 
 - **Click any field** to trace it. Click again, or `Esc`, to clear.
 - **Scope picker is breadcrumbed** — `Request | Response` › `Positive | Error` › `Payload | Headers`.
@@ -79,9 +89,12 @@ system over JDBC.
 - Response and error ribbons are **dashed and run right-to-left** — traffic flowing back.
 - **Keyboard:** `↑` `↓` move, `→` `←` expand and collapse, `←` on a leaf jumps to its parent,
   `Enter` traces, `Tab` moves between systems, `/` focuses the filter.
-- Worth a look: trace `POSTAL` in the billing system — it walks back to `addresses/postalCode` and
-  surfaces the one non-trivial rule, `postalCode[type=BILLING] → POSTAL`, with 3 passthroughs
-  collapsed out of the way.
+- Worth a look on the linear chain: trace `POSTAL` in the billing system — it walks back to
+  `addresses/postalCode` and surfaces the one non-trivial rule, `postalCode[type=BILLING] → POSTAL`,
+  with 3 passthroughs collapsed out of the way.
+- Worth a look on the fan-out: `x-correlation-id` on the composed service (Request › Headers) lights
+  up **both** branches. Then trace `customer/phoneNumber` — it leaves via the *billing* branch only,
+  and the party branch stays dark. That is the question a spreadsheet cannot answer.
 
 Lighthouse accessibility: 100. Dimming untraced rows never drops text below 4.5:1 — the type badges
 drop out instead of the text fading.

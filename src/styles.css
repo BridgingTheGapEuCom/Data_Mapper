@@ -291,17 +291,29 @@ body {
   position: relative;
   display: flex;
   align-items: flex-start;
-  /* Explicit floor rather than min-content: panes grow to fill the viewport,
+  /* Explicit floor rather than min-content: columns grow to fill the viewport,
      gutters give up width first, and the chain only scrolls horizontally once
-     every pane is down to --pane-min-w. --hops is set from the document. */
+     every column is down to --pane-min-w. --stages is set from the document. */
   min-width: calc(
-    var(--hops) * var(--pane-min-w) + (var(--hops) - 1) * var(--gutter-min-w)
+    var(--stages) * var(--pane-min-w) + (var(--stages) - 1) * var(--gutter-min-w)
   );
 }
 
 .gutter {
   flex: 0 1 var(--gutter-w);
   min-width: var(--gutter-min-w);
+}
+
+/* One column of the chain. Usually a single pane; several stacked when an
+   orchestrator fans out into this stage. The flex sizing lives here rather than
+   on .pane so a fanned-out column stays exactly as wide as a plain one. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 0 var(--pane-min-w);
+  min-width: 0;
+  max-width: 330px;
 }
 
 /* Ribbons sit behind the panes, so they can only ever be seen in the gutters.
@@ -342,12 +354,9 @@ body {
 .pane {
   position: relative;
   z-index: 1;
-  /* Grow into spare room, never shrink below the readable minimum. min-width:0
-     stops the widest field name from setting the pane's min-content size and
-     forcing the whole chain to overflow. */
-  flex: 1 0 var(--pane-min-w);
+  /* Width comes from the enclosing .stack. min-width:0 stops the widest field
+     name from setting min-content size and forcing the whole chain to overflow. */
   min-width: 0;
-  max-width: 330px;
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: 8px;

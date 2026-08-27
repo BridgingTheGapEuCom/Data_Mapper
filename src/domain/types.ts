@@ -1,10 +1,14 @@
 /**
  * `dm/v1` — the shape a mapping document takes on disk.
  *
- * Modelled directly on `Blank Data Mapping.xlsx`: a chain of hops (the sheet's
+ * Modelled directly on `Blank Data Mapping.xlsx`: a graph of hops (the sheet's
  * column groups) each carrying a field tree per channel (the sheet's row
- * sections), plus links between adjacent hops (the sheet's "Mapping Rules"
- * column).
+ * sections), the calls between them, plus links between called hops (the
+ * sheet's "Mapping Rules" column).
+ *
+ * The sheet can only draw a straight chain. The model cannot be limited to
+ * that: a process API acting as an orchestrator calls several providers from
+ * one column, so hops form a layered DAG and several can share a column.
  */
 
 export type DataType =
@@ -153,12 +157,37 @@ export type Link = {
   note?: string
 }
 
+/**
+ * One orchestration edge: this system calls that one.
+ *
+ * Kept separate from `Link` for two reasons. A call exists before any field is
+ * mapped through it, so deriving the topology from `links` would make a
+ * not-yet-mapped branch disappear. And when an orchestrator fans out, the
+ * routing decision ("only call the finance system for billable accounts") is a
+ * property of the call itself, not of any one field crossing it.
+ */
+export type Call = {
+  from: string
+  to: string
+  /** Guard on whether the call happens at all — the fan-out routing rule. */
+  when?: string
+  /** Whether sibling calls out of the same hop run together or in order. */
+  mode?: 'parallel' | 'sequential'
+  note?: string
+}
+
 export type MappingDoc = {
   apiVersion: 'dm/v1'
   kind: 'Mapping'
   name: string
   description?: string
   hops: Hop[]
+  /**
+   * The system-level call graph. A plain chain is the degenerate case; an
+   * orchestrator fanning out to several providers is the general one. Column
+   * position is derived from this, never from `hops` array order.
+   */
+  calls: Call[]
   links: Link[]
 }
 

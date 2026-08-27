@@ -73,7 +73,7 @@ hops:                                   # vertical layers, consumer → provider
     channels:                           # horizontal axis
       request:  { payload: models/…#/Order, metadata: models/jms/headers.yaml#/H }
       response: { payload: …, metadata: …, error: … }
-links:                                  # exactly one per adjacent hop pair per channel
+links:                                  # exactly one per called hop pair per channel
   - from: consumer
     to: eapi
     channel: request.payload
@@ -94,6 +94,41 @@ Enforce in the schema validator, not just the UI.
 Per-attribute fields carried from the spreadsheet: `path`, `field`, `dataType`, `restriction/regex/length`,
 `nillable`, `sensitive`, `cardinality (min/max)`, `comment`, `sample`.
 
+### Topology is a DAG, not a chain
+
+The spreadsheet can only draw a straight line. Real integrations do not stay in one: a process API
+acting as an orchestrator calls several APIs in one column, each of which fronts its own backing
+system in the next.
+
+```
+System A → channel → composition ─┬─ party adapter   → System B
+                                  └─ billing adapter → System C
+```
+
+So a document carries an explicit `calls` list — the system-level call graph — and column position is
+*derived* from it, never taken from `hops` order:
+
+```yaml
+calls:
+  - { from: composition, to: partyAdapter, mode: parallel }
+  - { from: composition, to: billingAdapter, mode: parallel, when: "if(billing.creditLimit > 0)" }
+```
+
+| Concern | Where it lives |
+|---|---|
+| Column assignment (longest-path layering) | `layerHops` in `src/domain/graph.ts` |
+| "Adjacent hop" for the two-models invariant | `validateGraph` — one stage apart, both directions |
+| Fan-out routing (which branches run, in what order) | `Call.when` / `Call.mode` |
+| Per-field guards within a branch | `Link.when`, unchanged |
+| Rendering | one column per stage; hops sharing a stage stack as panes |
+
+Lineage needed no change — it was already a graph walk over `hopId::channel`. Fan-in falls out for
+free: two branches can write the same composed field, and tracing that field pulls in both.
+
+Why `calls` is separate from `links` rather than derived from them: a call declared before any field
+is mapped through it would otherwise vanish from the view, and a routing decision belongs to the
+call, not to an arbitrary field crossing it.
+
 ---
 
 ## Vertical slices
@@ -107,6 +142,14 @@ Each slice is independently demoable. Ensemble-friendly: small, test-first.
 - **Click a field → highlight its full path across all hops, dim the rest.**
 - Read-only. No persistence. No editing.
 - *Done when:* an architect can trace `basePrice → amount` across 5 hops by clicking once.
+
+### S1b — Orchestrator fan-out
+- `calls[]` on the document; columns derived by `layerHops`, not by `hops` order.
+- Several hops per column, rendered as stacked panes; `validateGraph` re-defines "adjacent hop".
+- Second fixture: composed service → 2 data services → 2 backing systems.
+- *Done when:* clicking `x-correlation-id` on the orchestrator lights it up in **both** branches, and
+  clicking a field that leaves via one branch leaves the other dark.
+- Still open: a branch filter for when a column holds more than ~3 hops (vertical space runs out).
 
 ### S2 — Model tree + import
 - Tree renderer with type indicator, cardinality, optional, sensitive, nillable (legacy-icon parity).

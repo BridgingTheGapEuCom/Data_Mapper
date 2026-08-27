@@ -1,4 +1,4 @@
-import type { Cardinality, FieldNode, Hop, Link, MappingDoc } from '../domain/types'
+import type { Call, Cardinality, FieldNode, Hop, Link, MappingDoc } from '../domain/types'
 
 /**
  * Transcribed from `Blank Data Mapping.xlsx`, sheet "Ex. async JMSRESTJDBC".
@@ -301,6 +301,17 @@ links.push({
   when: 'if(p.customer.response.headers.status != "201")',
 })
 
+// ---------------------------------------------------------------------------
+// Calls — the sheet's implicit left-to-right adjacency, made explicit.
+// ---------------------------------------------------------------------------
+
+const calls: Call[] = [
+  { from: 'crm', to: 'eapi' },
+  { from: 'eapi', to: 'papi' },
+  { from: 'papi', to: 'sapi' },
+  { from: 'sapi', to: 'billingsys' },
+]
+
 export const customerOnboarding: MappingDoc = {
   apiVersion: 'dm/v1',
   kind: 'Mapping',
@@ -308,5 +319,6 @@ export const customerOnboarding: MappingDoc = {
   description:
     'Async customer onboarding: CRM publishes to JMS, three Mulesoft layers deliver to the billing system over JDBC.',
   hops,
+  calls,
   links,
 }

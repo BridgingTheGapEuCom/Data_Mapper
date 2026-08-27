@@ -12,12 +12,19 @@ import {
 } from './domain/types'
 import { computeLineage, describeLineage, EMPTY_LINEAGE } from './domain/lineage'
 import { THEMES } from './domain/theme'
-import { customerOnboarding as doc } from './fixtures/customerOnboarding'
+import { customerOnboarding } from './fixtures/customerOnboarding'
+import { orchestratedFanout } from './fixtures/orchestratedFanout'
 import { ChainView } from './ui/ChainView'
 import { Inspector } from './ui/Inspector'
 import { useTheme } from './ui/useTheme'
 
 type Selection = { hopId: string; path: string }
+
+/** Bundled read-only fixtures. The second one is the orchestrator fan-out case. */
+const DOCS = [
+  { label: 'Linear chain', doc: customerOnboarding },
+  { label: 'Orchestrated fan-out', doc: orchestratedFanout },
+]
 
 function countFields(nodes: FieldNode[] | undefined): number {
   if (!nodes) return 0
@@ -25,6 +32,7 @@ function countFields(nodes: FieldNode[] | undefined): number {
 }
 
 export function App() {
+  const [docIndex, setDocIndex] = useState(0)
   const [direction, setDirection] = useState<Direction>('request')
   const [responseCase, setResponseCase] = useState<ResponseCase>('positive')
   const [channel, setChannel] = useState<Channel>('request.payload')
@@ -33,6 +41,8 @@ export function App() {
   const [selected, setSelected] = useState<Selection | null>(null)
   const [theme, setTheme] = useTheme()
   const filterRef = useRef<HTMLInputElement | null>(null)
+
+  const doc = DOCS[docIndex].doc
 
   /** Field counts per channel, so empty channels can be disabled rather than shown blank. */
   const channelCounts = useMemo(() => {
@@ -44,11 +54,11 @@ export function App() {
       )
     }
     return counts
-  }, [])
+  }, [doc])
 
   const lineage = useMemo(
     () => (selected ? computeLineage(doc, { ...selected, channel }) : EMPTY_LINEAGE),
-    [selected, channel],
+    [doc, selected, channel],
   )
 
   const status = selected
@@ -84,7 +94,7 @@ export function App() {
     }
     for (const hop of doc.hops) walk(hop.channels[channel] ?? [], hop.id, '')
     return keys
-  }, [channel])
+  }, [doc, channel])
 
   const allCollapsed = collapsibleKeys.length > 0 && collapsibleKeys.every((k) => collapsed.has(k))
 
@@ -101,6 +111,16 @@ export function App() {
     const candidates = channelsFor(nextDirection, nextCase)
     const first = candidates.find((c) => (channelCounts.get(c.id) ?? 0) > 0) ?? candidates[0]
     if (first) pickChannel(first.id)
+  }
+
+  /** Switching document invalidates every selection made against the old one. */
+  const pickDoc = (index: number) => {
+    setDocIndex(index)
+    setSelected(null)
+    setCollapsed(new Set())
+    setDirection('request')
+    setResponseCase('positive')
+    setChannel('request.payload')
   }
 
   useEffect(() => {
@@ -130,6 +150,22 @@ export function App() {
         </div>
 
         <div className="topbar__controls">
+          <div className="segmented" role="group" aria-label="Mapping document">
+            {DOCS.map((entry, index) => (
+              <button
+                key={entry.label}
+                type="button"
+                className={
+                  index === docIndex ? 'segmented__button segmented__button--on' : 'segmented__button'
+                }
+                aria-pressed={index === docIndex}
+                onClick={() => pickDoc(index)}
+              >
+                {entry.label}
+              </button>
+            ))}
+          </div>
+
           {/* Three levels, breadcrumbed: direction › response case › channel.
               Error is a case of a response, so it only appears under Response. */}
           <div className="scope">

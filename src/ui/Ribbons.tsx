@@ -7,7 +7,10 @@ type Props = {
   channel: Channel
   geometry: Geometry
   lineage: Lineage
-  hopIndex: Map<string, number>
+  /** hop id -> measured pane slot. Two hops can share a column, so this is not the stage. */
+  paneIndexOf: Map<string, number>
+  /** hop id -> column, which is what decides direction and therefore which gutter. */
+  stageOf: Map<string, number>
   resolveEndpoint: (hopId: string, path: string) => { y: number; paneIndex: number } | undefined
   dimUnrelated: boolean
 }
@@ -28,7 +31,7 @@ type Ribbon = {
  * lineage highlighting and in the inspector's rule list.
  */
 export function Ribbons(props: Props) {
-  const { doc, channel, geometry, lineage, hopIndex, resolveEndpoint, dimUnrelated } = props
+  const { doc, channel, geometry, lineage, paneIndexOf, stageOf, resolveEndpoint, dimUnrelated } = props
   if (geometry.panes.length === 0) return null
 
   const seen = new Set<string>()
@@ -36,13 +39,19 @@ export function Ribbons(props: Props) {
 
   for (const link of doc.links) {
     if (link.channel !== channel) continue
-    const fromIdx = hopIndex.get(link.fromHop)
-    const toIdx = hopIndex.get(link.toHop)
-    if (fromIdx === undefined || toIdx === undefined) continue
+    const fromPane = paneIndexOf.get(link.fromHop)
+    const toPane = paneIndexOf.get(link.toHop)
+    const fromStage = stageOf.get(link.fromHop)
+    const toStage = stageOf.get(link.toHop)
+    if (fromPane === undefined || toPane === undefined) continue
+    if (fromStage === undefined || toStage === undefined) continue
 
-    const reversed = fromIdx > toIdx
-    const source = geometry.panes[fromIdx]
-    const target = geometry.panes[toIdx]
+    // Direction is a column comparison. Pane order cannot stand in for it once a
+    // column holds two hops — the second branch's panes come later in pane order
+    // than the first branch's callee, which would flip its ribbons.
+    const reversed = fromStage > toStage
+    const source = geometry.panes[fromPane]
+    const target = geometry.panes[toPane]
     if (!source || !target) continue
 
     const x1 = reversed ? source.left : source.right
