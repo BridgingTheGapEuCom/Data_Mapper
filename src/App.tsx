@@ -11,9 +11,11 @@ import {
   type ResponseCase,
 } from './domain/types'
 import { computeLineage, describeLineage, EMPTY_LINEAGE } from './domain/lineage'
+import { THEMES } from './domain/theme'
 import { customerOnboarding as doc } from './fixtures/customerOnboarding'
 import { ChainView } from './ui/ChainView'
 import { Inspector } from './ui/Inspector'
+import { useTheme } from './ui/useTheme'
 
 type Selection = { hopId: string; path: string }
 
@@ -29,6 +31,7 @@ export function App() {
   const [filter, setFilter] = useState('')
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set())
   const [selected, setSelected] = useState<Selection | null>(null)
+  const [theme, setTheme] = useTheme()
   const filterRef = useRef<HTMLInputElement | null>(null)
 
   /** Field counts per channel, so empty channels can be disabled rather than shown blank. */
@@ -224,6 +227,23 @@ export function App() {
           <button type="button" className="button" onClick={() => setSelected(null)} disabled={!selected}>
             Clear trace
           </button>
+
+          <div className="segmented" role="group" aria-label="Colour theme">
+            {THEMES.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                className={
+                  t.id === theme ? 'segmented__button segmented__button--on' : 'segmented__button'
+                }
+                aria-pressed={t.id === theme}
+                onClick={() => setTheme(t.id)}
+              >
+                <span aria-hidden="true">{t.id === 'dark' ? '●' : '○'}</span>
+                {t.label}
+              </button>
+            ))}
+          </div>
         </div>
       </header>
 

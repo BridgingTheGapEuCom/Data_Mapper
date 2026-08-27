@@ -1,24 +1,14 @@
 /* =========================================================================
    Integration Data Mapper — slice 1
-   Light, dense, technical. Field names are identifiers, so they get a mono
-   face; chrome gets the system UI stack.
+   Dense, technical. Field names are identifiers, so they get a mono face;
+   chrome gets the system UI stack.
+
+   Colour is entirely token-driven: every rule below reads a var, so a theme is
+   one block of overrides and nothing else. Both palettes are checked at 4.5:1
+   for text and 3:1 for the non-text signals that carry lineage meaning.
    ========================================================================= */
 
 :root {
-  --ink: #10162a;
-  --ink-muted: #5b6478;
-  /* All three of these clear 4.5:1 on white — de-emphasised text is still text. */
-  --ink-faint: #6e7688;
-  --ink-badge: #4a5265;
-  --ink-dim: #6b7280;
-  --accent: #0847c7;
-  --accent-wash: #e7eefc;
-  --surface: #ffffff;
-  --canvas: #eef0f5;
-  --line: #d7dce6;
-  --line-soft: #e8ebf1;
-  --sensitive: #8a3a12;
-
   --row-h: 24px;
   --pane-min-w: 192px;
   --gutter-w: 76px;
@@ -26,6 +16,77 @@
 
   --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
   --ui: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+/* Light is the default for a document that gets printed and screenshotted into
+   design reviews. index.html stamps data-theme before first paint. */
+:root,
+[data-theme='light'] {
+  color-scheme: light;
+
+  --ink: #10162a;
+  --ink-muted: #5b6478;
+  /* All of these clear 4.5:1 on the surface — de-emphasised text is still text. */
+  --ink-faint: #6e7688;
+  --ink-badge: #4a5265;
+  --ink-dim: #6b7280;
+
+  --accent: #0847c7;
+  --accent-wash: #e7eefc;
+  --accent-underline: rgba(8, 71, 199, 0.3);
+  --on-accent: #ffffff;
+  --on-ink: #ffffff;
+
+  --surface: #ffffff;
+  --canvas: #eef0f5;
+  --hover: #eef0f5;
+  --line: #d7dce6;
+  --line-soft: #e8ebf1;
+
+  --flow-wash: #f5f8ff;
+  --sensitive: #8a3a12;
+  --sensitive-wash: #fbeee6;
+
+  --ribbon: #c3cad8;
+  --ribbon-dim: #dfe4ec;
+
+  --wash: rgba(16, 22, 42, 0.08);
+  --wash-on-accent: rgba(255, 255, 255, 0.24);
+}
+
+/* Dark is not the light palette inverted. Surfaces lift off the canvas instead
+   of sitting on it, and the accent lightens far enough to stay legible on a dark
+   pane — which flips the text that sits *on* the accent from white to near-black. */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --ink: #e7eaf0;
+  --ink-muted: #a2abbd;
+  --ink-faint: #8d97ab;
+  --ink-badge: #b9c1d1;
+  --ink-dim: #99a3b5;
+
+  --accent: #7aa5ff;
+  --accent-wash: #1c2b4d;
+  --accent-underline: rgba(122, 165, 255, 0.42);
+  --on-accent: #0b1020;
+  --on-ink: #0d1017;
+
+  --surface: #161b26;
+  --canvas: #0d1017;
+  --hover: #212836;
+  --line: #2c3444;
+  --line-soft: #232a37;
+
+  --flow-wash: #16233d;
+  --sensitive: #ffb38a;
+  --sensitive-wash: #3a2116;
+
+  --ribbon: #3f4a5f;
+  --ribbon-dim: #2a3243;
+
+  --wash: rgba(255, 255, 255, 0.12);
+  --wash-on-accent: rgba(0, 0, 0, 0.22);
 }
 
 * {
@@ -148,19 +209,19 @@ body {
 }
 
 .segmented__button:hover:not(:disabled) {
-  background: var(--canvas);
+  background: var(--hover);
   color: var(--ink);
 }
 
 .segmented__button--on {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-weight: 600;
 }
 
 .segmented__button--on:hover {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .segmented__button:disabled {
@@ -174,11 +235,11 @@ body {
   font-size: 10px;
   padding: 1px 4px;
   border-radius: 8px;
-  background: rgba(16, 22, 42, 0.08);
+  background: var(--wash);
 }
 
 .segmented__button--on .segmented__count {
-  background: rgba(255, 255, 255, 0.24);
+  background: var(--wash-on-accent);
 }
 
 .input,
@@ -201,7 +262,7 @@ body {
 }
 
 .button:hover:not(:disabled) {
-  background: var(--canvas);
+  background: var(--hover);
 }
 
 .button:disabled {
@@ -256,13 +317,13 @@ body {
 
 .ribbon {
   fill: none;
-  stroke: #c3cad8;
+  stroke: var(--ribbon);
   stroke-width: 1.5;
   transition: stroke 120ms ease, stroke-width 120ms ease, opacity 120ms ease;
 }
 
 .ribbon--dim {
-  stroke: #dfe4ec;
+  stroke: var(--ribbon-dim);
   stroke-width: 1;
 }
 
@@ -348,7 +409,7 @@ body {
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   font-size: 10px;
   font-weight: 600;
   letter-spacing: 0.03em;
@@ -385,7 +446,7 @@ body {
 }
 
 .row:hover {
-  background: var(--canvas);
+  background: var(--hover);
 }
 
 /* Untraced rows are de-emphasised without dropping below 4.5:1 — their type
@@ -404,7 +465,7 @@ body {
 /* Three simultaneous non-colour signals: a left bar, bold weight, a bullet. */
 .row--flow {
   border-left-color: var(--accent);
-  background: #f5f8ff;
+  background: var(--flow-wash);
 }
 
 .row--flow .row__name {
@@ -475,12 +536,12 @@ body {
 }
 
 .badge--card {
-  background: #fff;
+  background: var(--surface);
   border: 1px solid var(--line);
 }
 
 .badge--sensitive {
-  background: #fbeee6;
+  background: var(--sensitive-wash);
   color: var(--sensitive);
   font-weight: 700;
 }
@@ -647,7 +708,7 @@ body {
 .trail__item--here::before {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .trail__hop {
@@ -668,7 +729,7 @@ body {
   text-align: left;
   cursor: pointer;
   text-decoration: underline;
-  text-decoration-color: rgba(8, 71, 199, 0.3);
+  text-decoration-color: var(--accent-underline);
 }
 
 .trail__field:hover {
