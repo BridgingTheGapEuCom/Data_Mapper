@@ -7,6 +7,13 @@ Click a field → see every hop it touches, end to end.
 
 It replaces the `Blank Data Mapping.xlsx` workflow: same information, actually navigable.
 
+![Tracing POSTAL back through five systems: the chain view with a field's full lineage highlighted, and the flow path and mapping rules in the inspector](docs/chain-view.png)
+
+Above: `POSTAL` in the billing system traced back to `addresses/postalCode` in the CRM. Connectors
+live in the gutters between systems, the flow path lists every hop, and the one rule that does real
+work — `postalCode[type=BILLING] → POSTAL` — surfaces while three plain passthroughs collapse to a
+single line.
+
 ## Status
 
 Slice 1 of 8 — read-only chain view with field lineage, running on a bundled fixture.
