@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { resolveTheme, THEME_STORAGE_KEY, type Theme } from '../domain/theme'
+import { resolveTheme, THEME_STORAGE_KEY, type Theme } from './theme'
 
 const DARK_QUERY = '(prefers-color-scheme: dark)'
 

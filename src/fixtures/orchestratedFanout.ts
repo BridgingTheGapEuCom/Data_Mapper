@@ -1,4 +1,4 @@
-import type { Call, Cardinality, Channel, FieldNode, Hop, Link, MappingDoc } from '../domain/types'
+import type { Call, Cardinality, Channel, FieldNode, Hop, Link, MappingDoc } from '../core/types'
 
 /**
  * The orchestrator case: a process API fans out to several providers.

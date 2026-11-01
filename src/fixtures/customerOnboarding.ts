@@ -1,4 +1,4 @@
-import type { Call, Cardinality, FieldNode, Hop, Link, MappingDoc } from '../domain/types'
+import type { Call, Cardinality, FieldNode, Hop, Link, MappingDoc } from '../core/types'
 
 /**
  * Transcribed from `reference/blank-data-mapping.xlsx`, sheet "Ex. async JMSRESTJDBC".

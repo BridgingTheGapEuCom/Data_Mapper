@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { computeLineage, describeLineage } from './lineage'
-import { fieldKey } from './types'
-import { customerOnboarding as doc } from '../fixtures/customerOnboarding'
-import { orchestratedFanout as fanout } from '../fixtures/orchestratedFanout'
+import { fieldKey } from '../../core/types'
+import { customerOnboarding as doc } from '../../fixtures/customerOnboarding'
+import { orchestratedFanout as fanout } from '../../fixtures/orchestratedFanout'
 
 const keys = (paths: [string, string][]) => paths.map(([hop, path]) => fieldKey(hop, 'request.payload', path))
 

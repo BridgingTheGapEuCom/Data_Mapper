@@ -1,11 +1,11 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { Channel, MappingDoc } from '../domain/types'
-import type { Lineage } from '../domain/lineage'
-import { layerHops, paneOrder, stageIndex } from '../domain/graph'
+import type { Channel, MappingDoc } from '../../core/types'
+import type { Lineage } from '../lineage'
+import { layerHops, paneOrder, stageIndex } from '../../core/graph'
 import { HopPane } from './HopPane'
 import { Ribbons } from './Ribbons'
-import { ancestorPaths } from '../domain/tree'
-import { fieldKey } from '../domain/types'
+import { ancestorPaths } from '../../core/tree'
+import { fieldKey } from '../../core/types'
 
 export type Geometry = {
   /** field key -> vertical centre and owning pane, in content coordinates */

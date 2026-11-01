@@ -9,14 +9,13 @@ import {
   type Direction,
   type FieldNode,
   type ResponseCase,
-} from './domain/types'
-import { computeLineage, describeLineage, EMPTY_LINEAGE } from './domain/lineage'
-import { THEMES } from './domain/theme'
-import { customerOnboarding } from './fixtures/customerOnboarding'
-import { orchestratedFanout } from './fixtures/orchestratedFanout'
-import { ChainView } from './ui/ChainView'
-import { Inspector } from './ui/Inspector'
-import { useTheme } from './ui/useTheme'
+} from '../core/types'
+import { computeLineage, describeLineage, EMPTY_LINEAGE } from '../features/lineage'
+import { customerOnboarding } from '../fixtures/customerOnboarding'
+import { orchestratedFanout } from '../fixtures/orchestratedFanout'
+import { ChainView } from '../features/chain-view'
+import { Inspector } from '../features/inspector'
+import { THEMES, useTheme } from '../features/theme'
 
 type Selection = { hopId: string; path: string }
 

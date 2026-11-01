@@ -1,5 +1,5 @@
-import type { Channel, MappingDoc } from '../domain/types'
-import type { Lineage } from '../domain/lineage'
+import type { Channel, MappingDoc } from '../../core/types'
+import type { Lineage } from '../lineage'
 import type { Geometry } from './ChainView'
 
 type Props = {

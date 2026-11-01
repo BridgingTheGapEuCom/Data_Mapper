@@ -1,5 +1,5 @@
 /**
- * Theme preference. Pure: the DOM and storage live in ui/useTheme.
+ * Theme preference. Pure: the DOM and storage live in useTheme.ts.
  *
  * Two values only, no 'system' sentinel. The system preference is the *default*,
  * not a third state — one less thing to serialise, and the toggle stays a toggle.

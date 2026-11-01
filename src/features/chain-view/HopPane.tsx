@@ -6,9 +6,9 @@ import {
   type Channel,
   type DataType,
   type Hop,
-} from '../domain/types'
-import { flatten, type Row } from '../domain/tree'
-import type { Lineage } from '../domain/lineage'
+} from '../../core/types'
+import { flatten, type Row } from '../../core/tree'
+import type { Lineage } from '../lineage'
 
 const TYPE_ABBREV: Record<DataType, string> = {
   String: 'str',

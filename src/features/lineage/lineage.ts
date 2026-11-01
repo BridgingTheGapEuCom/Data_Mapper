@@ -1,4 +1,4 @@
-import { fieldKey, type Channel, type Link, type MappingDoc } from './types'
+import { fieldKey, type Channel, type Link, type MappingDoc } from '../../core/types'
 
 /**
  * The north-star feature: given one field, find every field it flows to or from
