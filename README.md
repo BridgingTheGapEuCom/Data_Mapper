@@ -22,7 +22,8 @@ No editing, no persistence yet. Roadmap in [PLAN.md](PLAN.md).
 ```bash
 npm install
 npm run dev     # http://localhost:5173
-npm test        # 42 tests
+npm test        # 63 tests
+npm run check   # typecheck + lint + format + tests, also run on every commit
 ```
 
 ## Why not just a web app
@@ -62,10 +63,16 @@ error-handling data
 ## Layout
 
 ```
-src/domain/     pure logic — the dm/v1 types, call-graph layering, lineage traversal, tree flattening
-src/ui/         ChainView, HopPane, Inspector, Ribbons
-src/fixtures/   two sample projects — a linear chain and an orchestrator fan-out
+src/core/       the dm/v1 model, call-graph layering and validation: pure, React-free
+src/features/   one folder per feature: chain-view, lineage, inspector, scope, theme
+src/shared/     domain-agnostic UI primitives
+src/app/        composition root and the view-state reducer
+src/fixtures/   two sample projects (a linear chain, an orchestrator fan-out) + golden files
+reference/      the spreadsheet, PoC doc, canvas mockup and screenshots this was built from
+docs/adr/       architecture decisions
 ```
+
+Terms like hop, call, stage, link and lineage are defined in [CONTEXT.md](CONTEXT.md).
 
 ## Driving it
 

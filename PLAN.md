@@ -28,7 +28,7 @@ All reference material lives in `reference/`, including `reference/mapper-screen
 | Runtime | Static SPA, **no server** | Air-gap friendly; nothing to accredit; "as lightweight as possible" |
 | Stack | Vite + React + TypeScript | Node 22 already local; smallest viable toolchain |
 | Rendering | **DOM + SVG overlay, never `<canvas>`** | Canvas is a WCAG dead end; DOM gives us free semantics + keyboard |
-| State | Small immutable store (zustand) | Undo/redo comes free from snapshotting |
+| State | `useReducer` now, a store library when a second component subscribes ([ADR 0006](docs/adr/0006-usereducer-before-a-store-library.md)) | Undo/redo comes free from snapshotting |
 | Model format | OpenAPI 3.1 `components.schemas` (YAML) | Mandated by the PoC doc; interoperable |
 | Mapping format | New YAML DSL + JSON Schema (ajv) | Git-diffable = "save as syntax for versioning" |
 | Persistence | File System Access API → zip import/export fallback | Real folder workspace where supported, works everywhere else |
