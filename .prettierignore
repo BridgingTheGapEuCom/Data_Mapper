@@ -1,0 +1,8 @@
+dist/
+node_modules/
+package-lock.json
+reference/
+# Written by the golden-file tests; formatting them would break the comparison.
+**/__golden__/
+# Hand-authored prose and tables; Prettier re-pads every table on each edit.
+*.md

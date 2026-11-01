@@ -51,10 +51,6 @@ export function HopPane(props: Props) {
   const shouldFocus = useRef(false)
   const rowEls = useRef(new Map<string, HTMLElement>())
 
-  useEffect(() => {
-    if (focusedKey && !rows.some((r) => r.key === focusedKey)) setFocusedKey(null)
-  }, [rows, focusedKey])
-
   // Move focus in an effect rather than from the ref callback: callbacks only
   // fire on attach, which is not guaranteed for a row that was already mounted.
   useEffect(() => {
@@ -63,6 +59,8 @@ export function HopPane(props: Props) {
     rowEls.current.get(focusedKey)?.focus()
   }, [focusedKey])
 
+  // A focused row that collapses or filters away leaves a stale key; it simply
+  // fails to match, and the tab stop falls back to the first row.
   const activeIndex = Math.max(
     0,
     rows.findIndex((r) => r.key === focusedKey),
@@ -118,7 +116,11 @@ export function HopPane(props: Props) {
   const iface = hop.interface
 
   return (
-    <section className="pane" aria-labelledby={`pane-${hop.id}`} ref={(el) => props.registerPane(paneIndex, el)}>
+    <section
+      className="pane"
+      aria-labelledby={`pane-${hop.id}`}
+      ref={(el) => props.registerPane(paneIndex, el)}
+    >
       <header className="pane__header">
         <h2 className="pane__title" id={`pane-${hop.id}`} title={hop.title}>
           {hop.title}
