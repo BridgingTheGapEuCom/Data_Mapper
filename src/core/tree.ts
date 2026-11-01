@@ -1,4 +1,4 @@
-import { type Channel, type FieldNode } from './types'
+import { CHANNELS, fieldKey, type Channel, type FieldNode, type MappingDoc } from './types'
 
 export type Row = {
   key: string
@@ -39,7 +39,7 @@ export function flatten(
   const visit = (node: FieldNode, parentPath: string, level: number) => {
     if (!matches(node)) return
     const path = parentPath ? `${parentPath}/${node.name}` : node.name
-    const key = `${opts.hopId}::${opts.channel}::${path}`
+    const key = fieldKey(opts.hopId, opts.channel, path)
     const children = node.children ?? []
     // A filter forces subtrees open, otherwise hits stay hidden behind a chevron.
     const expanded = needle ? true : !opts.collapsed.has(key)
@@ -55,4 +55,41 @@ export function flatten(
 export function ancestorPaths(path: string): string[] {
   const parts = path.split('/')
   return parts.slice(0, -1).map((_, i) => parts.slice(0, i + 1).join('/'))
+}
+
+/** Number of fields in a tree, parents included. An undeclared channel is empty. */
+export function countFields(nodes: FieldNode[] | undefined): number {
+  if (!nodes) return 0
+  return nodes.reduce((total, node) => total + 1 + countFields(node.children), 0)
+}
+
+/**
+ * Field count per channel across every hop. Every channel gets an entry, so an
+ * empty channel can be disabled in the picker rather than shown blank.
+ */
+export function channelFieldCounts(doc: MappingDoc): Map<Channel, number> {
+  const counts = new Map<Channel, number>()
+  for (const { id } of CHANNELS) {
+    counts.set(
+      id,
+      doc.hops.reduce((total, hop) => total + countFields(hop.channels[id]), 0),
+    )
+  }
+  return counts
+}
+
+/** Keys of every field with children in one channel — what collapse-all collapses. */
+export function collapsibleKeys(doc: MappingDoc, channel: Channel): string[] {
+  const keys: string[] = []
+  const walk = (nodes: FieldNode[], hopId: string, parentPath: string) => {
+    for (const node of nodes) {
+      const path = parentPath ? `${parentPath}/${node.name}` : node.name
+      if (node.children?.length) {
+        keys.push(fieldKey(hopId, channel, path))
+        walk(node.children, hopId, path)
+      }
+    }
+  }
+  for (const hop of doc.hops) walk(hop.channels[channel] ?? [], hop.id, '')
+  return keys
 }
