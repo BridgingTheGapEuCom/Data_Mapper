@@ -1,0 +1,32 @@
+/* Ribbons sit behind the panes, so they can only ever be seen in the gutters.
+   That is what keeps a five-system view readable. */
+.ribbons {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.ribbon {
+  fill: none;
+  stroke: var(--ribbon);
+  stroke-width: 1.5;
+  transition: stroke 120ms ease, stroke-width 120ms ease, opacity 120ms ease;
+}
+
+.ribbon--dim {
+  stroke: var(--ribbon-dim);
+  stroke-width: 1;
+}
+
+.ribbon--active {
+  stroke: var(--accent);
+  stroke-width: 2.25;
+}
+
+/* Response and error traffic flows right-to-left; dashes say so without colour. */
+.ribbon--reversed {
+  stroke-dasharray: 5 3;
+}

@@ -7,6 +7,7 @@ import {
   type ResponseCase,
 } from '../../core/types'
 import { Segmented } from '../../shared/Segmented'
+import './scope.css'
 
 type Props = {
   direction: Direction

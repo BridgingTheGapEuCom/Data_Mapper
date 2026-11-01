@@ -1,6 +1,7 @@
 import type { Channel, MappingDoc } from '../../core/types'
 import type { Lineage } from '../lineage'
 import type { Geometry } from './ChainView'
+import './ribbons.css'
 
 type Props = {
   doc: MappingDoc

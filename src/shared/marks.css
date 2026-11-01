@@ -1,0 +1,48 @@
+/* Small inline marks shared by the panes and the inspector legend: protocol
+   chips and type/cardinality/sensitivity badges. The legend must match the
+   panes exactly, so these live in one place. */
+
+.chip {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--ink);
+  color: var(--on-ink);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.chip--quiet {
+  background: var(--line-soft);
+  color: var(--ink-muted);
+  font-weight: 500;
+}
+
+.chip--rule {
+  background: var(--accent-wash);
+  color: var(--accent);
+  font-weight: 600;
+}
+
+.badge {
+  flex: 0 0 auto;
+  padding: 0 4px;
+  border-radius: 3px;
+  background: var(--line-soft);
+  color: var(--ink-badge);
+  font-family: var(--mono);
+  font-size: 9.5px;
+  line-height: 15px;
+}
+
+.badge--card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+}
+
+.badge--sensitive {
+  background: var(--sensitive-wash);
+  color: var(--sensitive);
+  font-weight: 700;
+}

@@ -1,0 +1,165 @@
+/* ------------------------------------------------------------------ panes */
+
+.pane {
+  position: relative;
+  z-index: 1;
+  /* Width comes from the enclosing .stack. min-width:0 stops the widest field
+     name from setting min-content size and forcing the whole chain to overflow. */
+  min-width: 0;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.pane__header {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  /* Fixed height across every pane, so a field that passes through unchanged
+     sits on one horizontal line all the way across the chain. */
+  height: 74px;
+  padding: 9px 10px 8px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+}
+
+.pane__title {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.3;
+  /* One line, always. The header height is fixed so rows stay aligned across
+     columns, so a wrapping title would push the URI onto the first field row. */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pane__logical {
+  margin: 2px 0 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--ink-muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.pane__iface {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0;
+}
+
+.pane__uri {
+  margin: 5px 0 0;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--ink-muted);
+}
+
+.pane__empty {
+  margin: 0;
+  padding: 14px 10px;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+
+/* ------------------------------------------------------------------- rows */
+
+.tree {
+  padding: 4px 0 6px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--row-h);
+  padding-right: 8px;
+  border-left: 3px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+
+.row:hover {
+  background: var(--hover);
+}
+
+/* Untraced rows are de-emphasised without dropping below 4.5:1 — their type
+   badges drop out instead, which sharpens the traced rows rather than blurring
+   the rest into unreadable grey. Chevrons stay: an invisible control that still
+   takes clicks is worse than a visible muted one. */
+.row--dim .row__name {
+  color: var(--ink-dim);
+  font-weight: 400;
+}
+
+.row--dim .badge {
+  opacity: 0;
+}
+
+/* Three simultaneous non-colour signals: a left bar, bold weight, a bullet. */
+.row--flow {
+  border-left-color: var(--accent);
+  background: var(--flow-wash);
+}
+
+.row--flow .row__name {
+  font-weight: 700;
+}
+
+.row--selected {
+  background: var(--accent-wash);
+  outline: 1px solid var(--accent);
+  outline-offset: -1px;
+}
+
+.row__marker {
+  width: 7px;
+  flex: 0 0 7px;
+  font-size: 8px;
+  line-height: 1;
+  color: var(--accent);
+}
+
+.row__chevron {
+  width: 14px;
+  flex: 0 0 14px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink-faint);
+  font-size: 9px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.row__chevron:hover {
+  color: var(--ink);
+}
+
+.row__chevron--empty {
+  cursor: inherit;
+}
+
+.row__name {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row__name--optional {
+  font-style: italic;
+  color: var(--ink-muted);
+}
+
+/* Container nodes carry the structure, so they read a shade heavier. */
+.row--branch .row__name {
+  font-weight: 600;
+}

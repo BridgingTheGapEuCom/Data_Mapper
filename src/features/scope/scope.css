@@ -1,0 +1,14 @@
+/* Breadcrumbed scope picker: direction › response case › channel. The chevrons
+   say "nested inside", which three bare segmented controls in a row would not. */
+.scope {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.scope__crumb {
+  color: var(--ink-faint);
+  font-size: 13px;
+  line-height: 1;
+}

@@ -1,0 +1,29 @@
+/* Plain text inputs and buttons. */
+
+.input,
+.button {
+  font: inherit;
+  font-size: 12px;
+  padding: 5px 9px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.input {
+  width: 180px;
+}
+
+.button {
+  cursor: pointer;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+.button:disabled {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+}

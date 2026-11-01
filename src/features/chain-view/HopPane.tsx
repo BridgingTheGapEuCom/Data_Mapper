@@ -9,6 +9,8 @@ import {
 } from '../../core/types'
 import { flatten, type Row } from '../../core/tree'
 import type { Lineage } from '../lineage'
+import '../../shared/marks.css'
+import './hop-pane.css'
 
 const TYPE_ABBREV: Record<DataType, string> = {
   String: 'str',

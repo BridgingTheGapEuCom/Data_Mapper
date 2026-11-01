@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import './segmented.css'
 
 export type SegmentedOption<T extends string> = {
   id: T

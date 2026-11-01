@@ -1,6 +1,8 @@
 import { useMemo } from 'react'
 import { formatCardinality, type Channel, type MappingDoc } from '../../core/types'
 import type { Lineage } from '../lineage'
+import '../../shared/marks.css'
+import './inspector.css'
 
 type Props = {
   doc: MappingDoc

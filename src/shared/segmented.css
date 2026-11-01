@@ -1,0 +1,61 @@
+/* Segmented toggle group — see Segmented.tsx. */
+
+.segmented {
+  display: inline-flex;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.segmented__button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 0;
+  border-right: 1px solid var(--line-soft);
+  background: transparent;
+  font: inherit;
+  font-size: 12px;
+  color: var(--ink-muted);
+  cursor: pointer;
+}
+
+.segmented__button:last-child {
+  border-right: 0;
+}
+
+.segmented__button:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--ink);
+}
+
+.segmented__button--on {
+  background: var(--accent);
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+.segmented__button--on:hover {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+.segmented__button:disabled {
+  color: var(--ink-faint);
+  cursor: not-allowed;
+  text-decoration: line-through;
+}
+
+.segmented__count {
+  font-family: var(--mono);
+  font-size: 10px;
+  padding: 1px 4px;
+  border-radius: 8px;
+  background: var(--wash);
+}
+
+.segmented__button--on .segmented__count {
+  background: var(--wash-on-accent);
+}

@@ -1,0 +1,37 @@
+.chain {
+  overflow: auto;
+  min-height: 0;
+}
+
+.chain__content {
+  padding: 16px 20px 24px;
+}
+
+.chain__layer {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  /* Explicit floor rather than min-content: columns grow to fill the viewport,
+     gutters give up width first, and the chain only scrolls horizontally once
+     every column is down to --pane-min-w. --stages is set from the document. */
+  min-width: calc(
+    var(--stages) * var(--pane-min-w) + (var(--stages) - 1) * var(--gutter-min-w)
+  );
+}
+
+.gutter {
+  flex: 0 1 var(--gutter-w);
+  min-width: var(--gutter-min-w);
+}
+
+/* One column of the chain. Usually a single pane; several stacked when an
+   orchestrator fans out into this stage. The flex sizing lives here rather than
+   on .pane so a fanned-out column stays exactly as wide as a plain one. */
+.stack {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  flex: 1 0 var(--pane-min-w);
+  min-width: 0;
+  max-width: 330px;
+}

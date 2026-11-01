@@ -10,6 +10,8 @@ import { customerOnboarding } from '../fixtures/customerOnboarding'
 import { orchestratedFanout } from '../fixtures/orchestratedFanout'
 import { Segmented } from '../shared/Segmented'
 import { allCollapsed, initialState, reduce } from './state'
+import '../shared/controls.css'
+import './app.css'
 
 /** Bundled read-only fixtures. The second one is the orchestrator fan-out case. */
 const DOCS = [

@@ -6,6 +6,7 @@ import { HopPane } from './HopPane'
 import { Ribbons } from './Ribbons'
 import { ancestorPaths } from '../../core/tree'
 import { fieldKey } from '../../core/types'
+import './chain-view.css'
 
 export type Geometry = {
   /** field key -> vertical centre and owning pane, in content coordinates */
