@@ -1,0 +1,2128 @@
+{
+  "apiVersion": "dm/v1",
+  "kind": "Mapping",
+  "name": "systema.onboarding → System B + System C",
+  "description": "Orchestrated onboarding: a composed service fans out to two data services in parallel, each fronting its own backing system, then reassembles one response.",
+  "hops": [
+    {
+      "id": "systemA",
+      "title": "System A (consumer)",
+      "role": "consumer",
+      "interface": {
+        "logicalName": "systema.onboarding",
+        "protocol": "REST",
+        "mode": "sync",
+        "payloadFormat": "json",
+        "uri": "/onboarding",
+        "method": "POST"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "customer",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "firstName",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Alex"
+              },
+              {
+                "name": "lastName",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Morgan"
+              },
+              {
+                "name": "dateOfBirth",
+                "type": "Date",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "1991-08-22"
+              },
+              {
+                "name": "emailAddress",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "pattern: ^\\S+@\\S+\\.\\S+$",
+                "sensitive": true,
+                "sample": "alex.morgan@example.com"
+              },
+              {
+                "name": "phoneNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "+48555019283"
+              }
+            ]
+          },
+          {
+            "name": "billing",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "accountNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "ACC-0099421"
+              },
+              {
+                "name": "currency",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: USD, EUR, GBP",
+                "sample": "EUR"
+              },
+              {
+                "name": "creditLimit",
+                "type": "Decimal",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "2500.00"
+              }
+            ]
+          }
+        ],
+        "request.headers": [
+          {
+            "name": "x-request-id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "authorization",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sensitive": true
+          }
+        ],
+        "response.payload": [
+          {
+            "name": "onboarding",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "customerId",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "P-88213"
+              },
+              {
+                "name": "accountId",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sample": "A-40127"
+              },
+              {
+                "name": "state",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: COMPLETE, PARTIAL"
+              }
+            ]
+          }
+        ],
+        "response.error.payload": [
+          {
+            "name": "fault",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "code",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "BILLING_UNAVAILABLE"
+              },
+              {
+                "name": "message",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "channel",
+      "title": "Dedicated Service",
+      "role": "intermediary",
+      "interface": {
+        "logicalName": "channel.systema.onboarding",
+        "protocol": "REST",
+        "mode": "sync",
+        "payloadFormat": "json",
+        "uri": "/systema/onboarding",
+        "method": "POST"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "customer",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "firstName",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Alex"
+              },
+              {
+                "name": "lastName",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Morgan"
+              },
+              {
+                "name": "dateOfBirth",
+                "type": "Date",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "1991-08-22"
+              },
+              {
+                "name": "emailAddress",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "pattern: ^\\S+@\\S+\\.\\S+$",
+                "sensitive": true,
+                "sample": "alex.morgan@example.com"
+              },
+              {
+                "name": "phoneNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "+48555019283"
+              }
+            ]
+          },
+          {
+            "name": "billing",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "accountNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "ACC-0099421"
+              },
+              {
+                "name": "currency",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: USD, EUR, GBP",
+                "sample": "EUR"
+              },
+              {
+                "name": "creditLimit",
+                "type": "Decimal",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "2500.00"
+              }
+            ]
+          }
+        ],
+        "request.headers": [
+          {
+            "name": "x-request-id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "x-correlation-id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Propagated to every branch so a fan-out can be reassembled in logs.",
+            "sample": "4b1f…"
+          }
+        ],
+        "response.payload": [
+          {
+            "name": "onboarding",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "customerId",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "P-88213"
+              },
+              {
+                "name": "accountId",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sample": "A-40127"
+              },
+              {
+                "name": "state",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: COMPLETE, PARTIAL"
+              }
+            ]
+          }
+        ],
+        "response.error.payload": [
+          {
+            "name": "fault",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "code",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "BILLING_UNAVAILABLE"
+              },
+              {
+                "name": "message",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "composition",
+      "title": "Composed Service",
+      "role": "intermediary",
+      "interface": {
+        "logicalName": "composition.onboarding",
+        "protocol": "REST",
+        "mode": "sync",
+        "payloadFormat": "json",
+        "uri": "/onboarding",
+        "method": "POST"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "customer",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "firstName",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Alex"
+              },
+              {
+                "name": "lastName",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Morgan"
+              },
+              {
+                "name": "dateOfBirth",
+                "type": "Date",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "1991-08-22"
+              },
+              {
+                "name": "emailAddress",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "pattern: ^\\S+@\\S+\\.\\S+$",
+                "sensitive": true,
+                "sample": "alex.morgan@example.com"
+              },
+              {
+                "name": "phoneNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "+48555019283"
+              }
+            ]
+          },
+          {
+            "name": "billing",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "accountNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sensitive": true,
+                "sample": "ACC-0099421"
+              },
+              {
+                "name": "currency",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: USD, EUR, GBP",
+                "sample": "EUR"
+              },
+              {
+                "name": "creditLimit",
+                "type": "Decimal",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "2500.00"
+              }
+            ]
+          }
+        ],
+        "request.headers": [
+          {
+            "name": "x-correlation-id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Propagated to every branch so a fan-out can be reassembled in logs.",
+            "sample": "4b1f…"
+          }
+        ],
+        "response.payload": [
+          {
+            "name": "result",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "partyId",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "P-88213"
+              },
+              {
+                "name": "accountId",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "comment": "Absent when the billing branch is skipped.",
+                "sample": "A-40127"
+              },
+              {
+                "name": "state",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: COMPLETE, PARTIAL",
+                "comment": "PARTIAL when only one branch succeeded.",
+                "sample": "COMPLETE"
+              }
+            ]
+          }
+        ],
+        "response.error.payload": [
+          {
+            "name": "error",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "code",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "message",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "failedBranch",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "restriction": "Restriction: party, billing",
+                "comment": "Set by the orchestrator, not mapped from a branch field."
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "partyAdapter",
+      "title": "Party Data Service (adapter)",
+      "role": "intermediary",
+      "interface": {
+        "logicalName": "adapter.systemb.party",
+        "protocol": "REST",
+        "mode": "sync",
+        "payloadFormat": "json",
+        "uri": "/party",
+        "method": "POST"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "party",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "givenName",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "familyName",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "birthDate",
+                "type": "Date",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true
+              },
+              {
+                "name": "email",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sensitive": true
+              }
+            ]
+          }
+        ],
+        "request.headers": [
+          {
+            "name": "x-correlation-id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Propagated to every branch so a fan-out can be reassembled in logs.",
+            "sample": "4b1f…"
+          }
+        ],
+        "response.payload": [
+          {
+            "name": "party",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "partyId",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "status",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: OK, DUPLICATE"
+              }
+            ]
+          }
+        ],
+        "response.error.payload": [
+          {
+            "name": "error",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "code",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "BILLING_UNAVAILABLE"
+              },
+              {
+                "name": "message",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "billingAdapter",
+      "title": "Billing Data Service (adapter)",
+      "role": "intermediary",
+      "interface": {
+        "logicalName": "adapter.systemc.account",
+        "protocol": "REST",
+        "mode": "sync",
+        "payloadFormat": "json",
+        "uri": "/account",
+        "method": "POST"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "account",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "number",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sensitive": true
+              },
+              {
+                "name": "currencyCode",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: USD, EUR, GBP"
+              },
+              {
+                "name": "limitAmount",
+                "type": "Decimal",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "contactPhone",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true
+              }
+            ]
+          }
+        ],
+        "request.headers": [
+          {
+            "name": "x-correlation-id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Propagated to every branch so a fan-out can be reassembled in logs.",
+            "sample": "4b1f…"
+          }
+        ],
+        "response.payload": [
+          {
+            "name": "account",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "accountId",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "status",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: OK, REJECTED"
+              }
+            ]
+          }
+        ],
+        "response.error.payload": [
+          {
+            "name": "error",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "code",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "BILLING_UNAVAILABLE"
+              },
+              {
+                "name": "message",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "systemB",
+      "title": "System B (party master)",
+      "role": "provider",
+      "interface": {
+        "logicalName": "systemb.party",
+        "protocol": "SOAP",
+        "mode": "sync",
+        "payloadFormat": "xml",
+        "uri": "/PartyService"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "PARTY_REC",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "FNAME",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "LNAME",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "DOB",
+                "type": "Date",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true
+              },
+              {
+                "name": "EMAIL",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sensitive": true
+              }
+            ]
+          }
+        ],
+        "request.headers": [
+          {
+            "name": "X-Corr-Id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ],
+        "response.payload": [
+          {
+            "name": "PARTY_REC",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "PARTY_ID",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "STATUS",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ],
+        "response.error.payload": [
+          {
+            "name": "FAULT",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "faultCode",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "faultString",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "systemC",
+      "title": "System C (billing)",
+      "role": "provider",
+      "interface": {
+        "logicalName": "systemc.account",
+        "protocol": "JDBC",
+        "mode": "sync",
+        "uri": "jdbc/billing"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "ACCT",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "ACCT_NO",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sensitive": true
+              },
+              {
+                "name": "CCY",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "char(3)"
+              },
+              {
+                "name": "CR_LIMIT",
+                "type": "Decimal",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "PHONE",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sensitive": true
+              }
+            ]
+          }
+        ],
+        "response.payload": [
+          {
+            "name": "ACCT",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "ACCT_ID",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "RC",
+                "type": "Integer",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ],
+        "response.error.payload": [
+          {
+            "name": "ERR",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "children": [
+              {
+                "name": "SQLCODE",
+                "type": "Integer",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              },
+              {
+                "name": "SQLMSG",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    }
+  ],
+  "calls": [
+    {
+      "from": "systemA",
+      "to": "channel"
+    },
+    {
+      "from": "channel",
+      "to": "composition"
+    },
+    {
+      "from": "composition",
+      "to": "partyAdapter",
+      "mode": "parallel"
+    },
+    {
+      "from": "composition",
+      "to": "billingAdapter",
+      "mode": "parallel",
+      "when": "if(payload.billing.creditLimit > 0)",
+      "note": "Skipped for accounts opened without credit; response omits accountId."
+    },
+    {
+      "from": "partyAdapter",
+      "to": "systemB"
+    },
+    {
+      "from": "billingAdapter",
+      "to": "systemC"
+    }
+  ],
+  "links": [
+    {
+      "id": "systemA-channel-request.payload-customer/firstName",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/firstName"
+        }
+      ],
+      "to": {
+        "path": "customer/firstName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemA-channel-request.payload-customer/lastName",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/lastName"
+        }
+      ],
+      "to": {
+        "path": "customer/lastName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemA-channel-request.payload-customer/dateOfBirth",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/dateOfBirth"
+        }
+      ],
+      "to": {
+        "path": "customer/dateOfBirth"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemA-channel-request.payload-customer/emailAddress",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/emailAddress"
+        }
+      ],
+      "to": {
+        "path": "customer/emailAddress"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemA-channel-request.payload-customer/phoneNumber",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/phoneNumber"
+        }
+      ],
+      "to": {
+        "path": "customer/phoneNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemA-channel-request.payload-billing/accountNumber",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/accountNumber"
+        }
+      ],
+      "to": {
+        "path": "billing/accountNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemA-channel-request.payload-billing/currency",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/currency"
+        }
+      ],
+      "to": {
+        "path": "billing/currency"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemA-channel-request.payload-billing/creditLimit",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/creditLimit"
+        }
+      ],
+      "to": {
+        "path": "billing/creditLimit"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.payload-customer/firstName",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/firstName"
+        }
+      ],
+      "to": {
+        "path": "customer/firstName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.payload-customer/lastName",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/lastName"
+        }
+      ],
+      "to": {
+        "path": "customer/lastName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.payload-customer/dateOfBirth",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/dateOfBirth"
+        }
+      ],
+      "to": {
+        "path": "customer/dateOfBirth"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.payload-customer/emailAddress",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/emailAddress"
+        }
+      ],
+      "to": {
+        "path": "customer/emailAddress"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.payload-customer/phoneNumber",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/phoneNumber"
+        }
+      ],
+      "to": {
+        "path": "customer/phoneNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.payload-billing/accountNumber",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/accountNumber"
+        }
+      ],
+      "to": {
+        "path": "billing/accountNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.payload-billing/currency",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/currency"
+        }
+      ],
+      "to": {
+        "path": "billing/currency"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.payload-billing/creditLimit",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/creditLimit"
+        }
+      ],
+      "to": {
+        "path": "billing/creditLimit"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemA-channel-request.headers-x-request-id",
+      "fromHop": "systemA",
+      "toHop": "channel",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "x-request-id"
+        }
+      ],
+      "to": {
+        "path": "x-request-id"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-composition-request.headers-x-correlation-id",
+      "fromHop": "channel",
+      "toHop": "composition",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "x-correlation-id"
+        }
+      ],
+      "to": {
+        "path": "x-correlation-id"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-partyAdapter-request.payload-party/givenName",
+      "fromHop": "composition",
+      "toHop": "partyAdapter",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/firstName"
+        }
+      ],
+      "to": {
+        "path": "party/givenName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-partyAdapter-request.payload-party/familyName",
+      "fromHop": "composition",
+      "toHop": "partyAdapter",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/lastName"
+        }
+      ],
+      "to": {
+        "path": "party/familyName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-partyAdapter-request.payload-party/birthDate",
+      "fromHop": "composition",
+      "toHop": "partyAdapter",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/dateOfBirth"
+        }
+      ],
+      "to": {
+        "path": "party/birthDate"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-partyAdapter-request.payload-party/email",
+      "fromHop": "composition",
+      "toHop": "partyAdapter",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/emailAddress"
+        }
+      ],
+      "to": {
+        "path": "party/email"
+      },
+      "targeting": "one-to-one",
+      "transform": [
+        {
+          "fn": "trim"
+        }
+      ]
+    },
+    {
+      "id": "composition-partyAdapter-request.headers-x-correlation-id",
+      "fromHop": "composition",
+      "toHop": "partyAdapter",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "x-correlation-id"
+        }
+      ],
+      "to": {
+        "path": "x-correlation-id"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "partyAdapter-systemB-request.payload-PARTY_REC/FNAME",
+      "fromHop": "partyAdapter",
+      "toHop": "systemB",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "party/givenName"
+        }
+      ],
+      "to": {
+        "path": "PARTY_REC/FNAME"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "partyAdapter-systemB-request.payload-PARTY_REC/LNAME",
+      "fromHop": "partyAdapter",
+      "toHop": "systemB",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "party/familyName"
+        }
+      ],
+      "to": {
+        "path": "PARTY_REC/LNAME"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "partyAdapter-systemB-request.payload-PARTY_REC/DOB",
+      "fromHop": "partyAdapter",
+      "toHop": "systemB",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "party/birthDate"
+        }
+      ],
+      "to": {
+        "path": "PARTY_REC/DOB"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "partyAdapter-systemB-request.payload-PARTY_REC/EMAIL",
+      "fromHop": "partyAdapter",
+      "toHop": "systemB",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "party/email"
+        }
+      ],
+      "to": {
+        "path": "PARTY_REC/EMAIL"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "partyAdapter-systemB-request.headers-X-Corr-Id",
+      "fromHop": "partyAdapter",
+      "toHop": "systemB",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "x-correlation-id"
+        }
+      ],
+      "to": {
+        "path": "X-Corr-Id"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-billingAdapter-request.payload-account/number",
+      "fromHop": "composition",
+      "toHop": "billingAdapter",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/accountNumber"
+        }
+      ],
+      "to": {
+        "path": "account/number"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-billingAdapter-request.payload-account/currencyCode",
+      "fromHop": "composition",
+      "toHop": "billingAdapter",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/currency"
+        }
+      ],
+      "to": {
+        "path": "account/currencyCode"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-billingAdapter-request.payload-account/limitAmount",
+      "fromHop": "composition",
+      "toHop": "billingAdapter",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "billing/creditLimit"
+        }
+      ],
+      "to": {
+        "path": "account/limitAmount"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-billingAdapter-request.payload-account/contactPhone",
+      "fromHop": "composition",
+      "toHop": "billingAdapter",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "customer/phoneNumber"
+        }
+      ],
+      "to": {
+        "path": "account/contactPhone"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-billingAdapter-request.headers-x-correlation-id",
+      "fromHop": "composition",
+      "toHop": "billingAdapter",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "x-correlation-id"
+        }
+      ],
+      "to": {
+        "path": "x-correlation-id"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "billingAdapter-systemC-request.payload-ACCT/ACCT_NO",
+      "fromHop": "billingAdapter",
+      "toHop": "systemC",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "account/number"
+        }
+      ],
+      "to": {
+        "path": "ACCT/ACCT_NO"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "billingAdapter-systemC-request.payload-ACCT/CCY",
+      "fromHop": "billingAdapter",
+      "toHop": "systemC",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "account/currencyCode"
+        }
+      ],
+      "to": {
+        "path": "ACCT/CCY"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "billingAdapter-systemC-request.payload-ACCT/CR_LIMIT",
+      "fromHop": "billingAdapter",
+      "toHop": "systemC",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "account/limitAmount"
+        }
+      ],
+      "to": {
+        "path": "ACCT/CR_LIMIT"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "billingAdapter-systemC-request.payload-ACCT/PHONE",
+      "fromHop": "billingAdapter",
+      "toHop": "systemC",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "account/contactPhone"
+        }
+      ],
+      "to": {
+        "path": "ACCT/PHONE"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemB-partyAdapter-response.payload-party/partyId",
+      "fromHop": "systemB",
+      "toHop": "partyAdapter",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "PARTY_REC/PARTY_ID"
+        }
+      ],
+      "to": {
+        "path": "party/partyId"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemB-partyAdapter-response.payload-party/status",
+      "fromHop": "systemB",
+      "toHop": "partyAdapter",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "PARTY_REC/STATUS"
+        }
+      ],
+      "to": {
+        "path": "party/status"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemC-billingAdapter-response.payload-account/accountId",
+      "fromHop": "systemC",
+      "toHop": "billingAdapter",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "ACCT/ACCT_ID"
+        }
+      ],
+      "to": {
+        "path": "account/accountId"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemC-billingAdapter-response.payload-account/status",
+      "fromHop": "systemC",
+      "toHop": "billingAdapter",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "ACCT/RC"
+        }
+      ],
+      "to": {
+        "path": "account/status"
+      },
+      "targeting": "one-to-one",
+      "transform": [
+        {
+          "fn": "cast",
+          "args": {
+            "to": "String"
+          }
+        }
+      ],
+      "note": "RC 0 → OK, anything else → REJECTED."
+    },
+    {
+      "id": "partyAdapter-composition-response.payload-result/partyId",
+      "fromHop": "partyAdapter",
+      "toHop": "composition",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "party/partyId"
+        }
+      ],
+      "to": {
+        "path": "result/partyId"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "billingAdapter-composition-response.payload-result/accountId",
+      "fromHop": "billingAdapter",
+      "toHop": "composition",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "account/accountId"
+        }
+      ],
+      "to": {
+        "path": "result/accountId"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "partyAdapter-composition-response.payload-result/state",
+      "fromHop": "partyAdapter",
+      "toHop": "composition",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "party/status"
+        }
+      ],
+      "to": {
+        "path": "result/state"
+      },
+      "targeting": "if-else",
+      "when": "if(party.status != \"OK\")",
+      "note": "Any non-OK branch status downgrades the composed state to PARTIAL."
+    },
+    {
+      "id": "billingAdapter-composition-response.payload-result/state",
+      "fromHop": "billingAdapter",
+      "toHop": "composition",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "account/status"
+        }
+      ],
+      "to": {
+        "path": "result/state"
+      },
+      "targeting": "if-else",
+      "when": "if(account.status != \"OK\")",
+      "note": "Any non-OK branch status downgrades the composed state to PARTIAL."
+    },
+    {
+      "id": "composition-channel-response.payload-onboarding/customerId",
+      "fromHop": "composition",
+      "toHop": "channel",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "result/partyId"
+        }
+      ],
+      "to": {
+        "path": "onboarding/customerId"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-channel-response.payload-onboarding/accountId",
+      "fromHop": "composition",
+      "toHop": "channel",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "result/accountId"
+        }
+      ],
+      "to": {
+        "path": "onboarding/accountId"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-channel-response.payload-onboarding/state",
+      "fromHop": "composition",
+      "toHop": "channel",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "result/state"
+        }
+      ],
+      "to": {
+        "path": "onboarding/state"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-systemA-response.payload-onboarding/customerId",
+      "fromHop": "channel",
+      "toHop": "systemA",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "onboarding/customerId"
+        }
+      ],
+      "to": {
+        "path": "onboarding/customerId"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-systemA-response.payload-onboarding/accountId",
+      "fromHop": "channel",
+      "toHop": "systemA",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "onboarding/accountId"
+        }
+      ],
+      "to": {
+        "path": "onboarding/accountId"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-systemA-response.payload-onboarding/state",
+      "fromHop": "channel",
+      "toHop": "systemA",
+      "channel": "response.payload",
+      "from": [
+        {
+          "path": "onboarding/state"
+        }
+      ],
+      "to": {
+        "path": "onboarding/state"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemB-partyAdapter-response.error.payload-error/code",
+      "fromHop": "systemB",
+      "toHop": "partyAdapter",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "FAULT/faultCode"
+        }
+      ],
+      "to": {
+        "path": "error/code"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemB-partyAdapter-response.error.payload-error/message",
+      "fromHop": "systemB",
+      "toHop": "partyAdapter",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "FAULT/faultString"
+        }
+      ],
+      "to": {
+        "path": "error/message"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemC-billingAdapter-response.error.payload-error/message",
+      "fromHop": "systemC",
+      "toHop": "billingAdapter",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "ERR/SQLMSG"
+        }
+      ],
+      "to": {
+        "path": "error/message"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "systemC-billingAdapter-response.error.payload-error/code",
+      "fromHop": "systemC",
+      "toHop": "billingAdapter",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "ERR/SQLCODE"
+        }
+      ],
+      "to": {
+        "path": "error/code"
+      },
+      "targeting": "one-to-one",
+      "transform": [
+        {
+          "fn": "cast",
+          "args": {
+            "to": "String"
+          }
+        }
+      ]
+    },
+    {
+      "id": "partyAdapter-composition-response.error.payload-error/code",
+      "fromHop": "partyAdapter",
+      "toHop": "composition",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "error/code"
+        }
+      ],
+      "to": {
+        "path": "error/code"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "partyAdapter-composition-response.error.payload-error/message",
+      "fromHop": "partyAdapter",
+      "toHop": "composition",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "error/message"
+        }
+      ],
+      "to": {
+        "path": "error/message"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "billingAdapter-composition-response.error.payload-error/code",
+      "fromHop": "billingAdapter",
+      "toHop": "composition",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "error/code"
+        }
+      ],
+      "to": {
+        "path": "error/code"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "billingAdapter-composition-response.error.payload-error/message",
+      "fromHop": "billingAdapter",
+      "toHop": "composition",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "error/message"
+        }
+      ],
+      "to": {
+        "path": "error/message"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-channel-response.error.payload-fault/code",
+      "fromHop": "composition",
+      "toHop": "channel",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "error/code"
+        }
+      ],
+      "to": {
+        "path": "fault/code"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "composition-channel-response.error.payload-fault/message",
+      "fromHop": "composition",
+      "toHop": "channel",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "error/message"
+        }
+      ],
+      "to": {
+        "path": "fault/message"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-systemA-response.error.payload-fault/code",
+      "fromHop": "channel",
+      "toHop": "systemA",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "fault/code"
+        }
+      ],
+      "to": {
+        "path": "fault/code"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "channel-systemA-response.error.payload-fault/message",
+      "fromHop": "channel",
+      "toHop": "systemA",
+      "channel": "response.error.payload",
+      "from": [
+        {
+          "path": "fault/message"
+        }
+      ],
+      "to": {
+        "path": "fault/message"
+      },
+      "targeting": "one-to-one"
+    }
+  ]
+}

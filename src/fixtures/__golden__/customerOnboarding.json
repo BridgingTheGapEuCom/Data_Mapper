@@ -1,0 +1,2135 @@
+{
+  "apiVersion": "dm/v1",
+  "kind": "Mapping",
+  "name": "crm.customer → billingsys",
+  "description": "Async customer onboarding: CRM publishes to JMS, three Mulesoft layers deliver to the billing system over JDBC.",
+  "hops": [
+    {
+      "id": "crm",
+      "title": "CRM (consumer)",
+      "role": "consumer",
+      "interface": {
+        "logicalName": "crm.customer",
+        "protocol": "JMS",
+        "mode": "async",
+        "payloadFormat": "json"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "firstName",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Alex"
+          },
+          {
+            "name": "lastName",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Morgan"
+          },
+          {
+            "name": "dateOfBirth",
+            "type": "Date",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "sensitive": true,
+            "sample": "1991-08-22"
+          },
+          {
+            "name": "addresses",
+            "type": "Array",
+            "cardinality": {
+              "min": 1,
+              "max": "*"
+            },
+            "children": [
+              {
+                "name": "street",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Evergreen Terrace"
+              },
+              {
+                "name": "buildingNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "748B"
+              },
+              {
+                "name": "doorNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sample": "4B"
+              },
+              {
+                "name": "city",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Springfield"
+              },
+              {
+                "name": "postalCode",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "97477"
+              },
+              {
+                "name": "country",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "US"
+              },
+              {
+                "name": "type",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: BILLING, DELIVERY",
+                "sample": "BILLING"
+              }
+            ]
+          },
+          {
+            "name": "contactInformation",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Sheet row 29 labels this \"contact\"; child paths use \"contactInformation\".",
+            "children": [
+              {
+                "name": "phoneNumbers",
+                "type": "Array",
+                "cardinality": {
+                  "min": 1,
+                  "max": "*"
+                },
+                "children": [
+                  {
+                    "name": "number",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "pattern: \\+48\\d{9}",
+                    "sensitive": true,
+                    "sample": "+48555019283"
+                  },
+                  {
+                    "name": "type",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "Restriction: PRIVATE, BUSINESS",
+                    "sample": "BUSINESS"
+                  }
+                ]
+              },
+              {
+                "name": "emailAddresses",
+                "type": "Array",
+                "cardinality": {
+                  "min": 1,
+                  "max": "*"
+                },
+                "children": [
+                  {
+                    "name": "email",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "pattern: ^\\S+@\\S+\\.\\S+$",
+                    "sensitive": true,
+                    "sample": "alex.morgan@example.com"
+                  },
+                  {
+                    "name": "type",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "Restriction: PRIVATE, BUSINESS",
+                    "sample": "BUSINESS"
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "id": "eapi",
+      "title": "Mulesoft experience API",
+      "role": "intermediary",
+      "interface": {
+        "logicalName": "e.crm.customer",
+        "protocol": "JMS",
+        "mode": "async",
+        "payloadFormat": "json"
+      },
+      "channels": {
+        "request.headers": [
+          {
+            "name": "JMSCorrelationID",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "JMSTimestamp",
+            "type": "Long",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "JMSDeliveryMode",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "restriction": "Restriction: PERSISTENT"
+          },
+          {
+            "name": "JMSMessageID",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ],
+        "request.payload": [
+          {
+            "name": "firstName",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Alex"
+          },
+          {
+            "name": "lastName",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Morgan"
+          },
+          {
+            "name": "dateOfBirth",
+            "type": "Date",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "sensitive": true,
+            "sample": "1991-08-22"
+          },
+          {
+            "name": "addresses",
+            "type": "Array",
+            "cardinality": {
+              "min": 1,
+              "max": "*"
+            },
+            "children": [
+              {
+                "name": "street",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Evergreen Terrace"
+              },
+              {
+                "name": "buildingNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "748B"
+              },
+              {
+                "name": "doorNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sample": "4B"
+              },
+              {
+                "name": "city",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Springfield"
+              },
+              {
+                "name": "postalCode",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "97477"
+              },
+              {
+                "name": "country",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "US"
+              },
+              {
+                "name": "type",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: BILLING, DELIVERY",
+                "sample": "BILLING"
+              }
+            ]
+          },
+          {
+            "name": "contactInformation",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Sheet row 29 labels this \"contact\"; child paths use \"contactInformation\".",
+            "children": [
+              {
+                "name": "phoneNumbers",
+                "type": "Array",
+                "cardinality": {
+                  "min": 1,
+                  "max": "*"
+                },
+                "children": [
+                  {
+                    "name": "number",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "pattern: \\+48\\d{9}",
+                    "sensitive": true,
+                    "sample": "+48555019283"
+                  },
+                  {
+                    "name": "type",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "Restriction: PRIVATE, BUSINESS",
+                    "sample": "BUSINESS"
+                  }
+                ]
+              },
+              {
+                "name": "emailAddresses",
+                "type": "Array",
+                "cardinality": {
+                  "min": 1,
+                  "max": "*"
+                },
+                "children": [
+                  {
+                    "name": "email",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "pattern: ^\\S+@\\S+\\.\\S+$",
+                    "sensitive": true,
+                    "sample": "alex.morgan@example.com"
+                  },
+                  {
+                    "name": "type",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "Restriction: PRIVATE, BUSINESS",
+                    "sample": "BUSINESS"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "response.headers": [
+          {
+            "name": "ACK",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Sent when the process API returns 201."
+          }
+        ],
+        "response.error.headers": [
+          {
+            "name": "NACK",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Sent when the process API returns anything else."
+          }
+        ]
+      }
+    },
+    {
+      "id": "papi",
+      "title": "Mulesoft process API",
+      "role": "intermediary",
+      "interface": {
+        "logicalName": "p.customer",
+        "protocol": "REST",
+        "mode": "sync",
+        "payloadFormat": "json",
+        "uri": "/customers",
+        "method": "POST"
+      },
+      "channels": {
+        "request.headers": [
+          {
+            "name": "client_id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "client_secret",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sensitive": true
+          },
+          {
+            "name": "Authorization",
+            "type": "String",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "sensitive": true
+          },
+          {
+            "name": "Content-Type",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "application/json"
+          },
+          {
+            "name": "Accept-Encoding",
+            "type": "String",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "name": "User-Agent",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "Host",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ],
+        "request.payload": [
+          {
+            "name": "firstName",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Alex"
+          },
+          {
+            "name": "lastName",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Morgan"
+          },
+          {
+            "name": "dateOfBirth",
+            "type": "Date",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "sensitive": true,
+            "sample": "1991-08-22"
+          },
+          {
+            "name": "addresses",
+            "type": "Array",
+            "cardinality": {
+              "min": 1,
+              "max": "*"
+            },
+            "children": [
+              {
+                "name": "street",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Evergreen Terrace"
+              },
+              {
+                "name": "buildingNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "748B"
+              },
+              {
+                "name": "doorNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sample": "4B"
+              },
+              {
+                "name": "city",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Springfield"
+              },
+              {
+                "name": "postalCode",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "97477"
+              },
+              {
+                "name": "country",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "US"
+              },
+              {
+                "name": "type",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: BILLING, DELIVERY",
+                "sample": "BILLING"
+              }
+            ]
+          },
+          {
+            "name": "contactInformation",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Sheet row 29 labels this \"contact\"; child paths use \"contactInformation\".",
+            "children": [
+              {
+                "name": "phoneNumbers",
+                "type": "Array",
+                "cardinality": {
+                  "min": 1,
+                  "max": "*"
+                },
+                "children": [
+                  {
+                    "name": "number",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "pattern: \\+48\\d{9}",
+                    "sensitive": true,
+                    "sample": "+48555019283"
+                  },
+                  {
+                    "name": "type",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "Restriction: PRIVATE, BUSINESS",
+                    "sample": "BUSINESS"
+                  }
+                ]
+              },
+              {
+                "name": "emailAddresses",
+                "type": "Array",
+                "cardinality": {
+                  "min": 1,
+                  "max": "*"
+                },
+                "children": [
+                  {
+                    "name": "email",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "pattern: ^\\S+@\\S+\\.\\S+$",
+                    "sensitive": true,
+                    "sample": "alex.morgan@example.com"
+                  },
+                  {
+                    "name": "type",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "Restriction: PRIVATE, BUSINESS",
+                    "sample": "BUSINESS"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "response.headers": [
+          {
+            "name": "Status",
+            "type": "Integer",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "restriction": "201",
+            "sample": "201"
+          }
+        ],
+        "response.error.headers": [
+          {
+            "name": "Status",
+            "type": "Integer",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "restriction": "4xx / 5xx",
+            "sample": "404"
+          },
+          {
+            "name": "Reason",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Not Found"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sapi",
+      "title": "Mulesoft system API",
+      "role": "intermediary",
+      "interface": {
+        "logicalName": "s.billingsys.customer",
+        "protocol": "REST",
+        "mode": "sync",
+        "payloadFormat": "json",
+        "uri": "/customers",
+        "method": "POST"
+      },
+      "channels": {
+        "request.headers": [
+          {
+            "name": "client_id",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "client_secret",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sensitive": true
+          },
+          {
+            "name": "Authorization",
+            "type": "String",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "sensitive": true
+          },
+          {
+            "name": "Content-Type",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "application/json"
+          },
+          {
+            "name": "Accept-Encoding",
+            "type": "String",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "name": "User-Agent",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "Host",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          }
+        ],
+        "request.payload": [
+          {
+            "name": "firstName",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Alex"
+          },
+          {
+            "name": "lastName",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Morgan"
+          },
+          {
+            "name": "dateOfBirth",
+            "type": "Date",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "sensitive": true,
+            "sample": "1991-08-22"
+          },
+          {
+            "name": "addresses",
+            "type": "Array",
+            "cardinality": {
+              "min": 1,
+              "max": "*"
+            },
+            "children": [
+              {
+                "name": "street",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Evergreen Terrace"
+              },
+              {
+                "name": "buildingNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "748B"
+              },
+              {
+                "name": "doorNumber",
+                "type": "String",
+                "cardinality": {
+                  "min": 0,
+                  "max": 1
+                },
+                "sample": "4B"
+              },
+              {
+                "name": "city",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "Springfield"
+              },
+              {
+                "name": "postalCode",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "97477"
+              },
+              {
+                "name": "country",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "sample": "US"
+              },
+              {
+                "name": "type",
+                "type": "String",
+                "cardinality": {
+                  "min": 1,
+                  "max": 1
+                },
+                "restriction": "Restriction: BILLING, DELIVERY",
+                "sample": "BILLING"
+              }
+            ]
+          },
+          {
+            "name": "contactInformation",
+            "type": "Object",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "comment": "Sheet row 29 labels this \"contact\"; child paths use \"contactInformation\".",
+            "children": [
+              {
+                "name": "phoneNumbers",
+                "type": "Array",
+                "cardinality": {
+                  "min": 1,
+                  "max": "*"
+                },
+                "children": [
+                  {
+                    "name": "number",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "pattern: \\+48\\d{9}",
+                    "sensitive": true,
+                    "sample": "+48555019283"
+                  },
+                  {
+                    "name": "type",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "Restriction: PRIVATE, BUSINESS",
+                    "sample": "BUSINESS"
+                  }
+                ]
+              },
+              {
+                "name": "emailAddresses",
+                "type": "Array",
+                "cardinality": {
+                  "min": 1,
+                  "max": "*"
+                },
+                "children": [
+                  {
+                    "name": "email",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "pattern: ^\\S+@\\S+\\.\\S+$",
+                    "sensitive": true,
+                    "sample": "alex.morgan@example.com"
+                  },
+                  {
+                    "name": "type",
+                    "type": "String",
+                    "cardinality": {
+                      "min": 1,
+                      "max": 1
+                    },
+                    "restriction": "Restriction: PRIVATE, BUSINESS",
+                    "sample": "BUSINESS"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "response.headers": [
+          {
+            "name": "Status",
+            "type": "Integer",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "restriction": "201",
+            "sample": "201"
+          }
+        ],
+        "response.error.headers": [
+          {
+            "name": "Status",
+            "type": "Integer",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "restriction": "4xx / 5xx",
+            "sample": "404"
+          },
+          {
+            "name": "Reason",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sample": "Not Found"
+          }
+        ]
+      }
+    },
+    {
+      "id": "billingsys",
+      "title": "Billing system (provider)",
+      "role": "provider",
+      "interface": {
+        "logicalName": "billingsys",
+        "protocol": "JDBC",
+        "mode": "sync"
+      },
+      "channels": {
+        "request.payload": [
+          {
+            "name": "FIRSTNAME",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "LASTNAME",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "DATE_OF_BIRTH",
+            "type": "Date",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            },
+            "sensitive": true
+          },
+          {
+            "name": "STREET",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "BUILDING_NUM",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "DOOR_NUM",
+            "type": "String",
+            "cardinality": {
+              "min": 0,
+              "max": 1
+            }
+          },
+          {
+            "name": "CITY",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "POSTAL",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "COUNTRY",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            }
+          },
+          {
+            "name": "PHONE_NUM",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sensitive": true
+          },
+          {
+            "name": "EMAIL",
+            "type": "String",
+            "cardinality": {
+              "min": 1,
+              "max": 1
+            },
+            "sensitive": true
+          }
+        ]
+      }
+    }
+  ],
+  "calls": [
+    {
+      "from": "crm",
+      "to": "eapi"
+    },
+    {
+      "from": "eapi",
+      "to": "papi"
+    },
+    {
+      "from": "papi",
+      "to": "sapi"
+    },
+    {
+      "from": "sapi",
+      "to": "billingsys"
+    }
+  ],
+  "links": [
+    {
+      "id": "crm-eapi-request.payload-firstName",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "firstName"
+        }
+      ],
+      "to": {
+        "path": "firstName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-lastName",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "lastName"
+        }
+      ],
+      "to": {
+        "path": "lastName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-dateOfBirth",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "dateOfBirth"
+        }
+      ],
+      "to": {
+        "path": "dateOfBirth"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-addresses/street",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/street"
+        }
+      ],
+      "to": {
+        "path": "addresses/street"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-addresses/buildingNumber",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/buildingNumber"
+        }
+      ],
+      "to": {
+        "path": "addresses/buildingNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-addresses/doorNumber",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/doorNumber"
+        }
+      ],
+      "to": {
+        "path": "addresses/doorNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-addresses/city",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/city"
+        }
+      ],
+      "to": {
+        "path": "addresses/city"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-addresses/postalCode",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/postalCode"
+        }
+      ],
+      "to": {
+        "path": "addresses/postalCode"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-addresses/country",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/country"
+        }
+      ],
+      "to": {
+        "path": "addresses/country"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-addresses/type",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/type"
+        }
+      ],
+      "to": {
+        "path": "addresses/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-contactInformation/phoneNumbers/number",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/phoneNumbers/number"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/phoneNumbers/number"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-contactInformation/phoneNumbers/type",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/phoneNumbers/type"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/phoneNumbers/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-contactInformation/emailAddresses/email",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/emailAddresses/email"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/emailAddresses/email"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "crm-eapi-request.payload-contactInformation/emailAddresses/type",
+      "fromHop": "crm",
+      "toHop": "eapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/emailAddresses/type"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/emailAddresses/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-firstName",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "firstName"
+        }
+      ],
+      "to": {
+        "path": "firstName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-lastName",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "lastName"
+        }
+      ],
+      "to": {
+        "path": "lastName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-dateOfBirth",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "dateOfBirth"
+        }
+      ],
+      "to": {
+        "path": "dateOfBirth"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-addresses/street",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/street"
+        }
+      ],
+      "to": {
+        "path": "addresses/street"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-addresses/buildingNumber",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/buildingNumber"
+        }
+      ],
+      "to": {
+        "path": "addresses/buildingNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-addresses/doorNumber",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/doorNumber"
+        }
+      ],
+      "to": {
+        "path": "addresses/doorNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-addresses/city",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/city"
+        }
+      ],
+      "to": {
+        "path": "addresses/city"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-addresses/postalCode",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/postalCode"
+        }
+      ],
+      "to": {
+        "path": "addresses/postalCode"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-addresses/country",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/country"
+        }
+      ],
+      "to": {
+        "path": "addresses/country"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-addresses/type",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/type"
+        }
+      ],
+      "to": {
+        "path": "addresses/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-contactInformation/phoneNumbers/number",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/phoneNumbers/number"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/phoneNumbers/number"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-contactInformation/phoneNumbers/type",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/phoneNumbers/type"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/phoneNumbers/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-contactInformation/emailAddresses/email",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/emailAddresses/email"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/emailAddresses/email"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "eapi-papi-request.payload-contactInformation/emailAddresses/type",
+      "fromHop": "eapi",
+      "toHop": "papi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/emailAddresses/type"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/emailAddresses/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-firstName",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "firstName"
+        }
+      ],
+      "to": {
+        "path": "firstName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-lastName",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "lastName"
+        }
+      ],
+      "to": {
+        "path": "lastName"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-dateOfBirth",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "dateOfBirth"
+        }
+      ],
+      "to": {
+        "path": "dateOfBirth"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-addresses/street",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/street"
+        }
+      ],
+      "to": {
+        "path": "addresses/street"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-addresses/buildingNumber",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/buildingNumber"
+        }
+      ],
+      "to": {
+        "path": "addresses/buildingNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-addresses/doorNumber",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/doorNumber"
+        }
+      ],
+      "to": {
+        "path": "addresses/doorNumber"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-addresses/city",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/city"
+        }
+      ],
+      "to": {
+        "path": "addresses/city"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-addresses/postalCode",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/postalCode"
+        }
+      ],
+      "to": {
+        "path": "addresses/postalCode"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-addresses/country",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/country"
+        }
+      ],
+      "to": {
+        "path": "addresses/country"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-addresses/type",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/type"
+        }
+      ],
+      "to": {
+        "path": "addresses/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-contactInformation/phoneNumbers/number",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/phoneNumbers/number"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/phoneNumbers/number"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-contactInformation/phoneNumbers/type",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/phoneNumbers/type"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/phoneNumbers/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-contactInformation/emailAddresses/email",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/emailAddresses/email"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/emailAddresses/email"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.payload-contactInformation/emailAddresses/type",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/emailAddresses/type"
+        }
+      ],
+      "to": {
+        "path": "contactInformation/emailAddresses/type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.headers-client_id",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "client_id"
+        }
+      ],
+      "to": {
+        "path": "client_id"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.headers-client_secret",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "client_secret"
+        }
+      ],
+      "to": {
+        "path": "client_secret"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.headers-Authorization",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "Authorization"
+        }
+      ],
+      "to": {
+        "path": "Authorization"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.headers-Content-Type",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "Content-Type"
+        }
+      ],
+      "to": {
+        "path": "Content-Type"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.headers-Accept-Encoding",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "Accept-Encoding"
+        }
+      ],
+      "to": {
+        "path": "Accept-Encoding"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.headers-User-Agent",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "User-Agent"
+        }
+      ],
+      "to": {
+        "path": "User-Agent"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-sapi-request.headers-Host",
+      "fromHop": "papi",
+      "toHop": "sapi",
+      "channel": "request.headers",
+      "from": [
+        {
+          "path": "Host"
+        }
+      ],
+      "to": {
+        "path": "Host"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "sapi-billingsys-FIRSTNAME",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "firstName"
+        }
+      ],
+      "to": {
+        "path": "FIRSTNAME"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "sapi-billingsys-LASTNAME",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "lastName"
+        }
+      ],
+      "to": {
+        "path": "LASTNAME"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "sapi-billingsys-DATE_OF_BIRTH",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "dateOfBirth"
+        }
+      ],
+      "to": {
+        "path": "DATE_OF_BIRTH"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "sapi-billingsys-STREET",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/street",
+          "filter": "type=BILLING"
+        }
+      ],
+      "to": {
+        "path": "STREET"
+      },
+      "targeting": "for-each",
+      "note": "Selects the BILLING entry only."
+    },
+    {
+      "id": "sapi-billingsys-BUILDING_NUM",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/buildingNumber",
+          "filter": "type=BILLING"
+        }
+      ],
+      "to": {
+        "path": "BUILDING_NUM"
+      },
+      "targeting": "for-each",
+      "note": "Selects the BILLING entry only."
+    },
+    {
+      "id": "sapi-billingsys-DOOR_NUM",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/doorNumber",
+          "filter": "type=BILLING"
+        }
+      ],
+      "to": {
+        "path": "DOOR_NUM"
+      },
+      "targeting": "for-each",
+      "note": "Selects the BILLING entry only."
+    },
+    {
+      "id": "sapi-billingsys-CITY",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/city",
+          "filter": "type=BILLING"
+        }
+      ],
+      "to": {
+        "path": "CITY"
+      },
+      "targeting": "for-each",
+      "note": "Selects the BILLING entry only."
+    },
+    {
+      "id": "sapi-billingsys-POSTAL",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/postalCode",
+          "filter": "type=BILLING"
+        }
+      ],
+      "to": {
+        "path": "POSTAL"
+      },
+      "targeting": "for-each",
+      "note": "Selects the BILLING entry only."
+    },
+    {
+      "id": "sapi-billingsys-COUNTRY",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "addresses/country",
+          "filter": "type=BILLING"
+        }
+      ],
+      "to": {
+        "path": "COUNTRY"
+      },
+      "targeting": "for-each",
+      "note": "Selects the BILLING entry only."
+    },
+    {
+      "id": "sapi-billingsys-PHONE_NUM",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/phoneNumbers/number",
+          "filter": "type=BUSINESS"
+        }
+      ],
+      "to": {
+        "path": "PHONE_NUM"
+      },
+      "targeting": "for-each",
+      "note": "Selects the BUSINESS entry only."
+    },
+    {
+      "id": "sapi-billingsys-EMAIL",
+      "fromHop": "sapi",
+      "toHop": "billingsys",
+      "channel": "request.payload",
+      "from": [
+        {
+          "path": "contactInformation/emailAddresses/email",
+          "filter": "type=BUSINESS"
+        }
+      ],
+      "to": {
+        "path": "EMAIL"
+      },
+      "targeting": "for-each",
+      "note": "Selects the BUSINESS entry only."
+    },
+    {
+      "id": "sapi-papi-status",
+      "fromHop": "sapi",
+      "toHop": "papi",
+      "channel": "response.headers",
+      "from": [
+        {
+          "path": "Status"
+        }
+      ],
+      "to": {
+        "path": "Status"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-eapi-ack",
+      "fromHop": "papi",
+      "toHop": "eapi",
+      "channel": "response.headers",
+      "from": [
+        {
+          "path": "Status"
+        }
+      ],
+      "to": {
+        "path": "ACK"
+      },
+      "targeting": "if-else",
+      "when": "if(p.customer.response.headers.status = \"201\")"
+    },
+    {
+      "id": "sapi-papi-error-status",
+      "fromHop": "sapi",
+      "toHop": "papi",
+      "channel": "response.error.headers",
+      "from": [
+        {
+          "path": "Status"
+        }
+      ],
+      "to": {
+        "path": "Status"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "sapi-papi-error-reason",
+      "fromHop": "sapi",
+      "toHop": "papi",
+      "channel": "response.error.headers",
+      "from": [
+        {
+          "path": "Reason"
+        }
+      ],
+      "to": {
+        "path": "Reason"
+      },
+      "targeting": "one-to-one"
+    },
+    {
+      "id": "papi-eapi-nack",
+      "fromHop": "papi",
+      "toHop": "eapi",
+      "channel": "response.error.headers",
+      "from": [
+        {
+          "path": "Status"
+        }
+      ],
+      "to": {
+        "path": "NACK"
+      },
+      "targeting": "if-else",
+      "when": "if(p.customer.response.headers.status != \"201\")"
+    }
+  ]
+}
