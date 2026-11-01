@@ -14,9 +14,7 @@
   /* Explicit floor rather than min-content: columns grow to fill the viewport,
      gutters give up width first, and the chain only scrolls horizontally once
      every column is down to --pane-min-w. --stages is set from the document. */
-  min-width: calc(
-    var(--stages) * var(--pane-min-w) + (var(--stages) - 1) * var(--gutter-min-w)
-  );
+  min-width: calc(var(--stages) * var(--pane-min-w) + (var(--stages) - 1) * var(--gutter-min-w));
 }
 
 .gutter {

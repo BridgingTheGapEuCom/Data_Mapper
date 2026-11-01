@@ -26,10 +26,13 @@ const shape = (doc: MappingDoc) => layerHops(doc).map((s) => s.hops.map((h) => h
 
 describe('layerHops', () => {
   it('puts a plain chain one hop per stage', () => {
-    const doc = docOf(['a', 'b', 'c'], [
-      ['a', 'b'],
-      ['b', 'c'],
-    ])
+    const doc = docOf(
+      ['a', 'b', 'c'],
+      [
+        ['a', 'b'],
+        ['b', 'c'],
+      ],
+    )
 
     expect(shape(doc)).toEqual([['a'], ['b'], ['c']])
   })
@@ -48,13 +51,7 @@ describe('layerHops', () => {
       ],
     )
 
-    expect(shape(doc)).toEqual([
-      ['a'],
-      ['chan'],
-      ['comp'],
-      ['bAdapter', 'cAdapter'],
-      ['sysB', 'sysC'],
-    ])
+    expect(shape(doc)).toEqual([['a'], ['chan'], ['comp'], ['bAdapter', 'cAdapter'], ['sysB', 'sysC']])
   })
 
   it('orders a stage so a branch stays on the same row as its caller', () => {
@@ -75,12 +72,15 @@ describe('layerHops', () => {
 
   it('pushes a hop to its longest path so no call skips a stage', () => {
     // d is called by both a (depth 0) and c (depth 2) — it belongs after c.
-    const doc = docOf(['a', 'b', 'c', 'd'], [
-      ['a', 'b'],
-      ['b', 'c'],
-      ['c', 'd'],
-      ['a', 'd'],
-    ])
+    const doc = docOf(
+      ['a', 'b', 'c', 'd'],
+      [
+        ['a', 'b'],
+        ['b', 'c'],
+        ['c', 'd'],
+        ['a', 'd'],
+      ],
+    )
 
     expect(shape(doc)).toEqual([['a'], ['b'], ['c'], ['d']])
   })
@@ -90,20 +90,26 @@ describe('layerHops', () => {
   })
 
   it('throws on a cycle instead of looping', () => {
-    const doc = docOf(['a', 'b'], [
+    const doc = docOf(
       ['a', 'b'],
-      ['b', 'a'],
-    ])
+      [
+        ['a', 'b'],
+        ['b', 'a'],
+      ],
+    )
 
     expect(() => layerHops(doc)).toThrow(/cycle/i)
   })
 })
 
 describe('stageIndex and paneOrder', () => {
-  const doc = docOf(['comp', 'bAdapter', 'cAdapter'], [
-    ['comp', 'bAdapter'],
-    ['comp', 'cAdapter'],
-  ])
+  const doc = docOf(
+    ['comp', 'bAdapter', 'cAdapter'],
+    [
+      ['comp', 'bAdapter'],
+      ['comp', 'cAdapter'],
+    ],
+  )
 
   it('maps every hop to its stage', () => {
     expect(stageIndex(layerHops(doc))).toEqual(
@@ -156,43 +162,55 @@ describe('validateGraph', () => {
 
   it('reports a duplicate call', () => {
     const issues = validateGraph(
-      docOf(['a', 'b'], [
+      docOf(
         ['a', 'b'],
-        ['a', 'b'],
-      ]),
+        [
+          ['a', 'b'],
+          ['a', 'b'],
+        ],
+      ),
     )
 
     expect(issues).toContain('Call a → b is declared more than once.')
   })
 
   it('reports a link between hops that never call each other', () => {
-    const doc = docOf(['a', 'b', 'c'], [
-      ['a', 'b'],
-      ['b', 'c'],
-    ], [link('a', 'c')])
-
-    expect(validateGraph(doc)).toContain(
-      'Link a-c maps between a and c, which do not call each other.',
+    const doc = docOf(
+      ['a', 'b', 'c'],
+      [
+        ['a', 'b'],
+        ['b', 'c'],
+      ],
+      [link('a', 'c')],
     )
+
+    expect(validateGraph(doc)).toContain('Link a-c maps between a and c, which do not call each other.')
   })
 
   it('reports a link that skips a stage', () => {
     // a → c is a declared call, but longest-path layering puts c two stages on,
     // so the link would be drawn across b's column.
-    const doc = docOf(['a', 'b', 'c'], [
-      ['a', 'b'],
-      ['b', 'c'],
-      ['a', 'c'],
-    ], [link('a', 'c')])
+    const doc = docOf(
+      ['a', 'b', 'c'],
+      [
+        ['a', 'b'],
+        ['b', 'c'],
+        ['a', 'c'],
+      ],
+      [link('a', 'c')],
+    )
 
     expect(validateGraph(doc)).toContain('Link a-c spans stages 0 and 2, which are not adjacent.')
   })
 
   it('reports a cycle rather than throwing', () => {
-    const doc = docOf(['a', 'b'], [
+    const doc = docOf(
       ['a', 'b'],
-      ['b', 'a'],
-    ])
+      [
+        ['a', 'b'],
+        ['b', 'a'],
+      ],
+    )
 
     expect(validateGraph(doc)[0]).toMatch(/cycle/i)
   })

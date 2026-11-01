@@ -91,10 +91,7 @@ const fault = (root: string): FieldNode[] => [
 
 const branchError = (): FieldNode[] => [
   f('error', 'Object', one, {
-    children: [
-      f('code', 'String', one, { sample: 'BILLING_UNAVAILABLE' }),
-      f('message', 'String', one),
-    ],
+    children: [f('code', 'String', one, { sample: 'BILLING_UNAVAILABLE' }), f('message', 'String', one)],
   }),
 ]
 
@@ -398,13 +395,9 @@ const links: Link[] = [
     ['customer/lastName', 'party/familyName'],
     ['customer/dateOfBirth', 'party/birthDate'],
   ]),
-  ...map(
-    'composition',
-    'partyAdapter',
-    'request.payload',
-    [['customer/emailAddress', 'party/email']],
-    { transform: [{ fn: 'trim' }] },
-  ),
+  ...map('composition', 'partyAdapter', 'request.payload', [['customer/emailAddress', 'party/email']], {
+    transform: [{ fn: 'trim' }],
+  }),
   ...passthrough('composition', 'partyAdapter', 'request.headers', ['x-correlation-id']),
   ...map('partyAdapter', 'systemB', 'request.payload', [
     ['party/givenName', 'PARTY_REC/FNAME'],
@@ -436,17 +429,13 @@ const links: Link[] = [
     ['PARTY_REC/PARTY_ID', 'party/partyId'],
     ['PARTY_REC/STATUS', 'party/status'],
   ]),
-  ...map('systemC', 'billingAdapter', 'response.payload', [
-    ['ACCT/ACCT_ID', 'account/accountId'],
-  ]),
+  ...map('systemC', 'billingAdapter', 'response.payload', [['ACCT/ACCT_ID', 'account/accountId']]),
   ...map('systemC', 'billingAdapter', 'response.payload', [['ACCT/RC', 'account/status']], {
     transform: [{ fn: 'cast', args: { to: 'String' } }],
     note: 'RC 0 → OK, anything else → REJECTED.',
   }),
   ...map('partyAdapter', 'composition', 'response.payload', [['party/partyId', 'result/partyId']]),
-  ...map('billingAdapter', 'composition', 'response.payload', [
-    ['account/accountId', 'result/accountId'],
-  ]),
+  ...map('billingAdapter', 'composition', 'response.payload', [['account/accountId', 'result/accountId']]),
 
   // Fan-in: both branches write the same composed field.
   ...map('partyAdapter', 'composition', 'response.payload', [['party/status', 'result/state']], {

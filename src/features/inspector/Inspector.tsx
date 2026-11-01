@@ -43,10 +43,7 @@ export function Inspector({ doc, channel, selected, lineage, onSelect }: Props) 
       .filter((entry) => entry.paths.length > 0)
   }, [doc, channel, lineage, selected])
 
-  const rules = useMemo(
-    () => doc.links.filter((link) => lineage.links.has(link.id)),
-    [doc, lineage],
-  )
+  const rules = useMemo(() => doc.links.filter((link) => lineage.links.has(link.id)), [doc, lineage])
 
   /**
    * Same-name, unconditional hops are the majority on any real chain and they
@@ -151,7 +148,10 @@ export function Inspector({ doc, channel, selected, lineage, onSelect }: Props) 
         </h3>
         <ol className="trail">
           {trail.map(({ hop, paths }) => (
-            <li key={hop.id} className={hop.id === selected.hopId ? 'trail__item trail__item--here' : 'trail__item'}>
+            <li
+              key={hop.id}
+              className={hop.id === selected.hopId ? 'trail__item trail__item--here' : 'trail__item'}
+            >
               <span className="trail__hop">{hop.title}</span>
               {paths.map((path) => (
                 <button
@@ -162,7 +162,9 @@ export function Inspector({ doc, channel, selected, lineage, onSelect }: Props) 
                   aria-current={hop.id === selected.hopId && path === selected.path ? 'true' : undefined}
                 >
                   {path.split('/').pop()}
-                  {path.includes('/') && <span className="trail__parent"> in {path.split('/').slice(0, -1).join('/')}</span>}
+                  {path.includes('/') && (
+                    <span className="trail__parent"> in {path.split('/').slice(0, -1).join('/')}</span>
+                  )}
                 </button>
               ))}
             </li>

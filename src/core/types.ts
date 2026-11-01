@@ -12,15 +12,7 @@
  */
 
 export type DataType =
-  | 'String'
-  | 'Integer'
-  | 'Long'
-  | 'Decimal'
-  | 'Boolean'
-  | 'Date'
-  | 'DateTime'
-  | 'Object'
-  | 'Array'
+  'String' | 'Integer' | 'Long' | 'Decimal' | 'Boolean' | 'Date' | 'DateTime' | 'Object' | 'Array'
 
 export type Cardinality = { min: number; max: number | '*' }
 

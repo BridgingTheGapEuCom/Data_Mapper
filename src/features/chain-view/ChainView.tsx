@@ -54,10 +54,7 @@ export function ChainView(props: Props) {
   const stageOf = useMemo(() => stageIndex(stages), [stages])
   // Pane index is stage-major, not `doc.hops` order: two hops can share a
   // column, so each needs its own slot in the measured geometry.
-  const paneIndexOf = useMemo(
-    () => new Map(paneOrder(stages).map((hop, index) => [hop.id, index])),
-    [stages],
-  )
+  const paneIndexOf = useMemo(() => new Map(paneOrder(stages).map((hop, index) => [hop.id, index])), [stages])
 
   const registerRow = useCallback((key: string, el: HTMLElement | null) => {
     if (el) rowEls.current.set(key, el)

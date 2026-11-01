@@ -70,7 +70,11 @@ describe('channel and scope', () => {
 
   it('keeps the chosen response case while switching to request and back', () => {
     const error = reduce(start(), { type: 'pickScope', direction: 'response', responseCase: 'error' })
-    const request = reduce(error, { type: 'pickScope', direction: 'request', responseCase: error.responseCase })
+    const request = reduce(error, {
+      type: 'pickScope',
+      direction: 'request',
+      responseCase: error.responseCase,
+    })
 
     expect(request.channel.startsWith('request.')).toBe(true)
     expect(request.responseCase).toBe('error')

@@ -124,7 +124,9 @@ const hops: Hop[] = [
       'request.headers': jmsHeaders(),
       'request.payload': customerPayload(),
       'response.headers': [f('ACK', 'String', one, { comment: 'Sent when the process API returns 201.' })],
-      'response.error.headers': [f('NACK', 'String', one, { comment: 'Sent when the process API returns anything else.' })],
+      'response.error.headers': [
+        f('NACK', 'String', one, { comment: 'Sent when the process API returns anything else.' }),
+      ],
     },
   },
   {
@@ -221,7 +223,12 @@ const payloadLeaves = [
 passthrough('crm', 'eapi', 'request.payload', payloadLeaves)
 passthrough('eapi', 'papi', 'request.payload', payloadLeaves)
 passthrough('papi', 'sapi', 'request.payload', payloadLeaves)
-passthrough('papi', 'sapi', 'request.headers', httpRequestHeaders().map((h) => h.name))
+passthrough(
+  'papi',
+  'sapi',
+  'request.headers',
+  httpRequestHeaders().map((h) => h.name),
+)
 
 /** Sheet column AB: the only hop with real transformation work. */
 const toBillingsys: [string, string, string?][] = [

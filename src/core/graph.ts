@@ -150,7 +150,8 @@ export function validateGraph(doc: MappingDoc): string[] {
   for (const link of doc.links) {
     // A link is a mapping across a call, in either direction: requests run
     // caller → callee, responses and errors run back.
-    const called = seenCalls.has(`${link.fromHop}::${link.toHop}`) || seenCalls.has(`${link.toHop}::${link.fromHop}`)
+    const called =
+      seenCalls.has(`${link.fromHop}::${link.toHop}`) || seenCalls.has(`${link.toHop}::${link.fromHop}`)
     if (!called) {
       issues.push(
         `Link ${link.id} maps between ${link.fromHop} and ${link.toHop}, which do not call each other.`,

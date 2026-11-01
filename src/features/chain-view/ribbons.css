@@ -13,7 +13,10 @@
   fill: none;
   stroke: var(--ribbon);
   stroke-width: 1.5;
-  transition: stroke 120ms ease, stroke-width 120ms ease, opacity 120ms ease;
+  transition:
+    stroke 120ms ease,
+    stroke-width 120ms ease,
+    opacity 120ms ease;
 }
 
 .ribbon--dim {

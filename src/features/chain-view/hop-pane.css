@@ -82,7 +82,9 @@
   border-left: 3px solid transparent;
   cursor: pointer;
   white-space: nowrap;
-  transition: opacity 120ms ease, background-color 120ms ease;
+  transition:
+    opacity 120ms ease,
+    background-color 120ms ease;
 }
 
 .row:hover {

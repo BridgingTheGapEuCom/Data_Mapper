@@ -35,9 +35,7 @@ export function App() {
     [doc, selected, channel],
   )
 
-  const status = selected
-    ? describeLineage(doc, { ...selected, channel }, lineage)
-    : 'No field selected.'
+  const status = selected ? describeLineage(doc, { ...selected, channel }, lineage) : 'No field selected.'
 
   // Stable identities: ChainView and Inspector pass these deep into memoised rows.
   const onSelect = useCallback((hopId: string, path: string) => dispatch({ type: 'select', hopId, path }), [])
@@ -78,7 +76,9 @@ export function App() {
             responseCase={state.responseCase}
             channel={channel}
             counts={counts}
-            onPickScope={(direction, responseCase) => dispatch({ type: 'pickScope', direction, responseCase })}
+            onPickScope={(direction, responseCase) =>
+              dispatch({ type: 'pickScope', direction, responseCase })
+            }
             onPickChannel={(next) => dispatch({ type: 'pickChannel', channel: next })}
           />
 
