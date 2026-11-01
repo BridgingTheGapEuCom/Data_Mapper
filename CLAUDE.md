@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Integration Data Mapper — a local-first tool for integration architects to define, read, and trace
-data mappings between systems. Replaces a spreadsheet workflow (`Blank Data Mapping.xlsx`).
+data mappings between systems. Replaces a spreadsheet workflow (`reference/blank-data-mapping.xlsx`).
 
 **North star:** click a field → see how it flows through every hop in the chain.
 

@@ -1,7 +1,7 @@
 import type { Call, Cardinality, FieldNode, Hop, Link, MappingDoc } from '../domain/types'
 
 /**
- * Transcribed from `Blank Data Mapping.xlsx`, sheet "Ex. async JMSRESTJDBC".
+ * Transcribed from `reference/blank-data-mapping.xlsx`, sheet "Ex. async JMSRESTJDBC".
  *
  * A CRM publishes a customer to a JMS queue; three Mulesoft layers carry it to a
  * billing system over JDBC. Field names, types, cardinalities, restrictions and

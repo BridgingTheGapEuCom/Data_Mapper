@@ -2,7 +2,7 @@
 
 ## The point
 
-Build a **local-first, file-based data mapping tool** that replaces the `Blank Data Mapping.xlsx`
+Build a **local-first, file-based data mapping tool** that replaces the `reference/blank-data-mapping.xlsx`
 workflow. One codebase, three delivery modes (hosted web, single-file offline HTML, desktop binary)
 so it works in govt environments. North-star interaction: **click a field → see how it flows through
 every hop.**
@@ -12,13 +12,12 @@ every hop.**
 | Source | What it gives us |
 |---|---|
 | `README.md` | Scope of captured data, WCAG requirement, "web app *or maybe not*", lightweight |
-| `Data Mapper PoC.docx` | Model/mapping syntax, folder structure, function list, horizontal/vertical layout rules |
-| `Blank Data Mapping.xlsx` | The real-world artifact being replaced — 5 hops × 9 columns, section layout, picklists |
-| `data mapper` (draw.io) | 2D canvas mockup: alternating model / mapping / model layers, REQ/RES × Payload/Metadata/Error |
+| `reference/data-mapper-poc.docx` | Model/mapping syntax, folder structure, function list, horizontal/vertical layout rules |
+| `reference/blank-data-mapping.xlsx` | The real-world artifact being replaced — 5 hops × 9 columns, section layout, picklists |
+| `reference/data-mapper.drawio` | 2D canvas mockup: alternating model / mapping / model layers, REQ/RES × Payload/Metadata/Error |
 | docx `image1.png` | Legacy mapper tree UI — type icons, italics for optional |
 
-**Missing:** README points at a `mapper screenshots/` directory that is not in the repo. Need it before
-the canvas view slice (S7).
+All reference material lives in `reference/`, including `reference/mapper-screenshots/` (needed for S7).
 
 ---
 
@@ -162,7 +161,7 @@ Each slice is independently demoable. Ensemble-friendly: small, test-first.
 - Ship the single-file offline HTML build.
 
 ### S4 — xlsx importer
-- Read the existing `Blank Data Mapping.xlsx` layout → `dm/v1` project.
+- Read the existing `reference/blank-data-mapping.xlsx` layout → `dm/v1` project.
 - This is the adoption path — teams arrive with spreadsheets, not YAML.
 
 ### S5 — Mapping editing
@@ -177,7 +176,7 @@ Each slice is independently demoable. Ensemble-friendly: small, test-first.
 
 ### S7 — Canvas view
 - The draw.io 2D layout: alternating model/mapping layers, user-positioned, saved to `layout`.
-- **Blocked on the missing `mapper screenshots/` directory.**
+- Inspiration in `reference/mapper-screenshots/`.
 
 ### S8 — Exports + desktop
 - Save as PNG/SVG; generate example payload from model; generate OpenAPI spec from model + mapping.
@@ -218,7 +217,7 @@ Mule/Camel/BizTalk · remote `$ref` resolution.
 
 ## Open questions
 
-1. Where is `mapper screenshots/`? Needed for S7.
+1. ~~Where is `mapper screenshots/`?~~ Resolved: present in `reference/mapper-screenshots/`.
 2. Which govt environments specifically — does "no web apps" mean no hosted URL, or no browser at all?
    (Changes whether S8 is optional or mandatory.)
 3. Is the xlsx column layout stable across teams, or does S4 need to be configurable?

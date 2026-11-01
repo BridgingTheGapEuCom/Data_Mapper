@@ -1,7 +1,7 @@
 /**
  * `dm/v1` — the shape a mapping document takes on disk.
  *
- * Modelled directly on `Blank Data Mapping.xlsx`: a graph of hops (the sheet's
+ * Modelled directly on `reference/blank-data-mapping.xlsx`: a graph of hops (the sheet's
  * column groups) each carrying a field tree per channel (the sheet's row
  * sections), the calls between them, plus links between called hops (the
  * sheet's "Mapping Rules" column).

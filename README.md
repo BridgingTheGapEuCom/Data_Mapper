@@ -5,7 +5,7 @@
 A lightweight tool for integration architects to define and trace how data flows between systems.
 Click a field → see every hop it touches, end to end.
 
-It replaces the `Blank Data Mapping.xlsx` workflow: same information, actually navigable.
+It replaces the `reference/blank-data-mapping.xlsx` workflow: same information, actually navigable.
 
 ![Tracing POSTAL back through five systems: the chain view with a field's full lineage highlighted, and the flow path and mapping rules in the inspector](docs/chain-view.png)
 
@@ -113,10 +113,10 @@ spreadsheet. Two readings were judgement calls:
 
 | File | What it's for |
 |---|---|
-| `Data Mapper PoC.docx` | Mapping syntax, folder structure, function list |
-| `Blank Data Mapping.xlsx` | The artifact being replaced — and the S4 importer target |
-| `data mapper` (draw.io) | 2D canvas mockup for the eventual canvas view |
-| `mapper screenshots/` | How other tools solved readability — inspiration, not a template |
+| `reference/data-mapper-poc.docx` | Mapping syntax, folder structure, function list |
+| `reference/blank-data-mapping.xlsx` | The artifact being replaced — and the S4 importer target |
+| `reference/data-mapper.drawio` | 2D canvas mockup for the eventual canvas view |
+| `reference/mapper-screenshots/` | How other tools solved readability — inspiration, not a template |
 
 ## Not in v1
 
