@@ -8,7 +8,7 @@ The project is pre-1.0. Security fixes go into the latest release and `develop`;
 
 ## Reporting a vulnerability
 
-**Do not open a public issue.** Report privately through GitHub: go to the repository's [Security tab](https://github.com/BridgingTheGapEuCom/Ensemble_programming/security/advisories/new) and choose **Report a vulnerability**.
+**Do not open a public issue.** Report privately through GitHub: go to the repository's [Security tab](https://github.com/BridgingTheGapEuCom/Data_Mapper/security/advisories/new) and choose **Report a vulnerability**.
 
 Include what you can of:
 

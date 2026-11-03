@@ -6,7 +6,7 @@ By participating you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## Ways to help
 
-- **Report a bug** or **suggest a feature** through [GitHub issues](https://github.com/BridgingTheGapEuCom/Ensemble_programming/issues/new/choose). Search existing issues first.
+- **Report a bug** or **suggest a feature** through [GitHub issues](https://github.com/BridgingTheGapEuCom/Data_Mapper/issues/new/choose). Search existing issues first.
 - **Report a security vulnerability** privately, as described in [SECURITY.md](SECURITY.md). Never in a public issue.
 - **Improve docs**: the glossary in [CONTEXT.md](CONTEXT.md), the [ADRs](docs/adr/) and the README are as much part of the project as the code.
 - **Send a pull request.** For anything larger than a small fix, open an issue first so we can agree on the approach before you invest time. The roadmap is in [PLAN.md](PLAN.md).
@@ -16,8 +16,8 @@ By participating you agree to follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 You need Node 22 and npm.
 
 ```bash
-git clone https://github.com/BridgingTheGapEuCom/Ensemble_programming.git
-cd Ensemble_programming
+git clone https://github.com/BridgingTheGapEuCom/Data_Mapper.git
+cd Data_Mapper
 npm install        # also installs the git hooks
 npm run dev        # http://localhost:5173
 ```

@@ -1,5 +1,5 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability
-    url: https://github.com/BridgingTheGapEuCom/Ensemble_programming/security/advisories/new
+    url: https://github.com/BridgingTheGapEuCom/Data_Mapper/security/advisories/new
     about: Please report security issues privately, never in a public issue.
