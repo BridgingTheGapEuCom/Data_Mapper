@@ -1,4 +1,4 @@
-# Implementation Plan — Integration Data Mapper
+# Implementation Plan — Data Mapper
 
 ## The point
 

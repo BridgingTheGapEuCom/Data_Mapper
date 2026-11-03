@@ -1,4 +1,4 @@
-# Integration Data Mapper
+# Data Mapper
 
 **Read a data mapping the way you read a diagram, not a spreadsheet.**
 
@@ -129,3 +129,11 @@ spreadsheet. Two readings were judgement calls:
 
 Executing mappings at runtime · multi-user collaboration · auth · code generation for
 Mule/Camel/BizTalk · remote `$ref` resolution.
+
+## Contributing
+
+Contributions are welcome. Start with [CONTRIBUTING.md](CONTRIBUTING.md); coding agents and humans share the engineering rules in [AGENTS.md](AGENTS.md). Please report security issues privately as described in [SECURITY.md](SECURITY.md). Everyone taking part follows the [Code of Conduct](CODE_OF_CONDUCT.md).
+
+## License
+
+[MIT](LICENSE) © BridgingTheGap

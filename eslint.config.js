@@ -68,7 +68,7 @@ export default tseslint.config(
     },
   },
 
-  // WCAG 2.2 AA is a gate (CLAUDE.md), so a11y lint findings are errors.
+  // WCAG 2.2 AA is a gate (AGENTS.md), so a11y lint findings are errors.
   { files: ['src/**/*.tsx'], ...jsxA11y.flatConfigs.strict },
 
   // Pure logic stays React-free: `.ts` files hold logic, `.tsx` files hold
@@ -101,7 +101,7 @@ export default tseslint.config(
   },
 
   {
-    files: ['*.{js,ts}'],
+    files: ['*.{js,ts}', 'scripts/**/*.mjs'],
     languageOptions: { globals: globals.node },
   },
 )

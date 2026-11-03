@@ -1,0 +1,29 @@
+name: Feature request
+description: Suggest something Data Mapper should do.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to do as an integration architect, and where does the tool get in the way? Describe the problem before the solution.
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed solution
+      description: How you imagine it working. Mockups and examples from real mapping spreadsheets help.
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives considered
+      description: Workarounds you use today, or other tools that solve this.
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Fits the project's constraints
+      description: See the hard constraints in AGENTS.md. Requests that break them can still be discussed, but tell us.
+      options:
+        - label: Works without a server, fully offline
+        - label: Can be used with a keyboard and a screen reader

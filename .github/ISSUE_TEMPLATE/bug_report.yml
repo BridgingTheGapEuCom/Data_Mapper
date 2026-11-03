@@ -1,0 +1,54 @@
+name: Bug report
+description: Something doesn't work as it should.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Please search existing issues first. Security problems go through the Security tab, not here.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you saw, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Which mapping document, which channel, which field you traced, which keys you pressed.
+      placeholder: |
+        1. Open "Orchestrated fan-out"
+        2. Go to Request › Headers
+        3. Trace x-correlation-id
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Chain view and ribbons
+        - Lineage (tracing)
+        - Inspector
+        - Scope picker
+        - Accessibility (keyboard, screen reader, contrast)
+        - Theme
+        - Build or offline bundle
+        - Other
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: 0.1.0 or a commit hash
+  - type: input
+    id: environment
+    attributes:
+      label: Browser and OS
+      description: Include any assistive technology (screen reader, zoom level) if relevant.
+      placeholder: Firefox 140, Windows 11, NVDA 2026.1
+    validations:
+      required: true

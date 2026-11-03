@@ -1,4 +1,4 @@
-# Integration Data Mapper
+# Data Mapper
 
 The language of integration data mappings: how a field in one system's message becomes a field in the next system's message, across every system in an integration.
 
