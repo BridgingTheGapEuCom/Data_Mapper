@@ -1,8 +1,6 @@
 # Mapping rule components using jq
 
-Equivalent jq representations of the [example rule components](../mapping_rules_format.md#example-rule-components).
 
-Each `expression` is a jq program stored as a JSON string. Parameters are represented as jq variables, such as `$items` and `$value`. The component structure, `language` marker, and parameter declarations belong to this proposal; they are not jq syntax. These examples describe transformations without requiring execution.
 
 ## Example rule components
 
@@ -45,11 +43,8 @@ Each `expression` is a jq program stored as a JSON string. Parameters are repres
 }
 ```
 
-`map` preserves array output for both item extraction and address filtering. The status lookup uses `//` to supply `"UNKNOWN"` when no table entry matches.
-
 ## Example use
 
-The mapping references a reusable component and binds source values or literals to its parameters, as in the original proposal.
 
 ```json
 {
@@ -66,13 +61,7 @@ The mapping references a reusable component and binds source values or literals 
 }
 ```
 
-Here, `value` corresponds to `$value` and `limit` to `$limit` in the jq expression. Reference resolution, source bindings, and target paths are defined by the surrounding mapping model.
-
 ## Nested array example
-
-Each order contains an array of items with different properties. This rule preserves the order/item relationship and maps each item according to its type.
-
-Example value bound to `$orders`:
 
 ```json
 [
@@ -144,5 +133,3 @@ Target representation:
   }
 ]
 ```
-
-The outer `map` describes orders; the inner `map` describes their items. Unknown item types are preserved as supplied by the source through `else .`.
