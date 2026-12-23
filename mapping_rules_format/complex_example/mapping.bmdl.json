@@ -1,0 +1,410 @@
+{
+  "bmdlVersion": "0.1",
+  "mappings": [
+    {
+      "id": "map_dispatch_manifest",
+      "name": "Order Batch to Dispatch Manifest",
+      "schemas": [
+        { "document": "udm_order_batch", "version": "0.1" },
+        { "document": "udm_warehouse_master", "version": "0.1" },
+        { "document": "udm_dispatch_manifest", "version": "0.1" }
+      ],
+      "inputs": [
+        { "name": "batch", "type": { "document": "udm_order_batch", "definition": "def_o_batch" } },
+        {
+          "name": "masterData",
+          "type": { "document": "udm_warehouse_master", "definition": "def_w_warehouses" }
+        }
+      ],
+      "output": { "document": "udm_dispatch_manifest", "definition": "def_d_manifest" },
+      "let": [
+        {
+          "name": "picks",
+          "description": "One row per standalone item and one row per bundle component.",
+          "function": "flatten",
+          "each": [
+            { "source": { "from": "batch", "path": ["el_o_orders", "el_o_order"] }, "as": "order" },
+            { "source": { "from": "order", "path": ["el_o_line_items", "el_o_item"] }, "as": "item" },
+            {
+              "source": { "from": "item", "path": ["el_o_bundle_components", "el_o_component"] },
+              "as": "component",
+              "keepEmpty": true
+            }
+          ],
+          "let": [
+            {
+              "name": "warehouseId",
+              "function": "default",
+              "inputs": {
+                "value": { "from": "component", "path": ["el_o_component_warehouse"] },
+                "fallback": { "from": "item", "path": ["el_o_fulfillment_warehouse"] }
+              },
+              "when": ["missing"]
+            }
+          ]
+        },
+        {
+          "name": "shipments",
+          "description": "One group per order and warehouse.",
+          "function": "group",
+          "inputs": { "items": { "from": "picks" } },
+          "as": "pick",
+          "by": [
+            { "name": "order", "value": { "from": "pick.order" } },
+            { "name": "warehouseId", "value": { "from": "pick.warehouseId" } }
+          ]
+        },
+        {
+          "name": "usedWarehouses",
+          "description": "Each warehouse once.",
+          "function": "group",
+          "inputs": { "items": { "from": "picks" } },
+          "as": "pick",
+          "by": [{ "name": "warehouseId", "value": { "from": "pick.warehouseId" } }]
+        }
+      ],
+      "operations": [
+        {
+          "id": "op_manifest_id",
+          "transform": {
+            "instruction": "Generate a unique manifest ID.",
+            "target": ["el_d_control_header", "el_d_manifest_id"]
+          }
+        },
+        {
+          "id": "op_source_batch_ref",
+          "map": {
+            "source": { "from": "batch", "path": ["el_o_batch_id"] },
+            "target": ["el_d_control_header", "el_d_source_batch_ref"]
+          }
+        },
+        {
+          "id": "op_generated_timestamp",
+          "transform": {
+            "instruction": "Use the time at which the manifest is created.",
+            "target": ["el_d_control_header", "el_d_generated_timestamp"]
+          }
+        },
+        {
+          "id": "op_warehouses",
+          "forEach": {
+            "source": { "from": "usedWarehouses" },
+            "as": "used",
+            "target": ["el_d_active_warehouses", "el_d_warehouse"],
+            "let": [
+              {
+                "name": "warehouse",
+                "function": "find",
+                "inputs": { "items": { "from": "masterData", "path": ["el_w_warehouse"] } },
+                "as": "entry",
+                "where": {
+                  "equals": [{ "from": "entry", "path": ["el_w_warehouse_id"] }, { "from": "used.warehouseId" }]
+                },
+                "onNoMatch": "error"
+              }
+            ],
+            "operations": [
+              {
+                "id": "op_copy_warehouse",
+                "map": {
+                  "source": { "from": "warehouse" },
+                  "fields": [
+                    { "source": ["el_w_warehouse_id"], "target": ["el_d_warehouse_code"] },
+                    { "source": ["el_w_facility_name"], "target": ["el_d_facility_name"] },
+                    { "source": ["el_w_warehouse_country"], "target": ["el_d_warehouse_country"] }
+                  ]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "op_shipments",
+          "forEach": {
+            "source": { "from": "shipments" },
+            "as": "shipment",
+            "target": ["el_d_shipments", "el_d_shipment"],
+            "let": [
+              {
+                "name": "warehouse",
+                "function": "find",
+                "inputs": { "items": { "from": "masterData", "path": ["el_w_warehouse"] } },
+                "as": "entry",
+                "where": {
+                  "equals": [{ "from": "entry", "path": ["el_w_warehouse_id"] }, { "from": "shipment.warehouseId" }]
+                },
+                "onNoMatch": "error"
+              }
+            ],
+            "operations": [
+              {
+                "id": "op_shipment_id",
+                "transform": {
+                  "instruction": "Combine SHP, the order ID and the number of the shipment within its order: SHP-ORD-900451-01.",
+                  "inputs": { "orderId": { "from": "shipment.order", "path": ["el_o_order_id"] } },
+                  "target": ["el_d_shipment_id"]
+                }
+              },
+              {
+                "id": "op_origin_warehouse",
+                "map": { "source": { "from": "shipment.warehouseId" }, "target": ["el_d_origin_warehouse"] }
+              },
+              {
+                "id": "op_carrier_scac",
+                "transform": {
+                  "instruction": "Choose the carrier for this route.",
+                  "inputs": {
+                    "from": { "from": "warehouse", "path": ["el_w_warehouse_country"] },
+                    "to": { "from": "shipment.order", "path": ["el_o_shipping_address", "el_o_country_code"] },
+                    "priority": { "from": "shipment.order", "path": ["el_o_priority"] }
+                  },
+                  "target": ["el_d_carrier_routing", "el_d_carrier_scac"]
+                }
+              },
+              {
+                "id": "op_service_level",
+                "transform": {
+                  "function": "lookup",
+                  "inputs": { "value": { "from": "shipment.order", "path": ["el_o_priority"] } },
+                  "table": {
+                    "STANDARD": "GROUND_STD",
+                    "EXPEDITED": "AIR_NEXT_DAY",
+                    "CRITICAL_SLA": "DEDICATED_COURIER"
+                  },
+                  "onNoMatch": "error",
+                  "target": ["el_d_carrier_routing", "el_d_service_level"]
+                }
+              },
+              {
+                "id": "op_use_consignee",
+                "use": {
+                  "mapping": "map_consignee",
+                  "inputs": { "address": { "from": "shipment.order", "path": ["el_o_shipping_address"] } },
+                  "target": ["el_d_consignee"]
+                }
+              },
+              {
+                "id": "op_customs_condition",
+                "description": "Customs data is needed only when the shipment crosses a border.",
+                "if": {
+                  "notEquals": [
+                    { "from": "warehouse", "path": ["el_w_warehouse_country"] },
+                    { "from": "shipment.order", "path": ["el_o_shipping_address", "el_o_country_code"] }
+                  ]
+                },
+                "then": [
+                  {
+                    "id": "op_declared_value",
+                    "transform": {
+                      "instruction": "Calculate the value of the goods in this shipment.",
+                      "inputs": { "picks": { "from": "shipment.items" } },
+                      "target": ["el_d_customs", "el_d_declared_value"]
+                    }
+                  },
+                  {
+                    "id": "op_customs_currency",
+                    "map": {
+                      "source": {
+                        "from": "shipment.order",
+                        "path": ["el_o_financial_summary", "el_o_grand_total", "el_o_currency"]
+                      },
+                      "target": ["el_d_customs", "el_d_customs_currency"]
+                    }
+                  },
+                  {
+                    "id": "op_incoterms",
+                    "transform": { "literal": "DDP", "target": ["el_d_customs", "el_d_incoterms"] }
+                  },
+                  {
+                    "id": "op_tax_id",
+                    "map": {
+                      "source": { "from": "shipment.order", "path": ["el_o_customer", "el_o_tax_exempt_id"] },
+                      "target": ["el_d_customs", "el_d_tax_id"]
+                    }
+                  }
+                ]
+              },
+              {
+                "id": "op_pick_lines",
+                "forEach": {
+                  "source": { "from": "shipment.items" },
+                  "as": "pick",
+                  "target": ["el_d_pick_list", "el_d_pick_line"],
+                  "let": [
+                    {
+                      "name": "lineText",
+                      "function": "toString",
+                      "inputs": { "value": { "from": "pick.item", "path": ["el_o_line_number"] } }
+                    }
+                  ],
+                  "operations": [
+                    {
+                      "id": "op_pick_kind",
+                      "description": "A row with a component comes from a bundle; otherwise it is a standalone item.",
+                      "if": { "exists": { "from": "pick.component" } },
+                      "then": [
+                        {
+                          "id": "op_origin_type_kit",
+                          "transform": { "literal": "EXPLODED_KIT", "target": ["el_d_origin_type"] }
+                        },
+                        {
+                          "id": "op_item_code_kit",
+                          "map": {
+                            "source": { "from": "pick.component", "path": ["el_o_component_sku"] },
+                            "target": ["el_d_item_code"]
+                          }
+                        },
+                        {
+                          "id": "op_pick_quantity_kit",
+                          "transform": {
+                            "function": "multiply",
+                            "inputs": {
+                              "values": [
+                                { "from": "pick.item", "path": ["el_o_quantity"] },
+                                { "from": "pick.component", "path": ["el_o_quantity_per_bundle"] }
+                              ]
+                            },
+                            "target": ["el_d_pick_quantity"]
+                          }
+                        }
+                      ],
+                      "else": [
+                        {
+                          "id": "op_origin_type_direct",
+                          "transform": { "literal": "DIRECT", "target": ["el_d_origin_type"] }
+                        },
+                        {
+                          "id": "op_item_code_direct",
+                          "map": {
+                            "source": { "from": "pick.item", "path": ["el_o_sku"] },
+                            "target": ["el_d_item_code"]
+                          }
+                        },
+                        {
+                          "id": "op_pick_quantity_direct",
+                          "map": {
+                            "source": { "from": "pick.item", "path": ["el_o_quantity"] },
+                            "target": ["el_d_pick_quantity"]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "op_source_order_ref",
+                      "transform": {
+                        "function": "concat",
+                        "inputs": {
+                          "values": [
+                            { "from": "pick.order", "path": ["el_o_order_id"] },
+                            { "literal": ":L" },
+                            { "from": "lineText" }
+                          ]
+                        },
+                        "target": ["el_d_source_order_ref"]
+                      }
+                    },
+                    {
+                      "id": "op_handling_flags",
+                      "transform": {
+                        "instruction": "Add the handling flags for this product, such as HAZMAT_UN3480 when isHazmat is true.",
+                        "inputs": {
+                          "isHazmat": { "from": "pick.item", "path": ["el_o_is_hazmat"] },
+                          "sku": { "from": "pick.item", "path": ["el_o_sku"] },
+                          "description": { "from": "pick.item", "path": ["el_o_description"] }
+                        },
+                        "target": ["el_d_handling_flags"]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "map_consignee",
+      "name": "Consignee",
+      "schemas": [
+        { "document": "udm_order_batch", "version": "0.1" },
+        { "document": "udm_dispatch_manifest", "version": "0.1" }
+      ],
+      "inputs": [{ "name": "address", "type": { "document": "udm_order_batch", "definition": "def_o_address" } }],
+      "output": { "document": "udm_dispatch_manifest", "definition": "def_d_consignee" },
+      "operations": [
+        {
+          "id": "op_commercial_dock",
+          "description": "A commercial dock is the opposite of a residential address. isResidential is false when it is left out.",
+          "if": { "equals": [{ "from": "address", "path": ["el_o_is_residential"] }, { "literal": true }] },
+          "then": [
+            {
+              "id": "op_commercial_dock_no",
+              "transform": { "literal": false, "target": ["el_d_commercial_dock"] }
+            }
+          ],
+          "else": [
+            {
+              "id": "op_commercial_dock_yes",
+              "transform": { "literal": true, "target": ["el_d_commercial_dock"] }
+            }
+          ]
+        },
+        {
+          "id": "op_name",
+          "map": { "source": { "from": "address", "path": ["el_o_recipient_name"] }, "target": ["el_d_name"] }
+        },
+        {
+          "id": "op_full_street",
+          "if": { "exists": { "from": "address", "path": ["el_o_street_line_2"] } },
+          "then": [
+            {
+              "id": "op_full_street_two_lines",
+              "transform": {
+                "function": "concat",
+                "inputs": {
+                  "values": [
+                    { "from": "address", "path": ["el_o_street_line_1"] },
+                    { "literal": ", " },
+                    { "from": "address", "path": ["el_o_street_line_2"] }
+                  ]
+                },
+                "target": ["el_d_full_street"]
+              }
+            }
+          ],
+          "else": [
+            {
+              "id": "op_full_street_one_line",
+              "map": {
+                "source": { "from": "address", "path": ["el_o_street_line_1"] },
+                "target": ["el_d_full_street"]
+              }
+            }
+          ]
+        },
+        {
+          "id": "op_city_postal",
+          "transform": {
+            "function": "concat",
+            "inputs": {
+              "values": [
+                { "from": "address", "path": ["el_o_postal_code"] },
+                { "literal": " " },
+                { "from": "address", "path": ["el_o_city"] }
+              ]
+            },
+            "target": ["el_d_city_postal"]
+          }
+        },
+        {
+          "id": "op_consignee_country",
+          "map": {
+            "source": { "from": "address", "path": ["el_o_country_code"] },
+            "target": ["el_d_consignee_country"]
+          }
+        }
+      ]
+    }
+  ]
+}

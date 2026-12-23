@@ -1,0 +1,147 @@
+{
+  "bmdlVersion": "0.1",
+  "mappings": [
+    {
+      "id": "map_invoice_path",
+      "name": "Create Invoice: path parameters",
+      "schemas": [
+        { "document": "udm_eshop_order", "version": "0.1" },
+        { "document": "udm_billing_invoice", "version": "0.1" }
+      ],
+      "inputs": [{ "name": "order", "type": { "document": "udm_eshop_order", "definition": "def_order" } }],
+      "output": { "document": "udm_billing_invoice", "definition": "def_invoice_path" },
+      "operations": [
+        {
+          "id": "op_path_customer_id",
+          "map": {
+            "source": { "from": "order", "path": ["el_order_customer_id"] },
+            "target": ["el_path_customer_id"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "map_invoice_body",
+      "name": "Create Invoice: body",
+      "schemas": [
+        { "document": "udm_eshop_order", "version": "0.1" },
+        { "document": "udm_crm_customer", "version": "0.1" },
+        { "document": "udm_price_list", "version": "0.1" },
+        { "document": "udm_billing_invoice", "version": "0.1" }
+      ],
+      "inputs": [
+        { "name": "order", "type": { "document": "udm_eshop_order", "definition": "def_order" } },
+        { "name": "customer", "type": { "document": "udm_crm_customer", "definition": "def_crm_customer" } },
+        { "name": "priceList", "type": { "document": "udm_price_list", "definition": "def_price_list" } }
+      ],
+      "output": { "document": "udm_billing_invoice", "definition": "def_invoice" },
+      "let": [
+        {
+          "name": "billingAddress",
+          "function": "find",
+          "inputs": { "items": { "from": "customer", "path": ["el_crm_addresses"] } },
+          "as": "entry",
+          "where": { "equals": [{ "from": "entry", "path": ["el_crm_address_type"] }, { "literal": "BILLING" }] },
+          "onNoMatch": "error",
+          "onMultiple": "first"
+        }
+      ],
+      "operations": [
+        {
+          "id": "op_order_reference",
+          "map": { "source": { "from": "order", "path": ["el_order_id"] }, "target": ["el_inv_order_reference"] }
+        },
+        {
+          "id": "op_order_date",
+          "map": { "source": { "from": "order", "path": ["el_order_date"] }, "target": ["el_inv_order_date"] }
+        },
+        {
+          "id": "op_currency",
+          "map": { "source": { "from": "order", "path": ["el_order_currency"] }, "target": ["el_inv_currency"] }
+        },
+        {
+          "id": "op_customer_name",
+          "map": {
+            "source": { "from": "customer", "path": ["el_crm_company_name"] },
+            "target": ["el_inv_customer", "el_inv_customer_name"]
+          }
+        },
+        {
+          "id": "op_vat_number",
+          "map": {
+            "source": { "from": "customer", "path": ["el_crm_vat_number"] },
+            "target": ["el_inv_customer", "el_inv_vat_number"]
+          }
+        },
+        {
+          "id": "op_billing_address",
+          "map": {
+            "source": { "from": "billingAddress" },
+            "target": ["el_inv_address"],
+            "fields": [
+              { "source": ["el_crm_street"], "target": ["el_inv_street"] },
+              { "source": ["el_crm_city"], "target": ["el_inv_city"] },
+              { "source": ["el_crm_country"], "target": ["el_inv_country"] }
+            ],
+            "exclude": ["el_crm_address_type"]
+          }
+        },
+        {
+          "id": "op_lines",
+          "description": "One invoice line per order line. The price comes from the price list, matched by SKU.",
+          "forEach": {
+            "source": { "from": "order", "path": ["el_order_lines"] },
+            "as": "line",
+            "target": ["el_inv_lines"],
+            "let": [
+              {
+                "name": "price",
+                "function": "find",
+                "inputs": { "items": { "from": "priceList", "path": ["el_prices"] } },
+                "as": "entry",
+                "where": {
+                  "equals": [{ "from": "entry", "path": ["el_price_sku"] }, { "from": "line", "path": ["el_line_sku"] }]
+                },
+                "onNoMatch": "error",
+                "onMultiple": "error"
+              }
+            ],
+            "operations": [
+              {
+                "id": "op_copy_line",
+                "map": {
+                  "source": { "from": "line" },
+                  "fields": [
+                    { "source": ["el_line_number"], "target": ["el_inv_line_number"] },
+                    { "source": ["el_line_sku"], "target": ["el_inv_sku"] },
+                    { "source": ["el_line_quantity"], "target": ["el_inv_quantity"] }
+                  ]
+                }
+              },
+              {
+                "id": "op_unit_price",
+                "map": {
+                  "source": { "from": "price", "path": ["el_price_unit_price"] },
+                  "target": ["el_inv_unit_price"]
+                }
+              },
+              {
+                "id": "op_amount",
+                "transform": {
+                  "function": "multiply",
+                  "inputs": {
+                    "values": [
+                      { "from": "line", "path": ["el_line_quantity"] },
+                      { "from": "price", "path": ["el_price_unit_price"] }
+                    ]
+                  },
+                  "target": ["el_inv_amount"]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

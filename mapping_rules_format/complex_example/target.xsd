@@ -1,0 +1,140 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"
+           targetNamespace="http://wms.logistics3pl.net/ns/dispatch/v4"
+           xmlns:dsp="http://wms.logistics3pl.net/ns/dispatch/v4"
+           elementFormDefault="qualified">
+
+    <!-- ================= SIMPLE TYPES ================= -->
+    <xs:simpleType name="ServiceLevelCode">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="GROUND_STD"/>
+            <xs:enumeration value="AIR_NEXT_DAY"/>
+            <xs:enumeration value="DEDICATED_COURIER"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="HandlingInstructionType">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="FRAGILE"/>
+            <xs:enumeration value="HAZMAT_UN3480"/>
+            <xs:enumeration value="KEEP_DRY"/>
+            <xs:enumeration value="LIFTGATE_REQUIRED"/>
+        </xs:restriction>
+    </xs:simpleType>
+
+    <!-- ================= COMPLEX TYPES ================= -->
+    <xs:complexType name="WarehouseNodeType">
+        <xs:sequence>
+            <xs:element name="FacilityName" type="xs:string"/>
+            <xs:element name="CountryISO" type="xs:string"/>
+        </xs:sequence>
+        <xs:attribute name="warehouseCode" type="xs:string" use="required"/>
+    </xs:complexType>
+
+    <xs:complexType name="ConsigneeType">
+        <xs:sequence>
+            <xs:element name="Name" type="xs:string"/>
+            <xs:element name="FullStreet" type="xs:string"/>
+            <xs:element name="CityPostal" type="xs:string"/>
+            <xs:element name="CountryISO" type="xs:string"/>
+        </xs:sequence>
+        <xs:attribute name="commercialDock" type="xs:boolean" use="required"/>
+    </xs:complexType>
+
+    <xs:complexType name="PickLineType">
+        <xs:sequence>
+            <xs:element name="ItemCode" type="xs:string"/>
+            <xs:element name="PickQuantity" type="xs:positiveInteger"/>
+            <xs:element name="SourceOrderRef" type="xs:string"/>
+            <xs:element name="HandlingFlags" minOccurs="0">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="Flag" type="dsp:HandlingInstructionType" maxOccurs="unbounded"/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+        <xs:attribute name="originType" use="required">
+            <xs:simpleType>
+                <xs:restriction base="xs:string">
+                    <xs:enumeration value="DIRECT"/>
+                    <xs:enumeration value="EXPLODED_KIT"/>
+                </xs:restriction>
+            </xs:simpleType>
+        </xs:attribute>
+    </xs:complexType>
+
+    <xs:complexType name="CustomsDeclarationType">
+        <xs:sequence>
+            <xs:element name="DeclaredValue" type="xs:decimal"/>
+            <xs:element name="Currency" type="xs:string"/>
+            <xs:element name="Incoterms" type="xs:string"/>
+            <xs:element name="TaxId" type="xs:string" minOccurs="0"/>
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="ShipmentOrderType">
+        <xs:sequence>
+            <xs:element name="CarrierRouting">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="CarrierSCAC" type="xs:string"/>
+                        <xs:element name="ServiceLevel" type="dsp:ServiceLevelCode"/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="Consignee" type="dsp:ConsigneeType"/>
+            <xs:element name="Customs" type="dsp:CustomsDeclarationType" minOccurs="0"/>
+            <xs:element name="PickList">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="PickLine" type="dsp:PickLineType" maxOccurs="unbounded"/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+        <xs:attribute name="shipmentId" type="xs:string" use="required"/>
+        <xs:attribute name="originWarehouseRef" type="xs:string" use="required"/>
+    </xs:complexType>
+
+    <!-- ================= ROOT ELEMENT ================= -->
+    <xs:element name="LogisticsDispatchManifest">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="ControlHeader">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="ManifestId" type="xs:string"/>
+                            <xs:element name="SourceBatchRef" type="xs:string"/>
+                            <xs:element name="GeneratedTimestamp" type="xs:dateTime"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="ActiveWarehouses">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="Warehouse" type="dsp:WarehouseNodeType" maxOccurs="unbounded"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="Shipments">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="Shipment" type="dsp:ShipmentOrderType" maxOccurs="unbounded"/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+        </xs:complexType>
+
+        <!-- Referential Integrity: Every Shipment/@originWarehouseRef must exist in ActiveWarehouses -->
+        <xs:key name="WarehouseKey">
+            <xs:selector xpath="dsp:ActiveWarehouses/dsp:Warehouse"/>
+            <xs:field xpath="@warehouseCode"/>
+        </xs:key>
+        <xs:keyref name="ShipmentWarehouseRef" refer="dsp:WarehouseKey">
+            <xs:selector xpath="dsp:Shipments/dsp:Shipment"/>
+            <xs:field xpath="@originWarehouseRef"/>
+        </xs:keyref>
+    </xs:element>
+</xs:schema>

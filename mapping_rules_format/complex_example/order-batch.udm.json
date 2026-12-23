@@ -1,0 +1,637 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_order_batch",
+  "version": "0.1",
+  "name": "ERP Global Order Batch",
+  "definitions": [
+    {
+      "id": "def_o_batch",
+      "name": "GlobalOrderBatch",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_batch_id",
+              "name": "batchId",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_schema_version",
+              "name": "schemaVersion",
+              "role": "attribute",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_metadata",
+              "name": "BatchMetadata",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_metadata" } }
+            },
+            {
+              "id": "el_o_orders",
+              "name": "Orders",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_orders" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_metadata",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_created_by",
+              "name": "createdBy",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_created_at",
+              "name": "createdAt",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "dateTime" }
+            },
+            {
+              "id": "el_o_correlation_id",
+              "name": "correlationId",
+              "role": "attribute",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_source_system",
+              "name": "SourceSystem",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_record_count",
+              "name": "RecordCount",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_positive_integer" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_orders",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_order",
+              "name": "Order",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_order_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_order_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_o_order" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_o_order",
+      "name": "OrderType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_order_id",
+              "name": "orderId",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_priority",
+              "name": "priority",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_priority" } }
+            },
+            {
+              "id": "el_o_order_date",
+              "name": "orderDate",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "dateTime" }
+            },
+            {
+              "id": "el_o_customer",
+              "name": "Customer",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_customer" } }
+            },
+            {
+              "id": "el_o_billing_address",
+              "name": "BillingAddress",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_address" } }
+            },
+            {
+              "id": "el_o_shipping_address",
+              "name": "ShippingAddress",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_address" } }
+            },
+            {
+              "id": "el_o_line_items",
+              "name": "LineItems",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_line_items" } }
+            },
+            {
+              "id": "el_o_financial_summary",
+              "name": "FinancialSummary",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_financial_summary" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_customer",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_customer_id",
+              "name": "CustomerId",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_tier",
+              "name": "Tier",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_tier" } }
+            },
+            {
+              "id": "el_o_tax_exempt_id",
+              "name": "TaxExemptId",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_tier",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["RETAIL", "WHOLESALE", "ENTERPRISE"] }]
+    },
+    {
+      "id": "def_o_address",
+      "name": "AddressType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_is_residential",
+              "name": "isResidential",
+              "role": "attribute",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "boolean" }
+            },
+            {
+              "id": "el_o_recipient_name",
+              "name": "RecipientName",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_street_line_1",
+              "name": "StreetLine1",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_street_line_2",
+              "name": "StreetLine2",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_city",
+              "name": "City",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_state",
+              "name": "StateOrProvince",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_postal_code",
+              "name": "PostalCode",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_country_code",
+              "name": "CountryCode",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_country_code" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_country_code",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "pattern", "value": "[A-Z]{2}" }]
+    },
+    {
+      "id": "def_o_line_items",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_item",
+              "name": "Item",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_item_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_item_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_o_item" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_o_item",
+      "name": "LineItemType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_line_number",
+              "name": "lineNumber",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_positive_integer" } }
+            },
+            {
+              "id": "el_o_is_hazmat",
+              "name": "isHazmat",
+              "role": "attribute",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "boolean" }
+            },
+            {
+              "id": "el_o_sku",
+              "name": "SKU",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_sku" } }
+            },
+            {
+              "id": "el_o_description",
+              "name": "Description",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_quantity",
+              "name": "Quantity",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_positive_integer" } }
+            },
+            {
+              "id": "el_o_unit_price",
+              "name": "UnitPrice",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_money" } }
+            },
+            {
+              "id": "el_o_discount",
+              "name": "Discount",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_money" } }
+            },
+            {
+              "id": "el_o_taxes",
+              "name": "Taxes",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_taxes" } }
+            },
+            {
+              "id": "el_o_fulfillment_warehouse",
+              "name": "FulfillmentWarehouseId",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_bundle_components",
+              "name": "BundleComponents",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_bundle_components" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_taxes",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_tax_line",
+              "name": "TaxLine",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_tax_line_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_tax_line_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_o_tax_line" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_o_tax_line",
+      "name": "TaxLineType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_tax_code",
+              "name": "taxCode",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_jurisdiction",
+              "name": "Jurisdiction",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_o_rate_percent",
+              "name": "RatePercent",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            },
+            {
+              "id": "el_o_tax_amount",
+              "name": "Amount",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_money" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_bundle_components",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_component",
+              "name": "Component",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_component_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_component_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_o_component" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_o_component",
+      "name": "BundleComponentType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_component_sku",
+              "name": "ComponentSKU",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_sku" } }
+            },
+            {
+              "id": "el_o_quantity_per_bundle",
+              "name": "QuantityPerBundle",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_positive_integer" } }
+            },
+            {
+              "id": "el_o_component_warehouse",
+              "name": "WarehouseId",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_financial_summary",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_subtotal",
+              "name": "Subtotal",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_money" } }
+            },
+            {
+              "id": "el_o_total_tax",
+              "name": "TotalTax",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_money" } }
+            },
+            {
+              "id": "el_o_shipping_fee",
+              "name": "ShippingFee",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_money" } }
+            },
+            {
+              "id": "el_o_grand_total",
+              "name": "GrandTotal",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_money" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_money",
+      "name": "MoneyType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_o_currency",
+              "name": "currency",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_currency_code" } }
+            },
+            {
+              "id": "el_o_money_value",
+              "name": "value",
+              "role": "text",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_o_money_amount" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_o_money_amount",
+      "name": "MoneyAmountType",
+      "type": { "builtin": "decimal" },
+      "constraints": [{ "kind": "minimum", "value": 0 }]
+    },
+    {
+      "id": "def_o_currency_code",
+      "name": "CurrencyCodeType",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "pattern", "value": "[A-Z]{3}" }]
+    },
+    {
+      "id": "def_o_sku",
+      "name": "SKUType",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "pattern", "value": "[A-Z]{2,4}-[0-9]{4,8}(-[A-Z0-9]{1,4})?" }]
+    },
+    {
+      "id": "def_o_priority",
+      "name": "OrderPriorityType",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["STANDARD", "EXPEDITED", "CRITICAL_SLA"] }]
+    },
+    {
+      "id": "def_o_positive_integer",
+      "name": "PositiveInteger",
+      "type": { "builtin": "integer" },
+      "constraints": [{ "kind": "minimum", "value": 1 }]
+    }
+  ]
+}

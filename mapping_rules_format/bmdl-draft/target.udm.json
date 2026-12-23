@@ -1,0 +1,406 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_fulfilment_run",
+  "version": "0.1",
+  "name": "Fulfilment Run",
+  "definitions": [
+    {
+      "id": "def_t_run",
+      "name": "Run",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_run_id",
+              "name": "runId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_source_system",
+              "name": "sourceSystem",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_customers",
+              "name": "customers",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_customer_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_t_customer_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_t_customer" } } } }
+    },
+    {
+      "id": "def_t_customer",
+      "name": "Customer",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_customer_id",
+              "name": "customerId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_full_name",
+              "name": "fullName",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_tier",
+              "name": "tier",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_vat_number",
+              "name": "vatNumber",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_business_email",
+              "name": "businessEmail",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_addresses",
+              "name": "addresses",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_address_list" } }
+            },
+            {
+              "id": "el_t_orders",
+              "name": "orders",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_order_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_t_address_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_t_address" } } } }
+    },
+    {
+      "id": "def_t_address",
+      "name": "Address",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_address_type",
+              "name": "type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_street",
+              "name": "street",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_city",
+              "name": "city",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    { "id": "def_t_order_list", "type": { "array": { "items": { "ref": { "definition": "def_t_order" } } } } },
+    {
+      "id": "def_t_order",
+      "name": "Order",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_header",
+              "name": "header",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_header" } }
+            },
+            {
+              "id": "el_t_purchase_date",
+              "name": "purchaseDate",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_payment_type",
+              "name": "paymentType",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_payment_due",
+              "name": "paymentDue",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            },
+            {
+              "id": "el_t_shipments",
+              "name": "shipments",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_shipment_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_t_header",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_order_id",
+              "name": "orderId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_order_status",
+              "name": "status",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_order_status" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_t_order_status",
+      "name": "OrderStatus",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["PENDING", "SHIPPED", "COMPLETE", "UNKNOWN"] }]
+    },
+    {
+      "id": "def_t_shipment_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_t_shipment" } } } }
+    },
+    {
+      "id": "def_t_shipment",
+      "name": "Shipment",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_shipment_id",
+              "name": "shipmentId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_carrier",
+              "name": "carrier",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_packages",
+              "name": "packages",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_package_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_t_package_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_t_package" } } } }
+    },
+    {
+      "id": "def_t_package",
+      "name": "Package",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_package_id",
+              "name": "packageId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_size",
+              "name": "size",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_size" } }
+            },
+            {
+              "id": "el_t_items",
+              "name": "items",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_item_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_t_size",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_length",
+              "name": "lengthCm",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_width",
+              "name": "widthCm",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_height",
+              "name": "heightCm",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    { "id": "def_t_item_list", "type": { "array": { "items": { "ref": { "definition": "def_t_item" } } } } },
+    {
+      "id": "def_t_item",
+      "name": "Item",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_t_sku",
+              "name": "sku",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_title",
+              "name": "title",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_quantity",
+              "name": "quantity",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "integer" }
+            },
+            {
+              "id": "el_t_weight",
+              "name": "weightKg",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            },
+            {
+              "id": "el_t_currency",
+              "name": "currency",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_t_handling_tag",
+              "name": "handlingTag",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_t_handling_tag" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_t_handling_tag",
+      "name": "HandlingTag",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["HEAVY", "MEDIUM", "LIGHT"] }]
+    }
+  ]
+}

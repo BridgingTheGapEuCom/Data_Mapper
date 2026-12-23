@@ -1,0 +1,64 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_warehouse_master",
+  "version": "0.1",
+  "name": "Warehouse Master Data",
+  "definitions": [
+    {
+      "id": "def_w_warehouses",
+      "name": "WarehouseList",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_w_warehouse",
+              "name": "warehouses",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_w_warehouse_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_w_warehouse_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_w_warehouse" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_w_warehouse",
+      "name": "Warehouse",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_w_warehouse_id",
+              "name": "warehouseId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_w_facility_name",
+              "name": "facilityName",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_w_warehouse_country",
+              "name": "countryCode",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

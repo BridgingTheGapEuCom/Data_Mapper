@@ -1,0 +1,96 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_crm_customer",
+  "version": "0.1",
+  "name": "CRM Customer",
+  "definitions": [
+    {
+      "id": "def_crm_customer",
+      "name": "Customer",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_crm_id",
+              "name": "id",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_crm_company_name",
+              "name": "companyName",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_crm_vat_number",
+              "name": "vatNumber",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_crm_addresses",
+              "name": "addresses",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_crm_addresses" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_crm_addresses",
+      "type": { "array": { "items": { "ref": { "definition": "def_crm_address" } } } }
+    },
+    {
+      "id": "def_crm_address",
+      "name": "Address",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_crm_address_type",
+              "name": "type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_crm_street",
+              "name": "street",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_crm_city",
+              "name": "city",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_crm_country",
+              "name": "countryCode",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

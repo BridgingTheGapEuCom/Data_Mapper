@@ -1,0 +1,194 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_billing_invoice",
+  "version": "0.1",
+  "name": "Billing Invoice",
+  "definitions": [
+    {
+      "id": "def_invoice_path",
+      "name": "CreateInvoicePath",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_path_customer_id",
+              "name": "customerId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_invoice",
+      "name": "Invoice",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_inv_order_reference",
+              "name": "orderReference",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_inv_order_date",
+              "name": "orderDate",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            },
+            {
+              "id": "el_inv_currency",
+              "name": "currency",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_inv_customer",
+              "name": "customer",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_inv_customer" } }
+            },
+            {
+              "id": "el_inv_address",
+              "name": "billingAddress",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_inv_address" } }
+            },
+            {
+              "id": "el_inv_lines",
+              "name": "lines",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_inv_lines" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_inv_customer",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_inv_customer_name",
+              "name": "name",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_inv_vat_number",
+              "name": "vatNumber",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_inv_address",
+      "name": "Address",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_inv_street",
+              "name": "street",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_inv_city",
+              "name": "city",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_inv_country",
+              "name": "country",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    { "id": "def_inv_lines", "type": { "array": { "items": { "ref": { "definition": "def_inv_line" } } } } },
+    {
+      "id": "def_inv_line",
+      "name": "InvoiceLine",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_inv_line_number",
+              "name": "lineNumber",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "integer" }
+            },
+            {
+              "id": "el_inv_sku",
+              "name": "sku",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_inv_quantity",
+              "name": "quantity",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "integer" }
+            },
+            {
+              "id": "el_inv_unit_price",
+              "name": "unitPrice",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            },
+            {
+              "id": "el_inv_amount",
+              "name": "amount",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

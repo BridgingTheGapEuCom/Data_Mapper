@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<LogisticsDispatchManifest xmlns="http://wms.logistics3pl.net/ns/dispatch/v4"
+                           xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                           xsi:schemaLocation="http://wms.logistics3pl.net/ns/dispatch/v4 target-dispatch.xsd">
+
+    <ControlHeader>
+        <ManifestId>MAN-20261223-9901</ManifestId>
+        <SourceBatchRef>BATCH-20261223-EU01</SourceBatchRef>
+        <GeneratedTimestamp>2026-12-23T19:16:04Z</GeneratedTimestamp>
+    </ControlHeader>
+
+    <ActiveWarehouses>
+        <Warehouse warehouseCode="WH-FRA-01">
+            <FacilityName>Frankfurt Central Hub</FacilityName>
+            <CountryISO>DE</CountryISO>
+        </Warehouse>
+        <Warehouse warehouseCode="WH-AMS-02">
+            <FacilityName>Amsterdam Schiphol Logistics</FacilityName>
+            <CountryISO>NL</CountryISO>
+        </Warehouse>
+    </ActiveWarehouses>
+
+    <Shipments>
+        <!-- Shipment 1: Domestic DE (Frankfurt -> Garching) -->
+        <Shipment shipmentId="SHP-ORD-900451-01" originWarehouseRef="WH-FRA-01">
+            <CarrierRouting>
+                <CarrierSCAC>DHLE</CarrierSCAC>
+                <ServiceLevel>AIR_NEXT_DAY</ServiceLevel>
+            </CarrierRouting>
+            <Consignee commercialDock="true">
+                <Name>Apex Industrial GmbH - Receiving Dock B</Name>
+                <FullStreet>Logistikpark Nord 12, Gate 4</FullStreet>
+                <CityPostal>85748 Garching</CityPostal>
+                <CountryISO>DE</CountryISO>
+            </Consignee>
+            <PickList>
+                <PickLine originType="DIRECT">
+                    <ItemCode>BAT-904421-LI</ItemCode>
+                    <PickQuantity>4</PickQuantity>
+                    <SourceOrderRef>ORD-900451:L1</SourceOrderRef>
+                    <HandlingFlags>
+                        <Flag>HAZMAT_UN3480</Flag>
+                        <Flag>KEEP_DRY</Flag>
+                    </HandlingFlags>
+                </PickLine>
+                <PickLine originType="EXPLODED_KIT">
+                    <ItemCode>SRV-550120</ItemCode>
+                    <PickQuantity>2</PickQuantity>
+                    <SourceOrderRef>ORD-900451:L2</SourceOrderRef>
+                    <HandlingFlags>
+                        <Flag>FRAGILE</Flag>
+                    </HandlingFlags>
+                </PickLine>
+            </PickList>
+        </Shipment>
+
+        <!-- Shipment 2: Cross-Border NL -> DE (Amsterdam -> Garching) -->
+        <Shipment shipmentId="SHP-ORD-900451-02" originWarehouseRef="WH-AMS-02">
+            <CarrierRouting>
+                <CarrierSCAC>UPSN</CarrierSCAC>
+                <ServiceLevel>AIR_NEXT_DAY</ServiceLevel>
+            </CarrierRouting>
+            <Consignee commercialDock="true">
+                <Name>Apex Industrial GmbH - Receiving Dock B</Name>
+                <FullStreet>Logistikpark Nord 12, Gate 4</FullStreet>
+                <CityPostal>85748 Garching</CityPostal>
+                <CountryISO>DE</CountryISO>
+            </Consignee>
+            <Customs>
+                <DeclaredValue>400.00</DeclaredValue>
+                <Currency>EUR</Currency>
+                <Incoterms>DDP</Incoterms>
+                <TaxId>DE-VAT-299104811</TaxId>
+            </Customs>
+            <PickList>
+                <PickLine originType="EXPLODED_KIT">
+                    <ItemCode>CBL-882100-OPT</ItemCode>
+                    <PickQuantity>8</PickQuantity>
+                    <SourceOrderRef>ORD-900451:L2</SourceOrderRef>
+                </PickLine>
+            </PickList>
+        </Shipment>
+    </Shipments>
+</LogisticsDispatchManifest>

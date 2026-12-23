@@ -1,0 +1,53 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_price_list",
+  "version": "0.1",
+  "name": "Price List",
+  "definitions": [
+    {
+      "id": "def_price_list",
+      "name": "PriceList",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_prices",
+              "name": "prices",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_prices" } }
+            }
+          ]
+        }
+      }
+    },
+    { "id": "def_prices", "type": { "array": { "items": { "ref": { "definition": "def_price" } } } } },
+    {
+      "id": "def_price",
+      "name": "Price",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_price_sku",
+              "name": "sku",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_price_unit_price",
+              "name": "unitPrice",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

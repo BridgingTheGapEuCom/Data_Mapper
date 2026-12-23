@@ -1,0 +1,333 @@
+{
+  "bmdlVersion": "0.1",
+  "mappings": [
+    {
+      "id": "map_batch_to_run",
+      "name": "eShop Batch to Fulfilment Run",
+      "schemas": [
+        { "document": "udm_eshop_batch", "version": "0.1" },
+        { "document": "udm_fulfilment_run", "version": "0.1" }
+      ],
+      "inputs": [{ "name": "batch", "type": { "document": "udm_eshop_batch", "definition": "def_s_batch" } }],
+      "output": { "document": "udm_fulfilment_run", "definition": "def_t_run" },
+      "operations": [
+        {
+          "id": "op_run_id",
+          "map": { "source": { "from": "batch", "path": ["el_s_batch_id"] }, "target": ["el_t_run_id"] }
+        },
+        { "id": "op_source_system", "transform": { "literal": "eshop", "target": ["el_t_source_system"] } },
+        {
+          "id": "op_customers",
+          "forEach": {
+            "source": { "from": "batch", "path": ["el_s_customers"] },
+            "as": "customer",
+            "target": ["el_t_customers"],
+            "let": [
+              {
+                "name": "businessContact",
+                "function": "find",
+                "inputs": { "items": { "from": "customer", "path": ["el_s_contact", "el_s_emails"] } },
+                "as": "entry",
+                "where": { "equals": [{ "from": "entry", "path": ["el_s_email_type"] }, { "literal": "BUSINESS" }] },
+                "onMultiple": "first",
+                "onNoMatch": "missing"
+              },
+              {
+                "name": "billingAddresses",
+                "function": "filter",
+                "inputs": { "items": { "from": "customer", "path": ["el_s_addresses"] } },
+                "as": "entry",
+                "where": { "equals": [{ "from": "entry", "path": ["el_s_address_type"] }, { "literal": "BILLING" }] }
+              }
+            ],
+            "operations": [
+              {
+                "id": "op_customer_id",
+                "map": {
+                  "source": { "from": "customer", "path": ["el_s_customer_id"] },
+                  "target": ["el_t_customer_id"]
+                }
+              },
+              {
+                "id": "op_full_name",
+                "transform": {
+                  "function": "concat",
+                  "inputs": {
+                    "values": [
+                      { "from": "customer", "path": ["el_s_first_name"] },
+                      { "literal": " " },
+                      { "from": "customer", "path": ["el_s_last_name"] }
+                    ]
+                  },
+                  "target": ["el_t_full_name"]
+                }
+              },
+              {
+                "id": "op_tier",
+                "transform": {
+                  "function": "default",
+                  "inputs": {
+                    "value": { "from": "customer", "path": ["el_s_tier"] },
+                    "fallback": { "literal": "STANDARD" }
+                  },
+                  "when": ["missing", "null", "emptyString"],
+                  "target": ["el_t_tier"]
+                }
+              },
+              {
+                "id": "op_vat_number",
+                "map": {
+                  "source": { "from": "customer", "path": ["el_s_billing_meta", "el_s_tax_info", "el_s_vat_number"] },
+                  "target": ["el_t_vat_number"]
+                }
+              },
+              {
+                "id": "op_business_email",
+                "map": {
+                  "source": { "from": "businessContact", "path": ["el_s_email_value"] },
+                  "target": ["el_t_business_email"]
+                }
+              },
+              {
+                "id": "op_addresses",
+                "forEach": {
+                  "source": { "from": "billingAddresses" },
+                  "as": "address",
+                  "target": ["el_t_addresses"],
+                  "operations": [
+                    {
+                      "id": "op_copy_address",
+                      "map": {
+                        "source": { "from": "address" },
+                        "fields": [
+                          { "source": ["el_s_address_type"], "target": ["el_t_address_type"] },
+                          { "source": ["el_s_street"], "target": ["el_t_street"] },
+                          { "source": ["el_s_city"], "target": ["el_t_city"] }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              },
+              {
+                "id": "op_orders",
+                "forEach": {
+                  "source": { "from": "customer", "path": ["el_s_orders"] },
+                  "as": "order",
+                  "target": ["el_t_orders"],
+                  "operations": [
+                    {
+                      "id": "op_order_id",
+                      "map": {
+                        "source": { "from": "order", "path": ["el_s_order_id"] },
+                        "target": ["el_t_header", "el_t_order_id"]
+                      }
+                    },
+                    {
+                      "id": "op_order_status",
+                      "transform": {
+                        "function": "lookup",
+                        "inputs": { "value": { "from": "order", "path": ["el_s_order_status"] } },
+                        "table": { "P": "PENDING", "S": "SHIPPED", "C": "COMPLETE" },
+                        "onNoMatch": { "literal": "UNKNOWN" },
+                        "target": ["el_t_header", "el_t_order_status"]
+                      }
+                    },
+                    {
+                      "id": "op_purchase_date",
+                      "transform": {
+                        "function": "formatDate",
+                        "inputs": { "value": { "from": "order", "path": ["el_s_purchase_date"] } },
+                        "pattern": "DD/MM/YYYY",
+                        "target": ["el_t_purchase_date"]
+                      }
+                    },
+                    {
+                      "id": "op_payment_type",
+                      "map": {
+                        "source": { "from": "order", "path": ["el_s_payment_type"] },
+                        "target": ["el_t_payment_type"]
+                      }
+                    },
+                    {
+                      "id": "op_payment_due_condition",
+                      "if": {
+                        "notEquals": [{ "from": "order", "path": ["el_s_payment_type"] }, { "literal": "CASH" }]
+                      },
+                      "then": [
+                        {
+                          "id": "op_payment_due",
+                          "map": {
+                            "source": { "from": "order", "path": ["el_s_payment_due"] },
+                            "target": ["el_t_payment_due"]
+                          }
+                        }
+                      ]
+                    },
+                    {
+                      "id": "op_shipments",
+                      "forEach": {
+                        "source": { "from": "order", "path": ["el_s_shipments"] },
+                        "as": "shipment",
+                        "target": ["el_t_shipments"],
+                        "operations": [
+                          {
+                            "id": "op_shipment_id",
+                            "map": {
+                              "source": { "from": "shipment", "path": ["el_s_shipment_id"] },
+                              "target": ["el_t_shipment_id"]
+                            }
+                          },
+                          {
+                            "id": "op_carrier",
+                            "map": {
+                              "source": { "from": "shipment", "path": ["el_s_carrier"] },
+                              "target": ["el_t_carrier"]
+                            }
+                          },
+                          {
+                            "id": "op_packages",
+                            "forEach": {
+                              "source": { "from": "shipment", "path": ["el_s_packages"] },
+                              "as": "package",
+                              "target": ["el_t_packages"],
+                              "let": [
+                                {
+                                  "name": "dims",
+                                  "function": "split",
+                                  "inputs": {
+                                    "value": { "from": "package", "path": ["el_s_dimensions"] },
+                                    "separator": { "literal": "x" }
+                                  }
+                                }
+                              ],
+                              "operations": [
+                                {
+                                  "id": "op_package_id",
+                                  "map": {
+                                    "source": { "from": "package", "path": ["el_s_package_id"] },
+                                    "target": ["el_t_package_id"]
+                                  }
+                                },
+                                {
+                                  "id": "op_length",
+                                  "transform": {
+                                    "function": "itemAt",
+                                    "inputs": { "items": { "from": "dims" }, "index": { "literal": 0 } },
+                                    "onOutOfRange": "error",
+                                    "target": ["el_t_size", "el_t_length"]
+                                  }
+                                },
+                                {
+                                  "id": "op_width",
+                                  "transform": {
+                                    "function": "itemAt",
+                                    "inputs": { "items": { "from": "dims" }, "index": { "literal": 1 } },
+                                    "onOutOfRange": "error",
+                                    "target": ["el_t_size", "el_t_width"]
+                                  }
+                                },
+                                {
+                                  "id": "op_height",
+                                  "transform": {
+                                    "function": "itemAt",
+                                    "inputs": { "items": { "from": "dims" }, "index": { "literal": 2 } },
+                                    "onOutOfRange": "error",
+                                    "target": ["el_t_size", "el_t_height"]
+                                  }
+                                },
+                                {
+                                  "id": "op_items",
+                                  "forEach": {
+                                    "source": { "from": "package", "path": ["el_s_items"] },
+                                    "as": "packageItem",
+                                    "target": ["el_t_items"],
+                                    "operations": [
+                                      {
+                                        "id": "op_use_package_item",
+                                        "use": {
+                                          "mapping": "map_package_item",
+                                          "inputs": { "item": { "from": "packageItem" } }
+                                        }
+                                      }
+                                    ]
+                                  }
+                                }
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "map_package_item",
+      "name": "Package Item",
+      "schemas": [
+        { "document": "udm_eshop_batch", "version": "0.1" },
+        { "document": "udm_fulfilment_run", "version": "0.1" }
+      ],
+      "inputs": [{ "name": "item", "type": { "document": "udm_eshop_batch", "definition": "def_s_item" } }],
+      "output": { "document": "udm_fulfilment_run", "definition": "def_t_item" },
+      "operations": [
+        {
+          "id": "op_copy_item",
+          "description": "Internal cost and supplier secret are left out. Quantity is converted separately.",
+          "map": {
+            "source": { "from": "item" },
+            "fields": [
+              { "source": ["el_s_sku"], "target": ["el_t_sku"] },
+              { "source": ["el_s_title"], "target": ["el_t_title"] },
+              { "source": ["el_s_weight"], "target": ["el_t_weight"] }
+            ],
+            "exclude": ["el_s_internal_cost", "el_s_supplier_secret", "el_s_quantity"]
+          }
+        },
+        {
+          "id": "op_quantity",
+          "transform": {
+            "function": "toInteger",
+            "inputs": { "value": { "from": "item", "path": ["el_s_quantity"] } },
+            "onInvalid": "error",
+            "target": ["el_t_quantity"]
+          }
+        },
+        { "id": "op_currency", "transform": { "literal": "EUR", "target": ["el_t_currency"] } },
+        {
+          "id": "op_handling_tag",
+          "if": { "greaterThanOrEqual": [{ "from": "item", "path": ["el_s_weight"] }, { "literal": 10 }] },
+          "then": [
+            {
+              "id": "op_handling_tag_heavy",
+              "transform": { "literal": "HEAVY", "target": ["el_t_handling_tag"] }
+            }
+          ],
+          "elseIf": [
+            {
+              "if": { "greaterThanOrEqual": [{ "from": "item", "path": ["el_s_weight"] }, { "literal": 2 }] },
+              "then": [
+                {
+                  "id": "op_handling_tag_medium",
+                  "transform": { "literal": "MEDIUM", "target": ["el_t_handling_tag"] }
+                }
+              ]
+            }
+          ],
+          "else": [
+            {
+              "id": "op_handling_tag_light",
+              "transform": { "literal": "LIGHT", "target": ["el_t_handling_tag"] }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

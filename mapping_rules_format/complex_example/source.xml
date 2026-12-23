@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<GlobalOrderBatch xmlns="http://erp.enterprise.com/ns/orders/v2"
+                  xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                  xsi:schemaLocation="http://erp.enterprise.com/ns/orders/v2 source-order.xsd"
+                  batchId="BATCH-20261223-EU01"
+                  schemaVersion="2.4">
+
+    <BatchMetadata createdBy="ERP_SYNC_DAEMON"
+                   createdAt="2026-12-23T19:15:00Z"
+                   correlationId="corr-9981-af42-77b1">
+        <SourceSystem>SAP_S4HANA_PROD</SourceSystem>
+        <RecordCount>1</RecordCount>
+    </BatchMetadata>
+
+    <Orders>
+        <Order orderId="ORD-900451" priority="EXPEDITED" orderDate="2026-12-23T18:42:11Z">
+            <Customer>
+                <CustomerId>CUST-88412</CustomerId>
+                <Tier>ENTERPRISE</Tier>
+                <TaxExemptId>DE-VAT-299104811</TaxExemptId>
+            </Customer>
+
+            <BillingAddress isResidential="false">
+                <RecipientName>Apex Industrial GmbH - Accounts Payable</RecipientName>
+                <StreetLine1>Industriestrasse 44</StreetLine1>
+                <City>Munich</City>
+                <PostalCode>80331</PostalCode>
+                <CountryCode>DE</CountryCode>
+            </BillingAddress>
+
+            <ShippingAddress isResidential="false">
+                <RecipientName>Apex Industrial GmbH - Receiving Dock B</RecipientName>
+                <StreetLine1>Logistikpark Nord 12</StreetLine1>
+                <StreetLine2>Gate 4</StreetLine2>
+                <City>Garching</City>
+                <PostalCode>85748</PostalCode>
+                <CountryCode>DE</CountryCode>
+            </ShippingAddress>
+
+            <LineItems>
+                <!-- Standalone Hazmat Item -->
+                <Item lineNumber="1" isHazmat="true">
+                    <SKU>BAT-904421-LI</SKU>
+                    <Description>High-Density Lithium-Ion Server Backup Module</Description>
+                    <Quantity>4</Quantity>
+                    <UnitPrice currency="EUR">450.00</UnitPrice>
+                    <Discount currency="EUR">50.00</Discount>
+                    <Taxes>
+                        <TaxLine taxCode="VAT_STD">
+                            <Jurisdiction>DE_FEDERAL</Jurisdiction>
+                            <RatePercent>19.0</RatePercent>
+                            <Amount currency="EUR">332.50</Amount>
+                        </TaxLine>
+                    </Taxes>
+                    <FulfillmentWarehouseId>WH-FRA-01</FulfillmentWarehouseId>
+                </Item>
+
+                <!-- Multi-Component Bundle split across warehouses -->
+                <Item lineNumber="2" isHazmat="false">
+                    <SKU>KIT-100290-PRO</SKU>
+                    <Description>Enterprise Edge Server Deployment Kit</Description>
+                    <Quantity>2</Quantity>
+                    <UnitPrice currency="EUR">1200.00</UnitPrice>
+                    <BundleComponents>
+                        <Component>
+                            <ComponentSKU>SRV-550120</ComponentSKU>
+                            <QuantityPerBundle>1</QuantityPerBundle>
+                            <WarehouseId>WH-FRA-01</WarehouseId>
+                        </Component>
+                        <Component>
+                            <ComponentSKU>CBL-882100-OPT</ComponentSKU>
+                            <QuantityPerBundle>4</QuantityPerBundle>
+                            <WarehouseId>WH-AMS-02</WarehouseId>
+                        </Component>
+                    </BundleComponents>
+                </Item>
+            </LineItems>
+
+            <FinancialSummary>
+                <Subtotal currency="EUR">4150.00</Subtotal>
+                <TotalTax currency="EUR">332.50</TotalTax>
+                <ShippingFee currency="EUR">85.00</ShippingFee>
+                <GrandTotal currency="EUR">4567.50</GrandTotal>
+            </FinancialSummary>
+        </Order>
+    </Orders>
+</GlobalOrderBatch>

@@ -1,0 +1,96 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_eshop_order",
+  "version": "0.1",
+  "name": "eShop Order",
+  "definitions": [
+    {
+      "id": "def_order",
+      "name": "Order",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_order_id",
+              "name": "orderId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_order_customer_id",
+              "name": "customerId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_order_date",
+              "name": "orderDate",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            },
+            {
+              "id": "el_order_currency",
+              "name": "currency",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_order_lines",
+              "name": "lines",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_order_lines" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_order_lines",
+      "type": { "array": { "items": { "ref": { "definition": "def_order_line" } } } }
+    },
+    {
+      "id": "def_order_line",
+      "name": "OrderLine",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_line_number",
+              "name": "lineNumber",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "integer" }
+            },
+            {
+              "id": "el_line_sku",
+              "name": "sku",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_line_quantity",
+              "name": "quantity",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "integer" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

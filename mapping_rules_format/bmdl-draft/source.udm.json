@@ -1,0 +1,422 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_eshop_batch",
+  "version": "0.1",
+  "name": "eShop Batch",
+  "definitions": [
+    {
+      "id": "def_s_batch",
+      "name": "Batch",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_batch_id",
+              "name": "batchId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_customers",
+              "name": "customers",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_customer_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_s_customer_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_s_customer" } } } }
+    },
+    {
+      "id": "def_s_customer",
+      "name": "Customer",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_customer_id",
+              "name": "id",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_first_name",
+              "name": "firstName",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_last_name",
+              "name": "lastName",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_tier",
+              "name": "tier",
+              "role": "property",
+              "required": false,
+              "nullable": true,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_billing_meta",
+              "name": "billingMeta",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_billing_meta" } }
+            },
+            {
+              "id": "el_s_contact",
+              "name": "contact",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_contact" } }
+            },
+            {
+              "id": "el_s_addresses",
+              "name": "addresses",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_address_list" } }
+            },
+            {
+              "id": "el_s_orders",
+              "name": "orders",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_order_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_s_billing_meta",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_tax_info",
+              "name": "taxInfo",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_tax_info" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_s_tax_info",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_vat_number",
+              "name": "vatNumber",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_s_contact",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_emails",
+              "name": "emailAddresses",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_email_list" } }
+            }
+          ]
+        }
+      }
+    },
+    { "id": "def_s_email_list", "type": { "array": { "items": { "ref": { "definition": "def_s_email" } } } } },
+    {
+      "id": "def_s_email",
+      "name": "EmailAddress",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_email_type",
+              "name": "type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_email_value",
+              "name": "email",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_s_address_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_s_address" } } } }
+    },
+    {
+      "id": "def_s_address",
+      "name": "Address",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_address_type",
+              "name": "type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_street",
+              "name": "street",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_city",
+              "name": "city",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    { "id": "def_s_order_list", "type": { "array": { "items": { "ref": { "definition": "def_s_order" } } } } },
+    {
+      "id": "def_s_order",
+      "name": "Order",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_order_id",
+              "name": "id",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_order_status",
+              "name": "status",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_purchase_date",
+              "name": "purchaseDate",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            },
+            {
+              "id": "el_s_payment_type",
+              "name": "paymentType",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_payment_due",
+              "name": "paymentDue",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            },
+            {
+              "id": "el_s_shipments",
+              "name": "shipments",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_shipment_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_s_shipment_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_s_shipment" } } } }
+    },
+    {
+      "id": "def_s_shipment",
+      "name": "Shipment",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_shipment_id",
+              "name": "shipmentId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_carrier",
+              "name": "carrier",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_packages",
+              "name": "packages",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_package_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_s_package_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_s_package" } } } }
+    },
+    {
+      "id": "def_s_package",
+      "name": "Package",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_package_id",
+              "name": "packageId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_dimensions",
+              "name": "dimensions",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_items",
+              "name": "items",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_s_item_list" } }
+            }
+          ]
+        }
+      }
+    },
+    { "id": "def_s_item_list", "type": { "array": { "items": { "ref": { "definition": "def_s_item" } } } } },
+    {
+      "id": "def_s_item",
+      "name": "Item",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_s_sku",
+              "name": "sku",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_title",
+              "name": "title",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_quantity",
+              "name": "quantity",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_s_weight",
+              "name": "weightKg",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            },
+            {
+              "id": "el_s_internal_cost",
+              "name": "internalCost",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            },
+            {
+              "id": "el_s_supplier_secret",
+              "name": "supplierSecret",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

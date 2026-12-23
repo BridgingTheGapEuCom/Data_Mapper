@@ -1,0 +1,441 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_dispatch_manifest",
+  "version": "0.1",
+  "name": "WMS Logistics Dispatch Manifest",
+  "definitions": [
+    {
+      "id": "def_d_manifest",
+      "name": "LogisticsDispatchManifest",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_control_header",
+              "name": "ControlHeader",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_control_header" } }
+            },
+            {
+              "id": "el_d_active_warehouses",
+              "name": "ActiveWarehouses",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_active_warehouses" } }
+            },
+            {
+              "id": "el_d_shipments",
+              "name": "Shipments",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_shipments" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_control_header",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_manifest_id",
+              "name": "ManifestId",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_source_batch_ref",
+              "name": "SourceBatchRef",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_generated_timestamp",
+              "name": "GeneratedTimestamp",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "dateTime" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_active_warehouses",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_warehouse",
+              "name": "Warehouse",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_warehouse_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_warehouse_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_d_warehouse" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_d_warehouse",
+      "name": "WarehouseNodeType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_warehouse_code",
+              "name": "warehouseCode",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_facility_name",
+              "name": "FacilityName",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_warehouse_country",
+              "name": "CountryISO",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_shipments",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_shipment",
+              "name": "Shipment",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_shipment_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_shipment_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_d_shipment" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_d_shipment",
+      "name": "ShipmentOrderType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_shipment_id",
+              "name": "shipmentId",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_origin_warehouse",
+              "name": "originWarehouseRef",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_carrier_routing",
+              "name": "CarrierRouting",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_carrier_routing" } }
+            },
+            {
+              "id": "el_d_consignee",
+              "name": "Consignee",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_consignee" } }
+            },
+            {
+              "id": "el_d_customs",
+              "name": "Customs",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_customs" } }
+            },
+            {
+              "id": "el_d_pick_list",
+              "name": "PickList",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_pick_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_carrier_routing",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_carrier_scac",
+              "name": "CarrierSCAC",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_service_level",
+              "name": "ServiceLevel",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_service_level" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_consignee",
+      "name": "ConsigneeType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_commercial_dock",
+              "name": "commercialDock",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "boolean" }
+            },
+            {
+              "id": "el_d_name",
+              "name": "Name",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_full_street",
+              "name": "FullStreet",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_city_postal",
+              "name": "CityPostal",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_consignee_country",
+              "name": "CountryISO",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_customs",
+      "name": "CustomsDeclarationType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_declared_value",
+              "name": "DeclaredValue",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            },
+            {
+              "id": "el_d_customs_currency",
+              "name": "Currency",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_incoterms",
+              "name": "Incoterms",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_tax_id",
+              "name": "TaxId",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_pick_list",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_pick_line",
+              "name": "PickLine",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_pick_line_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_pick_line_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_d_pick_line" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_d_pick_line",
+      "name": "PickLineType",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_origin_type",
+              "name": "originType",
+              "role": "attribute",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_origin_type" } }
+            },
+            {
+              "id": "el_d_item_code",
+              "name": "ItemCode",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_pick_quantity",
+              "name": "PickQuantity",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_positive_integer" } }
+            },
+            {
+              "id": "el_d_source_order_ref",
+              "name": "SourceOrderRef",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_d_handling_flags",
+              "name": "HandlingFlags",
+              "role": "element",
+              "required": false,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_handling_flags" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_origin_type",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["DIRECT", "EXPLODED_KIT"] }]
+    },
+    {
+      "id": "def_d_handling_flags",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_d_flag",
+              "name": "Flag",
+              "role": "element",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_d_flag_list" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_d_flag_list",
+      "type": { "array": { "items": { "ref": { "definition": "def_d_handling_instruction" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_d_service_level",
+      "name": "ServiceLevelCode",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["GROUND_STD", "AIR_NEXT_DAY", "DEDICATED_COURIER"] }]
+    },
+    {
+      "id": "def_d_handling_instruction",
+      "name": "HandlingInstructionType",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["FRAGILE", "HAZMAT_UN3480", "KEEP_DRY", "LIFTGATE_REQUIRED"] }]
+    },
+    {
+      "id": "def_d_positive_integer",
+      "name": "PositiveInteger",
+      "type": { "builtin": "integer" },
+      "constraints": [{ "kind": "minimum", "value": 1 }]
+    }
+  ]
+}

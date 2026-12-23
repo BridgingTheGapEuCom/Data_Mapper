@@ -1,0 +1,229 @@
+<?xml version="1.0" encoding="UTF-8" ?>
+<xs:schema
+	xmlns:xs="http://www.w3.org/2001/XMLSchema"
+	targetNamespace="http://erp.enterprise.com/ns/orders/v2"
+	xmlns:ord="http://erp.enterprise.com/ns/orders/v2"
+	elementFormDefault="qualified"
+>
+
+    <!-- ================= SIMPLE TYPES & RESTRICTIONS ================= -->
+    <xs:simpleType name="CurrencyCodeType">
+        <xs:restriction base="xs:string">
+            <xs:pattern value="[A-Z]{3}" />
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="MoneyAmountType">
+        <xs:restriction base="xs:decimal">
+            <xs:fractionDigits value="2" />
+            <xs:minInclusive value="0.00" />
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="SKUType">
+        <xs:restriction base="xs:string">
+            <xs:pattern value="[A-Z]{2,4}-[0-9]{4,8}(-[A-Z0-9]{1,4})?" />
+        </xs:restriction>
+    </xs:simpleType>
+
+    <xs:simpleType name="OrderPriorityType">
+        <xs:restriction base="xs:string">
+            <xs:enumeration value="STANDARD" />
+            <xs:enumeration value="EXPEDITED" />
+            <xs:enumeration value="CRITICAL_SLA" />
+        </xs:restriction>
+    </xs:simpleType>
+
+    <!-- ================= ATTRIBUTE GROUPS ================= -->
+    <xs:attributeGroup name="AuditAttributes">
+        <xs:attribute name="createdBy" type="xs:string" use="required" />
+        <xs:attribute name="createdAt" type="xs:dateTime" use="required" />
+        <xs:attribute name="correlationId" type="xs:string" use="optional" />
+    </xs:attributeGroup>
+
+    <!-- ================= COMPLEX TYPES ================= -->
+    <xs:complexType name="MoneyType">
+        <xs:simpleContent>
+            <xs:extension base="ord:MoneyAmountType">
+                <xs:attribute
+					name="currency"
+					type="ord:CurrencyCodeType"
+					use="required"
+				/>
+            </xs:extension>
+        </xs:simpleContent>
+    </xs:complexType>
+
+    <xs:complexType name="AddressType">
+        <xs:sequence>
+            <xs:element name="RecipientName" type="xs:string" />
+            <xs:element name="StreetLine1" type="xs:string" />
+            <xs:element name="StreetLine2" type="xs:string" minOccurs="0" />
+            <xs:element name="City" type="xs:string" />
+            <xs:element name="StateOrProvince" type="xs:string" minOccurs="0" />
+            <xs:element name="PostalCode" type="xs:string" />
+            <xs:element name="CountryCode">
+                <xs:simpleType>
+                    <xs:restriction base="xs:string">
+                        <xs:pattern value="[A-Z]{2}" />
+                    </xs:restriction>
+                </xs:simpleType>
+            </xs:element>
+        </xs:sequence>
+        <xs:attribute name="isResidential" type="xs:boolean" default="false" />
+    </xs:complexType>
+
+    <xs:complexType name="TaxLineType">
+        <xs:sequence>
+            <xs:element name="Jurisdiction" type="xs:string" />
+            <xs:element name="RatePercent" type="xs:decimal" />
+            <xs:element name="Amount" type="ord:MoneyType" />
+        </xs:sequence>
+        <xs:attribute name="taxCode" type="xs:string" use="required" />
+    </xs:complexType>
+
+    <xs:complexType name="BundleComponentType">
+        <xs:sequence>
+            <xs:element name="ComponentSKU" type="ord:SKUType" />
+            <xs:element name="QuantityPerBundle" type="xs:positiveInteger" />
+            <xs:element name="WarehouseId" type="xs:string" />
+        </xs:sequence>
+    </xs:complexType>
+
+    <xs:complexType name="LineItemType">
+        <xs:sequence>
+            <xs:element name="SKU" type="ord:SKUType" />
+            <xs:element name="Description" type="xs:string" />
+            <xs:element name="Quantity" type="xs:positiveInteger" />
+            <xs:element name="UnitPrice" type="ord:MoneyType" />
+            <xs:element name="Discount" type="ord:MoneyType" minOccurs="0" />
+            <xs:element name="Taxes" minOccurs="0">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element
+							name="TaxLine"
+							type="ord:TaxLineType"
+							maxOccurs="unbounded"
+						/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+            <!-- Choice: Either a standalone item from one warehouse OR a multi-component bundle -->
+            <xs:choice>
+                <xs:element name="FulfillmentWarehouseId" type="xs:string" />
+                <xs:element name="BundleComponents">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element
+								name="Component"
+								type="ord:BundleComponentType"
+								maxOccurs="unbounded"
+							/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:choice>
+        </xs:sequence>
+        <xs:attribute
+			name="lineNumber"
+			type="xs:positiveInteger"
+			use="required"
+		/>
+        <xs:attribute name="isHazmat" type="xs:boolean" default="false" />
+    </xs:complexType>
+
+    <xs:complexType name="OrderType">
+        <xs:sequence>
+            <xs:element name="Customer">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="CustomerId" type="xs:string" />
+                        <xs:element name="Tier">
+                            <xs:simpleType>
+                                <xs:restriction base="xs:string">
+                                    <xs:enumeration value="RETAIL" />
+                                    <xs:enumeration value="WHOLESALE" />
+                                    <xs:enumeration value="ENTERPRISE" />
+                                </xs:restriction>
+                            </xs:simpleType>
+                        </xs:element>
+                        <xs:element
+							name="TaxExemptId"
+							type="xs:string"
+							minOccurs="0"
+						/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="BillingAddress" type="ord:AddressType" />
+            <xs:element name="ShippingAddress" type="ord:AddressType" />
+            <xs:element name="LineItems">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element
+							name="Item"
+							type="ord:LineItemType"
+							maxOccurs="unbounded"
+						/>
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+            <xs:element name="FinancialSummary">
+                <xs:complexType>
+                    <xs:sequence>
+                        <xs:element name="Subtotal" type="ord:MoneyType" />
+                        <xs:element name="TotalTax" type="ord:MoneyType" />
+                        <xs:element name="ShippingFee" type="ord:MoneyType" />
+                        <xs:element name="GrandTotal" type="ord:MoneyType" />
+                    </xs:sequence>
+                </xs:complexType>
+            </xs:element>
+        </xs:sequence>
+        <xs:attribute name="orderId" type="xs:string" use="required" />
+        <xs:attribute
+			name="priority"
+			type="ord:OrderPriorityType"
+			use="required"
+		/>
+        <xs:attribute name="orderDate" type="xs:dateTime" use="required" />
+    </xs:complexType>
+
+    <!-- ================= ROOT ELEMENT ================= -->
+    <xs:element name="GlobalOrderBatch">
+        <xs:complexType>
+            <xs:sequence>
+                <xs:element name="BatchMetadata">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element name="SourceSystem" type="xs:string" />
+                            <xs:element
+								name="RecordCount"
+								type="xs:positiveInteger"
+							/>
+                        </xs:sequence>
+                        <xs:attributeGroup ref="ord:AuditAttributes" />
+                    </xs:complexType>
+                </xs:element>
+                <xs:element name="Orders">
+                    <xs:complexType>
+                        <xs:sequence>
+                            <xs:element
+								name="Order"
+								type="ord:OrderType"
+								maxOccurs="unbounded"
+							/>
+                        </xs:sequence>
+                    </xs:complexType>
+                </xs:element>
+            </xs:sequence>
+            <xs:attribute name="batchId" type="xs:string" use="required" />
+            <xs:attribute name="schemaVersion" type="xs:string" fixed="2.4" />
+        </xs:complexType>
+
+        <!-- Ensure every orderId in the batch is unique -->
+        <xs:unique name="UniqueOrderId">
+            <xs:selector xpath="ord:Orders/ord:Order" />
+            <xs:field xpath="@orderId" />
+        </xs:unique>
+    </xs:element>
+</xs:schema>
