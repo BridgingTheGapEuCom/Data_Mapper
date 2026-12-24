@@ -4,6 +4,7 @@ import { checkUnit, fileName, folderOf, mappingsOf, openProject, Schemas, type P
 import { integrationWorkspace, mappingWorkspace, type Workspace } from '../domain/workspace';
 import { integrationRelations, mappingRelations, type Relation } from '../domain/connections';
 import { omissions, type Filled, type Found } from '../domain/cells';
+import { withText, type Edit } from '../domain/edit';
 import type { Platform, ProjectFolder } from '../platform/platform';
 
 export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
@@ -28,6 +29,12 @@ export interface View {
   selected?: { column: string; key: string } | { relation: string };
 }
 
+/** A question in a bar below the header, with the answers to choose from. "Cancel" is always one of them. */
+export interface Question { text: string; answers: string[]; done: (answer?: string) => void }
+interface Step { n: number; doc: string; label: string; before: string; after: string }
+/** The changes of a file since it was opened. "saved" is the text in the folder. */
+interface Changes { saved: string; done: Step[]; undone: Step[] }
+
 export type Theme = 'system' | 'light' | 'dark';
 export type Mode = 'all' | 'focus' | 'hide';
 interface Layout { theme: Theme; connections: Mode; problems: boolean; sidebar: { open: boolean; width: number; list: Kind } }
@@ -47,9 +54,15 @@ export function createSession(platform: Platform) {
 
   const folder = shallowRef<ProjectFolder>(), project = shallowRef<Project>();
   const docs = reactive<Saved>({ tabs: [], views: {} });
-  const status = reactive({ busy: false, problem: '' });
+  const status = reactive({ busy: false, problem: '' }), question = shallowRef<Question>(), told = shallowRef(''), changes = shallowRef(new Map<string, Changes>()), allowed = new Set<string>();
   const key = () => `btg:project:${folder.value?.origin}:${folder.value?.name}`;
   watch(docs, () => { if (project.value) save(key(), docs); });
+
+  /** Nothing is answered when the user cancels, or when another question takes the place of this one. */
+  function ask(text: string, ...answers: string[]) {
+    question.value?.done();
+    return new Promise<string | undefined>(resolve => { question.value = { text, answers, done: a => { question.value = undefined; resolve(a); } }; });
+  }
 
   const exists = (p: Project, d: Doc) => p.files.has(d.path)
     && (d.kind === 'payload' || !p.broken.includes(d.path))
@@ -59,9 +72,11 @@ export function createSession(platform: Platform) {
     Object.assign(status, { busy: true, problem: '' });
     try { await action(); } catch (e) { status.problem = `${what} did not work: ${(e as Error).message}`; } finally { status.busy = false; }
   }
+  function forget() { changes.value = new Map(); allowed.clear(); question.value?.done(); }
   async function use(next: ProjectFolder | undefined) {
     if (!next) return;
     const opened = openProject(await next.read());
+    forget();
     project.value = undefined;
     folder.value = next;
     const saved = load<Saved>(key(), { tabs: [], views: {} });
@@ -71,17 +86,84 @@ export function createSession(platform: Platform) {
     // The examples need no permission, so they can open by themselves next time.
     save('btg:last', { examples: next.origin === 'examples' });
   }
-  const reload = () => attempt('Reloading', async () => {
-    const next = openProject(await folder.value!.read());
+  function show(next: Project) {
     docs.tabs = docs.tabs.filter(d => exists(next, d));
     if (!docs.tabs.some(d => d.id === docs.active)) docs.active = docs.tabs[0]?.id;
     project.value = next;
-  });
-  function close() {
+  }
+  const unsaved = computed(() => [...changes.value].filter(([path, c]) => project.value?.files.get(path)?.text !== c.saved).map(([path]) => path));
+  /** Asks before unsaved changes are lost. */
+  async function mayLose(answer: string) {
+    const n = unsaved.value.length;
+    return !n || await ask(`${n === 1 ? `${fileName(unsaved.value[0])} has` : `${n} files have`} changes that are not saved.`, answer) === answer;
+  }
+  async function reload() {
+    if (!await mayLose('Discard the changes and reload')) return;
+    await attempt('Reloading', async () => { const next = openProject(await folder.value!.read()); forget(); show(next); });
+  }
+  async function close() {
+    if (!await mayLose('Discard the changes and close')) return;
+    forget();
     project.value = undefined;
     folder.value = undefined;
     save('btg:last', {});
   }
+
+  // ---- changes; every change is a new text of one file ----
+  function setText(path: string, text: string, next: Partial<Changes>) {
+    const p = project.value!, now = changes.value.get(path) ?? { saved: p.files.get(path)!.text!, done: [], undone: [] };
+    changes.value = new Map(changes.value).set(path, { ...now, ...next });
+    if (p.files.get(path)?.text !== text) show(withText(p, path, text));
+  }
+  let steps = 0;
+  /** Makes a change. A mapping that is used in several places is changed only after a question. */
+  async function apply(d: Doc, edit: Edit): Promise<boolean> {
+    const name = project.value!.units.flatMap(mappingsOf).find(m => m.path === edit.path && m.mapping.id === edit.mapping)?.mapping.name ?? edit.mapping, uses = usesOf(edit.path, edit.mapping), key = `${edit.path}#${edit.mapping}`, before = project.value!.files.get(edit.path)!.text!;
+    if (uses > 1 && !allowed.has(key)) {
+      if (await ask(`The mapping "${name}" is used in ${uses} places. A change applies to all of them.`, 'Change it everywhere') === undefined) return false;
+      // The answer can come after another change; the edit was made for the text before it.
+      if (project.value?.files.get(edit.path)?.text !== before) return false;
+      allowed.add(key);
+    }
+    setText(edit.path, edit.text, { done: [...changes.value.get(edit.path)?.done ?? [], { n: ++steps, doc: d.id, label: edit.label, before, after: edit.text }], undone: [] });
+    return true;
+  }
+  const pathsOf = (d?: Doc) => d?.kind === 'mapping' ? [d.path] : d?.kind === 'integration' ? unitOf(d)?.mappingFiles.map(f => f.path) ?? [] : [];
+  // Undo works on the files of the document in front, so that nothing changes out of sight.
+  const last = (d: Doc | undefined, list: 'done' | 'undone') => pathsOf(d).flatMap(path => { const step = changes.value.get(path)?.[list].at(-1); return step ? [{ path, step }] : []; }).sort((a, b) => list === 'done' ? b.step.n - a.step.n : a.step.n - b.step.n)[0];
+  const active = computed(() => docs.tabs.find(d => d.id === docs.active));
+  const nextUndo = computed(() => last(active.value, 'done')), nextRedo = computed(() => last(active.value, 'undone'));
+  function undo() {
+    const x = nextUndo.value, c = x && changes.value.get(x.path)!;
+    if (!x) return;
+    setText(x.path, x.step.before, { done: c!.done.slice(0, -1), undone: [...c!.undone, x.step] });
+    told.value = `Undone: ${x.step.label}`;
+  }
+  function redo() {
+    const x = nextRedo.value, c = x && changes.value.get(x.path)!;
+    if (!x) return;
+    setText(x.path, x.step.after, { done: [...c!.done, x.step], undone: c!.undone.slice(0, -1) });
+    told.value = `Done again: ${x.step.label}`;
+  }
+  /** Writes all changed files. One that was changed by something else is not touched before the user decides. */
+  const saveAll = () => attempt('Saving', async () => {
+    const f = folder.value!;
+    if (!f.write) return;
+    for (const path of unsaved.value) {
+      let expected: string | undefined = changes.value.get(path)!.saved;
+      for (;;) {
+        const text = project.value!.files.get(path)!.text!, result = await f.write(path, text, expected);
+        if (result.done) { setText(path, project.value!.files.get(path)!.text!, { saved: text }); break; }
+        const [mine, theirs] = ['Overwrite it with my version', 'Load it and lose my changes'];
+        const answer = await ask(`${path} ${result.found === undefined ? 'is no longer in the folder' : 'was changed by something else since it was opened'}. It was not saved.`, mine, ...result.found === undefined ? [] : [theirs]);
+        if (folder.value !== f || answer === undefined) return;
+        if (answer === theirs) { setText(path, result.found!, { saved: result.found!, done: [], undone: [] }); break; }
+        // Compared again, with what the user has just been told about.
+        expected = result.found;
+      }
+    }
+    told.value = 'Saved';
+  });
 
   function openDoc(kind: Kind, path: string, mapping?: string) {
     const id = docId(kind, path, mapping);
@@ -187,8 +269,8 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, view, openDoc, closeDoc, reload, close, unitOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
-    active: computed(() => docs.tabs.find(d => d.id === docs.active)),
+    platform, layout, folder, project, docs, status, question, told, ask, apply, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
+    active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,
   };

@@ -19,6 +19,9 @@ export interface TreeNode {
   inside?: string[];
 }
 
+/** What a tree needs to let its rows be dragged onto each other. "over" says whether this row takes the one that is dragged. */
+export interface Drag { can: (node: TreeNode) => boolean; start: (node: TreeNode) => void; over: (node: TreeNode) => boolean; drop: (node: TreeNode) => void; end: () => void }
+
 export type Badge = 'required' | 'sensitive' | 'attribute' | 'text' | 'oneOf';
 
 const badgeText: Record<Badge, string> = {

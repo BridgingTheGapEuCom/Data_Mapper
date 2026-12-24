@@ -20,7 +20,7 @@ export interface Link {
 }
 
 /** Where a name in a mapping gets its value from. */
-interface Origin {
+export interface Origin {
   fields: SourceField[];
   via: string[];
   /** Calculated from its sources, so a path after the name does not belong to a source field. */
@@ -28,7 +28,10 @@ interface Origin {
   /** The names inside a row or a group. */
   row?: Record<string, Origin>;
 }
-type Scope = Record<string, Origin>;
+export type Scope = Record<string, Origin>;
+
+/** A list of operations of the mapping itself: its own, or those of a loop. "base" is the target that they are inside of. */
+export interface OperationList { loop?: string; base: string[]; scope: Scope }
 
 const nothing: Origin = { fields: [], via: [] };
 const asCondition = (o: Origin): Origin => ({ fields: o.fields.map(f => ({ ...f, role: 'condition' })), via: o.via });
@@ -105,11 +108,13 @@ function withLet(list: LetValue[] | undefined, scope: Scope): Scope {
 }
 
 /** The links of a mapping. The mappings beside it are needed for "use". */
-export function lineage(mapping: Mapping, others: Mapping[] = [mapping]): Link[] {
+export function lineage(mapping: Mapping, others: Mapping[] = [mapping], onList?: (list: OperationList) => void): Link[] {
   const links: Link[] = [];
   interface Place { scope: Scope; base: string[]; around: string[]; when: Origin; conditional: boolean; used: string[] }
   function run(m: Mapping, place: Place) {
-    operations(m.operations, { ...place, scope: withLet(m.let, place.scope), used: [...place.used, m.id] });
+    const inside = { ...place, scope: withLet(m.let, place.scope), used: [...place.used, m.id] };
+    if (m === mapping) onList?.({ base: [], scope: inside.scope });
+    operations(m.operations, inside);
   }
   function operations(list: Operation[], place: Place) {
     for (const op of list) {
@@ -127,7 +132,9 @@ export function lineage(mapping: Mapping, others: Mapping[] = [mapping]): Link[]
       } else if (op.forEach) {
         const { source, as, target, operations: inner } = op.forEach, items = operand(source, scope);
         link('forEach', target, items);
-        operations(inner, { ...place, around, base: [...base, ...target], scope: withLet(op.forEach.let, { ...scope, [as]: items }) });
+        const inside = { ...place, around, base: [...base, ...target], scope: withLet(op.forEach.let, { ...scope, [as]: items }) };
+        if (place.used.length === 1) onList?.({ loop: op.id, base: inside.base, scope: inside.scope });
+        operations(inner, inside);
       } else if (op.use) {
         const { mapping: id, inputs, target = [] } = op.use, used = others.find(m => m.id === id);
         const bound = Object.fromEntries(Object.entries(inputs).map(([name, o]) => [name, operand(o, scope)]));

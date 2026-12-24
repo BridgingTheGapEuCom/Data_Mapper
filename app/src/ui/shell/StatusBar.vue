@@ -18,7 +18,7 @@ const progress = computed(() => (Object.keys(states) as State[]).filter(s => res
     </button>
     <span v-if="result" class="cut">{{ progress }}</span>
     <span class="path cut">{{ session.active.value?.path }}</span>
-    <span v-if="session.folder.value">Read-only</span>
+    <span v-if="session.folder.value">{{ session.folder.value.write ? session.unsaved.value.length ? 'Not saved' : 'Saved' : session.unsaved.value.length ? 'Changes cannot be saved here' : 'Cannot be saved here' }}</span>
   </footer>
 </template>
 <style scoped>

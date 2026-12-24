@@ -2,12 +2,12 @@
 // One tree for every place that shows a hierarchy: message parts, schemas and the project explorer.
 // All rows have the same height, so only the visible ones are in the page and positions can be calculated.
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-import { rows, type Row, type TreeNode } from '../../domain/tree';
+import { rows, type Drag, type Row, type TreeNode } from '../../domain/tree';
 import Icon from '../Icon.vue';
 
 /** "info" adds what the tree itself does not know about a row, for screen readers. */
 /** With a "cellWidth", every row has one more column of that width, in the slot "cell". */
-const { roots, label, filter = '', selected, info, cellWidth } = defineProps<{ roots: TreeNode[]; label: string; filter?: string; selected?: string; info?: (node: TreeNode) => { notes: string[]; tone?: string; cell?: string }; cellWidth?: number }>();
+const { roots, label, filter = '', selected, info, cellWidth, drag } = defineProps<{ drag?: Drag; roots: TreeNode[]; label: string; filter?: string; selected?: string; info?: (node: TreeNode) => { notes: string[]; tone?: string; cell?: string }; cellWidth?: number }>();
 const expanded = defineModel<string[]>('expanded', { required: true });
 const emit = defineEmits<{ select: [node: TreeNode]; menu: [node: TreeNode, row: HTMLElement]; matches: [count: number] }>();
 
@@ -112,6 +112,16 @@ function key(e: KeyboardEvent) {
   e.preventDefault();
   action();
 }
+function start(e: DragEvent, node: TreeNode) {
+  e.dataTransfer!.effectAllowed = 'copy';
+  e.dataTransfer!.setData('text/plain', node.label);
+  drag!.start(node);
+}
+function over(e: DragEvent, node: TreeNode) {
+  if (!drag?.over(node)) return;
+  e.preventDefault();
+  e.dataTransfer!.dropEffect = 'copy';
+}
 const spoken = ({ node }: Row) => [node.label, cellWidth && node.kind === 'part' ? undefined : node.detail, info?.(node).cell, ...node.notes ?? [], ...info?.(node).notes ?? []].filter(Boolean).join(', ');
 const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', text: '', required: '' };
 </script>
@@ -124,12 +134,13 @@ const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', text: '', required
         :data-key="row.node.key" :tabindex="i === active ? 0 : -1" :aria-level="row.level" :aria-posinset="row.position" :aria-setsize="row.siblings"
         :aria-expanded="row.expanded" :aria-selected="row.node.key === selected" :aria-label="spoken(row)" :title="spoken(row)"
         :style="{ '--level': row.level - 1, top: `${i * ROW}px`, height: `${ROW}px`, paddingLeft: `${4 + (row.level - 1) * 14}px` }"
+        :draggable="drag?.can(row.node) || undefined" @dragstart="start($event, row.node)" @dragover="over($event, row.node)" @drop.prevent="drag?.drop(row.node)" @dragend="drag?.end()"
         @focusin="current = row.node.key" @click="click(row)" @dblclick="toggle(row)" @contextmenu="info && ($event.preventDefault(), click(row), emit('menu', row.node, $event.currentTarget as HTMLElement))"
       >
         <span class="twist" :class="{ open: row.expanded }" @click.stop="toggle(row)" @dblclick.stop><Icon v-if="row.expanded !== undefined" name="chevron" /></span>
         <span class="name cut">{{ row.node.label }}</span>{{ ' ' }}
         <span v-if="row.node.badges?.includes('required')" class="must" aria-hidden="true">*</span>
-        <template v-for="b in row.node.badges" :key="b"><span v-if="marks[b]" class="mark" aria-hidden="true">{{ marks[b] }}</span></template>
+        <template v-for="b in row.node.badges" :key="b"><span v-if="marks[b]" class="mark" :data-mark="marks[b]" aria-hidden="true" /></template>
         <span v-if="row.node.detail && !(cellWidth && row.node.kind === 'part')" class="detail cut">{{ row.node.detail }}</span>{{ ' ' }}
         <span v-if="cellWidth" class="cell"><slot name="cell" :node="row.node" :active="i === active" /></span>
         <span class="action"><slot name="action" :node="row.node" /></span>
@@ -154,6 +165,9 @@ const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', text: '', required
 .section .name, .group .name, .part .name { font-weight: var(--strong); }
 .field.inner .name { font-weight: var(--medium); }
 .related { box-shadow: inset 3px 0 var(--control); }
+/* The field that waits for its counterpart, and the one that would take it. */
+.row.picked { outline: 2px dashed var(--accent); outline-offset: -2px; }
+.row.goal { outline: 2px solid var(--accent); outline-offset: -2px; background: var(--selected); }
 .twist { width: 18px; height: 100%; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--muted); }
 .twist svg { width: 14px; height: 14px; }
 .twist:hover { color: var(--text); }
@@ -165,6 +179,8 @@ const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', text: '', required
 .cell { display: flex; align-items: center; flex: 0 0 var(--cell); height: 100%; min-width: 0; margin-left: auto; }
 .detail + .cell { margin-left: 4px; }
 .must { color: var(--muted); flex: none; }
+/* Drawn by the style, because the row says the same in words. */
+.mark::before { content: attr(data-mark); }
 .mark { font-size: var(--text-mark); line-height: 14px; padding: 0 4px; border-radius: 3px; background: var(--active); color: var(--muted); flex: none; }
 .detail { color: var(--muted); font-size: var(--text-small); margin-left: auto; flex: 0 1000 auto; padding-left: 6px; }
 .none { padding: var(--edge); }

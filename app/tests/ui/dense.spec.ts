@@ -131,10 +131,8 @@ test('fields and their arrows work where lines go behind them', async ({ page })
 });
 
 test('dragging starts at the field, not at a line', async ({ page }) => {
-  // Mapping by dragging comes later. This makes a row draggable to see that nothing takes the pointer from it.
   const row = field(page, 'input:second', 'secondField0x4');
   await row.evaluate(e => {
-    (e as HTMLElement).draggable = true;
     e.addEventListener('dragstart', d => { document.body.dataset.dragged = (d.target as HTMLElement).dataset.key; });
   });
   const box = (await row.boundingBox())!;

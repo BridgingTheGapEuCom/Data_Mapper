@@ -3,13 +3,18 @@ import type { ProjectFile } from '../domain/project';
 // Everything that depends on where the application runs. The browser implements it now; a desktop version can implement
 // the same with native file access. The rest of the application never touches files directly.
 
-/** A project folder. Writing is added with editing: it will compare the file with the text that was read first. */
+/** What was in the file instead of the expected text. No text means that the file is gone. */
+export type Written = { done: true } | { done: false; found?: string };
+
+/** A project folder. */
 export interface ProjectFolder {
   name: string;
   /** Where it comes from, for the user. */
   origin: 'folder' | 'import' | 'examples';
   /** Reads the files again each time, so the project can be reloaded. */
   read(): Promise<ProjectFile[]>;
+  /** Writes only if the file still has the expected text (no text: only if it does not exist). Not there when files cannot be changed. */
+  write?(path: string, text: string, expected?: string): Promise<Written>;
 }
 
 export interface Platform {

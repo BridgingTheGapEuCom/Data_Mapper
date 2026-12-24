@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { nextTick, ref, watch } from 'vue';
 import Icon from '../Icon.vue';
-import { useSession } from '../session';
+import { useSession, type Doc } from '../session';
 const session = useSession(), { docs } = session, bar = ref<HTMLElement>();
 const current = () => bar.value?.querySelector<HTMLElement>('[aria-selected="true"]');
 watch(() => docs.active, async () => { await nextTick(); current()?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); });
 
+const changed = (d: Doc) => session.pathsOf(d).some(p => session.unsaved.value.includes(p));
 async function close(id: string) {
   session.closeDoc(id);
   await nextTick();
@@ -28,7 +29,7 @@ async function key(e: KeyboardEvent, i: number) {
         v-for="(d, i) in docs.tabs" :id="`tab-${d.id}`" :key="d.id" role="tab" :tabindex="d.id === docs.active ? 0 : -1" :aria-selected="d.id === docs.active" aria-keyshortcuts="Delete"
         :aria-controls="d.id === docs.active ? `panel-${d.id}` : undefined" :title="d.path" @click="docs.active = d.id" @auxclick.middle="close(d.id)" @keydown="key($event, i)"
       >
-        <Icon :name="d.kind" /><span class="cut">{{ session.titleOf(d) }}</span>
+        <Icon :name="d.kind" /><span class="cut">{{ session.titleOf(d) }}</span><span v-if="changed(d)" class="changed" title="Not saved"><span class="hidden">, not saved</span></span>
         <span class="close" aria-hidden="true" title="Close (Delete)" @click.stop="close(d.id)"><Icon name="close" /></span>
       </div>
     </div>
@@ -42,6 +43,7 @@ async function key(e: KeyboardEvent, i: number) {
 [role='tab']:hover { background: var(--hover); }
 [role='tab'][aria-selected='true'] { background: var(--bg); color: var(--text); font-weight: var(--medium); box-shadow: inset 0 2px var(--accent), 0 1px var(--bg); }
 [aria-selected='true'] > svg { color: var(--accent); }
+.changed { width: 7px; height: 7px; border-radius: 50%; background: currentColor; flex: none; }
 .close { display: inline-flex; padding: 4px; border-radius: var(--radius); }
 .close:hover { background: var(--active); }
 svg { flex: none; }

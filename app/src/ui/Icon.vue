@@ -8,6 +8,8 @@ const shapes = {
   schema: 'M3 3h4M3 3v10h3M3 8h3M8 8h5M8 13h5',
   payload: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3',
   chevron: 'M6 4l4 4-4 4',
+  undo: 'M6 3L3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6',
+  redo: 'M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H10',
   copy: 'M13 8H3.5M7 4.5L3.5 8 7 11.5',
   value: 'M3.5 6h9M3.5 10h9',
   function: 'M11.5 3.2c-2.2-.8-3.3.2-3.7 2.3L6.7 11c-.4 2-1.4 2.6-3.2 2M5.2 7h5.6',

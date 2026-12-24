@@ -1,6 +1,6 @@
 # GUI implementation plan
 
-Updated after the review of the first plan. Phases 0 and 1 are built; the GUI is reviewed before phase 2 starts.
+Updated after the review of the first plan. Phases 0 to 2b are built.
 
 ## Decisions
 
@@ -29,9 +29,9 @@ Updated after the review of the first plan. Phases 0 and 1 are built; the GUI is
 | Phase | Content | State |
 | --- | --- | --- |
 | 0. Foundation | Shared checker, project loading, view model, lineage | Built |
-| 1. Workspace | Shell, explorer, tabs, layers, messages, schema trees, own columns, resizing, themes | Built, to be reviewed |
-| 2a. Understand | Connections, All / Focus / Hide, selection, read-only operation card, diagnostics | Built, waiting for review |
-| 2b. Edit | Mapping by dragging, by selection and by keyboard, undo and redo, saving | Later |
+| 1. Workspace | Shell, explorer, tabs, layers, messages, schema trees, own columns, resizing, themes | Built |
+| 2a. Understand | Connections, All / Focus / Hide, selection, read-only operation card, diagnostics | Built |
+| 2b. Edit | Mapping by dragging, by selection and by keyboard, undo and redo, saving | Built, waiting for review |
 
 How phase 2a works, to be judged with the examples:
 
@@ -51,14 +51,21 @@ How phase 2a works, to be judged with the examples:
 - All colours, text sizes and bar heights are tokens in `style.css`, with values of their own for each theme. Surfaces go from the canvas behind the columns to the cards. An icon before a mapping text shows the sort of operation; it never says more than the text.
 - Lines are not for assistive technology. Every row says what fills and reads it, and its button (also in the column header) opens the same card.
 
-## For phase 2b
+How phase 2b works, to be judged with the examples:
 
-- Before a file is overwritten, it is read again and compared with the text that was opened. If they differ, nothing is written and the user decides.
-- A test opens and saves every example and expects no difference, and that an edit changes only its own lines.
-- The folder is opened for reading only now. Saving asks for permission to write when it is first needed.
+- Two fields are connected by dragging one onto the other, or with "Map to another field" and a click or Enter on the second one. Their order does not matter: the mapping says which one is an input.
+- Two lists of objects make a loop. Other fields make a copy. Everything else, such as functions, conditions and values in words, is still written in the file.
+- The source is read through the nearest name in scope: the item of a loop, a named value, or the input itself. When several are possible, the user chooses.
+- `edit.ts` decides nothing about validity by itself: a mapping that would add an error of the checker is refused, with the reason. One that adds only a warning is made, and the warning is shown.
+- A change replaces only the text of its own operation. Everything else in the file keeps its bytes, also line ends and indentation.
+- A mapping that is used in several places is changed only after a question that says in how many.
+- Undo and redo work on the files of the document in front. Changes stay in memory until they are saved.
+- Saving reads the file again and compares it, byte by byte, with what was opened. If it differs, nothing is written and the user decides. The permission to write is asked for when it is first needed.
 
 ## Known limits
 
+- New mapping files, new inputs and the entry for a field that is left out on purpose cannot be made in the GUI yet.
+- The examples and imported copies can be changed to try things out, but not saved.
 - `unchanged` parts have no field pairs, so they will be connected as a whole.
 - Example payloads have no format of their own. Other `.json` and `.xml` files are listed and shown as text.
 - Tested in Chromium. The import is tested there with folder access switched off, not in Firefox or Safari.

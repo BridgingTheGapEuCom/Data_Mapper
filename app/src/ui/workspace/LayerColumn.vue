@@ -2,16 +2,16 @@
 import { computed, useTemplateRef } from 'vue';
 import type { Cell } from '../../domain/cells';
 import type { Level } from '../../domain/connections';
-import type { TreeNode } from '../../domain/tree';
+import type { Drag, TreeNode } from '../../domain/tree';
 import type { Column } from '../../domain/workspace';
 import Icon from '../Icon.vue';
 import SplitHandle from '../SplitHandle.vue';
 import TreePanel from '../tree/TreePanel.vue';
 import CellText from './CellText.vue';
 
-export interface RowState { filled: number; read: number; level?: Level; related: boolean }
+export interface RowState { filled: number; read: number; level?: Level; related: boolean; mark?: 'picked' | 'goal' }
 /** "mapping" is there when something can fill this layer. "width" is that of the column without its Mapping column. */
-const { column, opened, selected, state, cell, mapping, width } = defineProps<{ column: Column; opened: string[]; selected?: string; state: (key: string) => RowState; cell: (node: TreeNode) => Cell | undefined; mapping?: { shown: boolean; width: number }; width: number }>();
+const { column, opened, selected, state, cell, mapping, width } = defineProps<{ drag: Drag; column: Column; opened: string[]; selected?: string; state: (key: string) => RowState; cell: (node: TreeNode) => Cell | undefined; mapping?: { shown: boolean; width: number }; width: number }>();
 const expanded = defineModel<string[]>('expanded', { required: true });
 const emit = defineEmits<{ select: [node: TreeNode]; toggle: [key: string]; card: [node: TreeNode, from: HTMLElement]; cell: [node: TreeNode, cell: Cell, from: HTMLElement]; mapping: [shown: boolean]; divide: [width: number] }>();
 
@@ -53,7 +53,7 @@ const cellOf = (n: TreeNode): Cell | undefined => cell(n) ?? (n.kind === 'part' 
 const info = (n: TreeNode) => {
   const s = state(n.key);
   // The text of the cell has the same place in the spoken row as on the screen.
-  return { cell: cellWidth.value ? cellOf(n)?.text : undefined, notes: [linkWords(n), s.level && `has ${s.level === 'error' ? 'an error' : 'a warning'}`].filter(x => typeof x === 'string' && x) as string[], tone: s.related ? 'related' : undefined };
+  return { cell: cellWidth.value ? cellOf(n)?.text : undefined, notes: [linkWords(n), s.level && `has ${s.level === 'error' ? 'an error' : 'a warning'}`].filter(x => typeof x === 'string' && x) as string[], tone: [s.related && 'related', s.mark].filter(Boolean).join(' ') || undefined };
 };
 const cardWords = computed(() => chosen.value && linkWords(chosen.value) ? `Show the mappings of ${chosen.value.label}` : chosen.value ? `${chosen.value.label} has no mappings` : 'Select a field to show its mappings');
 </script>
@@ -67,7 +67,7 @@ const cardWords = computed(() => chosen.value && linkWords(chosen.value) ? `Show
       <p class="cut" :title="column.subtitle">{{ column.subtitle }}&nbsp;</p>
       <p class="cut muted" :title="column.detail">{{ column.detail }}&nbsp;</p>
     </header>
-    <TreePanel ref="panel" v-model:expanded="expanded" :roots="column.roots" :label="name" :selected :info :cell-width @select="emit('select', $event)" @menu="(node, row) => linkWords(node) && emit('card', node, row)">
+    <TreePanel ref="panel" v-model:expanded="expanded" :roots="column.roots" :label="name" :selected :info :cell-width :drag @select="emit('select', $event)" @menu="(node, row) => linkWords(node) && emit('card', node, row)">
       <template #tools>
         <button class="icon" :disabled="!chosen || !linkWords(chosen)" :aria-label="cardWords" :title="cardWords" @click="emit('card', chosen!, $event.currentTarget as HTMLElement)"><Icon name="link" /></button>
         <button v-if="!column.view" class="icon" :disabled="!target" :aria-label="words(target)" :title="words(target)" @click="emit('toggle', target!.key)"><Icon name="expand" /></button>

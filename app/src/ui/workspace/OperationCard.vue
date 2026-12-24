@@ -4,6 +4,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Branch } from '../../domain/cells';
 import type { Relation } from '../../domain/connections';
+import type { Removal } from '../../domain/edit';
 import { describe, findingText } from '../../domain/describe';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { mappingsOf } from '../../domain/project';
@@ -11,12 +12,12 @@ import Icon from '../Icon.vue';
 import { useSession, type Doc } from '../session';
 
 export interface FieldName { field: string; place: string }
-const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, subject, at } = defineProps<{
+const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, removal, subject, at } = defineProps<{
   doc: Doc; relations: Relation[]; chosen?: string; names: Map<string, string>; findings: Map<string, Finding[]>;
-  fieldName: (key: string) => FieldName; titleOf: (r: Relation) => string; textOf: (r: Relation) => string; note?: { title: string; text: string }; branches?: Branch[]; subject?: string; at: { x: number; y: number };
+  fieldName: (key: string) => FieldName; titleOf: (r: Relation) => string; textOf: (r: Relation) => string; note?: { title: string; text: string }; branches?: Branch[]; removal?: Removal; subject?: string; at: { x: number; y: number };
 }>();
 const large = defineModel<boolean>('large', { required: true });
-const emit = defineEmits<{ close: []; choose: [relation: string | undefined]; field: [key: string]; together: [] }>();
+const emit = defineEmits<{ close: []; choose: [relation: string | undefined]; field: [key: string]; together: []; remove: [] }>();
 const session = useSession(), box = useTemplateRef('box');
 
 const relation = computed(() => relations.find(r => r.id === chosen));
@@ -84,6 +85,10 @@ const fields = ref(false);
           <h3>In the file</h3>
           <pre tabindex="0" role="region" aria-label="The operation in the file">{{ JSON.stringify(about.source, null, 2) }}</pre>
         </template>
+        <div v-if="removal" class="foot">
+          <button v-if="'edit' in removal" class="bordered" @click="emit('remove')">{{ removal.what }}</button>
+          <p v-else class="muted">{{ removal.refused }}</p>
+        </div>
       </template>
     </div>
   </div>
@@ -107,6 +112,7 @@ ul, ol { list-style: none; margin: 0; padding: 0; }
 .word::first-letter { text-transform: uppercase; }
 .choice button { width: 100%; padding: 4px 8px; text-align: left; }
 .choice { margin: 0 -8px; }
+.foot { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .notes { margin: 8px 0; display: grid; gap: 4px; }
 .error strong { color: var(--error); }
 .warning strong { color: var(--warning); }

@@ -11,6 +11,7 @@
     "test:ui": "playwright test"
   },
   "dependencies": {
+    "jsonc-parser": "^3.3.1",
     "vue": "^3.5.48"
   },
   "devDependencies": {

@@ -1,11 +1,11 @@
 <script setup lang="ts">
 // A tree with its filter and the buttons that open and close it. The filter stays in place while the tree scrolls.
 import { nextTick, ref, useTemplateRef } from 'vue';
-import type { TreeNode } from '../../domain/tree';
+import type { Drag, TreeNode } from '../../domain/tree';
 import Icon from '../Icon.vue';
 import SchemaTree from './SchemaTree.vue';
 
-const { roots, label, noun = 'fields' } = defineProps<{ roots: TreeNode[]; label: string; noun?: string; selected?: string; info?: (node: TreeNode) => { notes: string[]; tone?: string; cell?: string }; cellWidth?: number }>();
+const { roots, label, noun = 'fields' } = defineProps<{ drag?: Drag; roots: TreeNode[]; label: string; noun?: string; selected?: string; info?: (node: TreeNode) => { notes: string[]; tone?: string; cell?: string }; cellWidth?: number }>();
 const tree = useTemplateRef('tree');
 const expanded = defineModel<string[]>('expanded', { required: true });
 defineEmits<{ select: [node: TreeNode]; menu: [node: TreeNode, row: HTMLElement] }>();
@@ -41,7 +41,7 @@ function expandAll() {
       <slot name="tools" />
     </div>
     <p class="hidden" role="status">{{ filter ? `${matches} ${noun} match` : '' }}</p>
-    <SchemaTree ref="tree" v-model:expanded="expanded" :roots :label :filter :selected :info :cell-width @menu="(node, row) => $emit('menu', node, row)" @select="$emit('select', $event)" @matches="matches = $event">
+    <SchemaTree ref="tree" v-model:expanded="expanded" :roots :label :filter :selected :info :cell-width :drag @menu="(node, row) => $emit('menu', node, row)" @select="$emit('select', $event)" @matches="matches = $event">
       <template #cell="{ node, active }"><slot name="cell" :node :active /></template>
       <template #action="{ node }"><slot name="action" :node /></template>
     </SchemaTree>

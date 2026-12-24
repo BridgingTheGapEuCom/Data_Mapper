@@ -10,11 +10,11 @@ npm run test:ui    # browser and accessibility tests; uses the installed Chromiu
 npm run build      # type check and production build
 ```
 
-Chrome and Edge can open a project folder. Other browsers can import a read-only copy.
+Chrome and Edge can open a project folder and save changes to its mappings. Other browsers can import a read-only copy.
 
 | Folder | Content | May use |
 | --- | --- | --- |
-| `src/domain/` | Project files, checker, workspace layers, schema trees, lineage, connections, descriptions of operations, the Mapping column | Only itself and the checker |
+| `src/domain/` | Project files, checker, workspace layers, schema trees, lineage, connections, descriptions of operations, the Mapping column, changes to mapping files | Only itself, the checker and `jsonc-parser` |
 | `src/platform/` | Opening folders. `platform.ts` is the interface; `browser.ts` implements it | Domain types |
 | `src/ui/` | Vue components, and `session.ts` with the open documents and how they are shown | All of the above |
 

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref, watch, watchEffect } from 'vue';
+import { onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
 import type { Platform } from '../platform/platform';
 import Icon from './Icon.vue';
 import PayloadView from './PayloadView.vue';
@@ -11,11 +11,12 @@ import Explorer from './shell/Explorer.vue';
 import Problems from './shell/Problems.vue';
 import StatusBar from './shell/StatusBar.vue';
 import TabBar from './shell/TabBar.vue';
+import QuestionBar from './shell/QuestionBar.vue';
 import Welcome from './shell/Welcome.vue';
 import WorkspaceView from './workspace/WorkspaceView.vue';
 
 const { platform } = defineProps<{ platform: Platform }>();
-const session = createSession(platform), { layout, docs, status, project, folder } = session;
+const session = createSession(platform), { layout, docs, status, project, folder, question, told, nextUndo, nextRedo, unsaved } = session;
 provideSession(session);
 
 const dark = matchMedia('(prefers-color-scheme: dark)'), system = ref(dark.matches);
@@ -27,10 +28,26 @@ onMounted(() => { if (session.startsWithExamples()) session.open('Opening the ex
 
 // A document is built when it is first shown, and then stays in the page so that its scroll positions are kept.
 const visited = ref(new Set<string>());
-watch([() => docs.active, project], ([id], [, before]) => {
-  if (project.value !== before) visited.value = new Set();
+// Changing a file does not build its documents again.
+watch([() => docs.active, folder], ([id], [, before]) => {
+  if (folder.value !== before) visited.value = new Set();
   if (id) visited.value.add(id);
 }, { immediate: true });
+const saving = () => { if (folder.value?.write && unsaved.value.length && !status.busy) session.saveAll(); };
+/** The usual keys of every editor. In a text field, undo belongs to the text. */
+function key(e: KeyboardEvent) {
+  if (!project.value || e.altKey || !(e.ctrlKey || e.metaKey)) return;
+  const k = e.key.toLowerCase(), typing = (e.target as HTMLElement).matches?.('input:not([type="checkbox"], [type="radio"]), textarea');
+  if (k === 's' && !e.shiftKey) { e.preventDefault(); saving(); }
+  else if (typing || status.busy) return;
+  else if (k === 'z' && !e.shiftKey) { e.preventDefault(); session.undo(); }
+  else if ((k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey)) { e.preventDefault(); session.redo(); }
+}
+// The browser asks before the page is left. Without a way to save, there is nothing that the question could help with.
+const leaving = (e: BeforeUnloadEvent) => { if (folder.value?.write && unsaved.value.length) e.preventDefault(); };
+onMounted(() => { addEventListener('keydown', key); addEventListener('beforeunload', leaving); });
+onBeforeUnmount(() => { removeEventListener('keydown', key); removeEventListener('beforeunload', leaving); });
+
 const views = { integration: WorkspaceView, mapping: WorkspaceView, schema: SchemaView, payload: PayloadView };
 </script>
 <template>
@@ -40,11 +57,17 @@ const views = { integration: WorkspaceView, mapping: WorkspaceView, schema: Sche
       <template v-if="project">
         <span class="cut">{{ folder!.name }}</span>
         <button v-if="folder!.origin === 'folder'" :disabled="status.busy" @click="session.reload">Reload</button>
-        <button @click="session.close">Close project</button>
+        <button :disabled="status.busy" @click="session.close">Close project</button>
+        <span class="edit" role="group" aria-label="Changes">
+          <button class="icon" :disabled="!nextUndo || status.busy" :aria-label="nextUndo ? `Undo ${nextUndo.step.label}` : 'Undo'" :title="nextUndo ? `Undo ${nextUndo.step.label} (Ctrl+Z)` : 'Nothing to undo'" @click="session.undo"><Icon name="undo" /></button>
+          <button class="icon" :disabled="!nextRedo || status.busy" :aria-label="nextRedo ? `Redo ${nextRedo.step.label}` : 'Redo'" :title="nextRedo ? `Redo ${nextRedo.step.label} (Ctrl+Shift+Z)` : 'Nothing to redo'" @click="session.redo"><Icon name="redo" /></button>
+          <button v-if="folder!.write" :disabled="!unsaved.length || status.busy" :title="unsaved.length ? `Save ${unsaved.join(', ')} (Ctrl+S)` : 'Everything is saved'" @click="saving">Save<template v-if="unsaved.length > 1"> {{ unsaved.length }} files</template></button>
+        </span>
       </template>
       <label>Theme <select v-model="layout.theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
     </header>
     <p v-if="status.problem" class="problem" role="alert">{{ status.problem }} <button class="icon" aria-label="Dismiss" @click="status.problem = ''"><Icon name="close" /></button></p>
+    <QuestionBar v-if="question" :key="question.text" :question />
     <Welcome v-if="!project" class="fill" />
     <div v-else class="body">
       <ActivityBar />
@@ -70,6 +93,7 @@ const views = { integration: WorkspaceView, mapping: WorkspaceView, schema: Sche
         <Problems v-if="layout.problems && docs.active" />
       </main>
     </div>
+    <p class="hidden" role="status">{{ told }}</p>
     <StatusBar />
   </div>
 </template>
@@ -79,6 +103,8 @@ header { display: flex; align-items: center; gap: 12px; height: var(--bar-height
 header > .cut { padding-left: 12px; border-left: 1px solid var(--line); }
 header button, header label { color: var(--muted); }
 header button:hover { color: var(--text); }
+.edit { display: flex; align-items: center; gap: 2px; padding-left: 12px; border-left: 1px solid var(--line); }
+header button:disabled { color: var(--disabled); }
 header select { color: var(--text); }
 header label { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .problem { display: flex; align-items: center; justify-content: space-between; padding: 4px var(--edge); color: var(--error); border-bottom: 1px solid var(--line); }

@@ -2,10 +2,11 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, useTemplateRef, watch } from 'vue';
 import { branchesOf, mappingCells, mappingText, signOf, type Cell } from '../../domain/cells';
 import { linesOf, linesOfRow, locate, markers, relationsOfRow, route, within, type Point, type Relation } from '../../domain/connections';
-import { describe } from '../../domain/describe';
+import { added, connect, remove, type Place, type Plan } from '../../domain/edit';
+import { describe, findingText } from '../../domain/describe';
 import { mappingsOf } from '../../domain/project';
 import { columns, firstExpanded, type Column } from '../../domain/workspace';
-import type { TreeNode } from '../../domain/tree';
+import type { Drag, TreeNode } from '../../domain/tree';
 import { useSession, type Doc, type Mode } from '../session';
 import Icon from '../Icon.vue';
 import SplitHandle from '../SplitHandle.vue';
@@ -50,7 +51,7 @@ const relatedLines = computed(() => {
 });
 const relatedIds = computed(() => relatedLines.value && new Set(relatedLines.value.map(l => l.id)));
 const relatedKeys = computed(() => new Set([...chosen.value ? related.value!.map(r => r.target) : [], ...relatedLines.value?.flatMap(l => [l.from, l.to]) ?? []]));
-const state = (key: string): RowState => ({ filled: counts.value.filled.get(key) ?? 0, read: counts.value.read.get(key) ?? 0, level: marks.value.levels.get(key), related: relatedKeys.value.has(key) });
+const state = (key: string): RowState => ({ filled: counts.value.filled.get(key) ?? 0, read: counts.value.read.get(key) ?? 0, level: marks.value.levels.get(key), related: relatedKeys.value.has(key), mark: key === picked.value ? 'picked' : key === goal.value && !('refused' in verdict(key)) ? 'goal' : undefined });
 
 const filled = computed(() => session.filledOf(doc, relations.value, names.value)), find = computed(() => filled.value.find);
 const cell = computed(() => mappingCells(filled.value));
@@ -188,6 +189,8 @@ function beside(left: number, right: number, y: number) {
   return { x: Math.max(8, x + 408 <= r.width ? x : left - r.left - 412), y: Math.max(42, Math.min(y - r.top, r.height * 0.45)) };
 }
 function select(c: Column, n: TreeNode) {
+  if (picked.value) return void finish(n);
+  message.value = '';
   view.selected = { column: c.id, key: n.key };
   if (open.value && !large.value) open.value = undefined;
 }
@@ -252,6 +255,74 @@ function closeCard() {
   if (from) { view.selected = from; layers.get(from.column)?.reveal(from.key, []); }
 }
 watch(relations, all => { if (chosen.value && !all.some(r => r.id === chosen.value)) { view.selected = undefined; open.value = undefined; } });
+
+// ---- making and removing mappings ----
+/** The first of the two fields. Which one is the source follows from where they are. */
+const picked = ref<string>(), goal = ref<string>(), message = ref('');
+const place = computed((): Place | undefined => { const unit = session.unitOf(doc); return unit && { project: session.project.value!, unit, mapping: doc.kind === 'mapping' ? doc.mapping : undefined }; });
+let asked: { key: string; place?: Place; plan: Plan } | undefined;
+/** Whether the picked field and this one can be connected, as far as that is known quickly. */
+function verdict(key: string): Plan {
+  const id = `${picked.value} ${key}`;
+  if (asked?.key !== id || asked.place !== place.value) asked = { key: id, place: place.value, plan: connect(place.value!, picked.value!, key, false) };
+  return asked.plan;
+}
+const hint = computed(() => {
+  if (!picked.value) return message.value;
+  const name = shortName(picked.value);
+  if (!goal.value || goal.value === picked.value) return `Choose the field to connect with ${name}`;
+  const plan = verdict(goal.value);
+  return 'refused' in plan ? plan.refused : `Connect ${name} and ${shortName(goal.value)}`;
+});
+const mappable = computed(() => row.value && place.value && parts.value.some(p => within(row.value!.key, p) && row.value!.key !== p) ? row.value : undefined);
+function pick() {
+  const { column, key } = mappable.value!;
+  message.value = '';
+  picked.value = key;
+  // The keyboard goes on in the tree.
+  layers.get(column)?.reveal(key, []);
+}
+function cancel() { picked.value = goal.value = undefined; message.value = ''; }
+async function finish(node: TreeNode) {
+  const first = picked.value!;
+  cancel();
+  if (node.key === first) return;
+  if (node.kind !== 'field') { message.value = 'Choose a field, not a whole part'; return; }
+  const from = place.value!, plan = connect(from, first, node.key);
+  if ('refused' in plan) { message.value = plan.refused; return; }
+  let [chosenWay] = plan.options;
+  if (plan.options.length > 1) {
+    const name = await session.ask('This value can be read in several ways. Which one is meant?', ...plan.options.map(o => o.name)), found = plan.options.find(o => o.name === name);
+    if (!found || place.value !== from) return;
+    chosenWay = found;
+  }
+  const { edit } = chosenWay, { warnings } = added(from, edit);
+  if (!await session.apply(doc, edit)) return;
+  // A reused mapping can fill several parts; the one that was chosen is shown.
+  const made = relations.value.filter(r => r.operations.at(-1) === edit.operation), mine = made.find(r => r.target === node.key || r.target === first) ?? made[0];
+  if (mine) view.selected = { relation: mine.id };
+  message.value = warnings.length ? `Added, with a warning: ${findingText(warnings[0], names.value)}` : '';
+}
+const drag: Drag = {
+  can: n => n.kind === 'field' && Boolean(place.value),
+  start: n => { cancel(); if (!large.value) open.value = undefined; picked.value = n.key; },
+  over: n => {
+    if (!picked.value || n.kind !== 'field') { goal.value = undefined; return false; }
+    goal.value = n.key;
+    return n.key !== picked.value && !('refused' in verdict(n.key));
+  },
+  drop: n => { if (picked.value) finish(n); },
+  // The reason stays when nothing could be done.
+  end: () => { if (!picked.value) return; const plan = goal.value && goal.value !== picked.value ? verdict(goal.value) : undefined; cancel(); if (plan && 'refused' in plan) message.value = plan.refused; },
+};
+const removal = computed(() => { const r = open.value && relations.value.find(x => x.id === chosen.value); return r && place.value ? remove(place.value, r, titleOf(r)) : undefined; });
+async function removeChosen() {
+  const r = removal.value, target = relations.value.find(x => x.id === chosen.value)?.target;
+  if (!r || !('edit' in r) || !target || !await session.apply(doc, { ...r.edit, label: `removing ${shortName(target)}` })) return;
+  large.value = false;
+  open.value = undefined;
+  await goTo(target);
+}
 
 function whereIs(key: string) {
   const part = parts.value.find(p => within(key, p)), all = shown.value.filter(c => part && c.parts[part]);
@@ -326,14 +397,15 @@ const modes: { mode: Mode; label: string; title: string }[] = [
 ];
 </script>
 <template>
-  <div ref="root" class="workspace">
+  <div ref="root" class="workspace" @keydown.esc="cancel">
     <div class="bar" :inert="large">
       <h1 class="cut">{{ session.titleOf(doc) }}</h1>
       <span class="muted">{{ heading.kind }} {{ heading.version }}</span>
-      <span v-if="!selection" class="muted cut about" :title="heading.about">{{ heading.about }}</span>
+      <span v-if="!selection && !mappable" class="muted cut about" :title="heading.about">{{ heading.about }}</span>
       <span v-else class="about">
-        <button class="selection cut" :title="`Show the mapping. ${selection}`" @click="showSelected($event.currentTarget as HTMLElement)">{{ selection }}</button>
-        <button class="bordered" title="Scroll the columns so that the connected fields are visible together" @click="together">Reveal related fields</button>
+        <button v-if="selection" class="selection cut" :title="`Show the mapping. ${selection}`" @click="showSelected($event.currentTarget as HTMLElement)">{{ selection }}</button>
+        <button v-if="mappable" class="bordered" :title="`Connect ${shortName(mappable.key)} with a field that you choose next`" @click="pick">Map to another field</button>
+        <button v-if="selection" class="bordered" title="Scroll the columns so that the connected fields are visible together" @click="together">Reveal related fields</button>
       </span>
       <span class="hidden" role="status">{{ said }}</span>
       <fieldset class="modes">
@@ -354,7 +426,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       <template v-for="c in shown" :key="c.id">
         <div class="column" :data-column="c.id" :style="{ width: `${widthOf(c)}px` }">
           <LayerColumn
-            :ref="el => keep(c.id, el)" v-model:expanded="view.expanded[c.id]" :column="c" :opened="view.opened" :state :cell :mapping="mappingOf(c)" :width="fieldsWidth(c)" :selected="row?.column === c.id ? row.key : undefined"
+            :ref="el => keep(c.id, el)" v-model:expanded="view.expanded[c.id]" :column="c" :opened="view.opened" :state :cell :mapping="mappingOf(c)" :drag :width="fieldsWidth(c)" :selected="row?.column === c.id ? row.key : undefined"
             @select="select(c, $event)" @toggle="toggle" @card="(n, el) => showOf(c, n, el)" @cell="(n, x, el) => showCell(c, n, x, el)" @mapping="view.mapping[c.id] = { ...view.mapping[c.id], shown: $event }" @divide="divide(c, $event)"
           />
         </div>
@@ -365,7 +437,11 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       </template>
       <button v-for="n in nodes" :key="n.target" class="node" :style="{ left: `${n.x}px`, top: `${area.top + n.y - 12}px` }" :aria-label="`Show the ${n.sign === 'if' ? 'if and else branches' : 'mapping'}. ${n.text}`" :title="n.text" @click="showList(n.list, $event.currentTarget as HTMLElement)"><Icon v-if="n.icon" :name="n.icon" /><span v-else aria-hidden="true">{{ n.sign }}</span></button>
     </div>
-    <OperationCard v-if="open" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :subject="open.subject" :at="open.at" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
+    <div class="hint" :class="{ empty: !hint }">
+      <p role="status">{{ hint }}</p>
+      <button v-if="hint" class="icon" :aria-label="picked ? 'Cancel' : 'Close this message'" :title="picked ? 'Cancel (Esc)' : 'Close'" @click="cancel"><Icon name="close" /></button>
+    </div>
+    <OperationCard v-if="open" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :subject="open.subject" :at="open.at" @remove="removeChosen" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
   </div>
 </template>
 <style scoped>
@@ -396,6 +472,12 @@ label { display: flex; align-items: center; gap: 6px; min-height: 26px; }
 .modes label:not(.on):hover { background: var(--hover); }
 .modes .on { background: var(--selected); font-weight: var(--strong); }
 .modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
+/* Over the lower edge, so that nothing moves while a field is dragged. */
+.hint { position: absolute; left: 50%; bottom: 12px; z-index: 3; transform: translateX(-50%); pointer-events: none; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 4px 6px 4px 12px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
+/* Still in the page, so that a new text is read out. */
+.hint.empty { clip-path: inset(50%); }
+.hint p { min-height: 1.4em; }
+.hint button { pointer-events: auto; }
 .columns { position: relative; display: flex; flex: 1; min-height: 0; overflow: auto hidden; background: var(--canvas); }
 /* Solid and above the lines, so that nothing is drawn over a field or takes a click from it. */
 .column { background: var(--bg); position: relative; z-index: 1; flex: none; height: 100%; }

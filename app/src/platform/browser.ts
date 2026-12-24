@@ -1,7 +1,7 @@
 import type { ProjectFile } from '../domain/project';
-import { readFile, wanted, wantedFolder, type Platform, type ProjectFolder } from './platform';
+import { readFile, wanted, wantedFolder, type Platform, type ProjectFolder, type Written } from './platform';
 
-type Handle = FileSystemDirectoryHandle & { requestPermission?: (o: { mode: 'read' }) => Promise<PermissionState> };
+type Handle = FileSystemDirectoryHandle & { requestPermission?: (o: { mode: 'read' | 'readwrite' }) => Promise<PermissionState> };
 const picker = (window as unknown as { showDirectoryPicker?: (o: { id: string; mode: 'read' }) => Promise<Handle> }).showDirectoryPicker;
 
 function folder(handle: Handle): ProjectFolder {
@@ -14,7 +14,24 @@ function folder(handle: Handle): ProjectFolder {
     }
     return (await Promise.all(found)).flat();
   };
-  return { name: handle.name, origin: 'folder', read: () => read(handle) };
+  return { name: handle.name, origin: 'folder', read: () => read(handle), write: (path, text, expected) => write(handle, path, text, expected) };
+}
+
+const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
+async function write(root: Handle, path: string, text: string, expected?: string): Promise<Written> {
+  if (root.requestPermission && await root.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('the browser was not allowed to change files in this folder');
+  const steps = path.split('/'), name = steps.pop()!, missing = (e: unknown) => { if ((e as Error).name === 'NotFoundError') return undefined; throw e; };
+  let dir: FileSystemDirectoryHandle = root;
+  for (const s of steps) dir = await dir.getDirectoryHandle(s);
+  const there = await dir.getFileHandle(name).catch(missing), bytes = there && new Uint8Array(await (await there.getFile()).arrayBuffer());
+  // Bytes are compared, not text, so that nothing that reading changed or left out gets lost. Only a mark at the start is kept apart.
+  const marked = bytes?.[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF, found = marked ? bytes!.subarray(3) : bytes, encode = (t: string) => new TextEncoder().encode(t);
+  if (found ? expected === undefined || !same(found, encode(expected)) : expected !== undefined) return { done: false, found: found && new TextDecoder().decode(found) };
+  const out = await (there ?? await dir.getFileHandle(name, { create: true })).createWritable();
+  // The file is replaced only when it is closed, so a failure before that leaves the old one.
+  try { await out.write(`${marked ? '\uFEFF' : ''}${text}`); } catch (e) { await out.abort(); throw e; }
+  await out.close();
+  return { done: true };
 }
 
 // The browser can keep a folder handle between sessions, but only in IndexedDB.
