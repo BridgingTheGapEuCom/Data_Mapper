@@ -401,7 +401,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
   const carried = (type, prefix, c, { sure, maybe, tagged }) => [...new Set(tagged.map(t => t.key))].some(key => {
     const own = tagged.filter(t => t.key === key), source = own[0].choice;
     return source.required && source.options.every((_, n) => {
-      const present = own.filter(t => t.option === n).map(t => t.path);
+      const present = own.filter(t => t.option === n && t.always).map(t => t.path);
       return c.options.some(o => used(type, prefix, o, sure, maybe.filter(p => !present.some(q => show(q) === show(p)))));
     });
   });
@@ -411,13 +411,16 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
   function operations(ops, scope, target, stack) {
     const all = [], sure = [], units = [], partial = [];
     const described = [], loops = []; // for the progress counts
-    const maybe = [], tagged = [], pairs = new Set(), met = new Set(); // for oneOf; "pairs": targets that can be filled together
+    const maybe = [], tagged = [], pairs = new Set(), met = new Map(); // for oneOf; "pairs": targets that can be filled together
+    // "half": elements that a used option needs but that can be empty. "gates": what has to be present in the source for a target to be filled.
+    const half = new Map(), gates = [], parts = [];
     const apart = (p, q) => tagged.some(a => show(a.path) === show(p) && tagged.some(b => show(b.path) === show(q) && a.key === b.key && a.option !== b.option));
     const add = r => {
       described.push(...r.described ?? []); loops.push(...r.loops ?? []);
       maybe.push(...r.maybe ?? []); tagged.push(...r.tagged ?? []);
       for (const p of r.all) for (const q of all) if (!apart(p, q)) pairs.add(pair(p, q));
-      r.pairs?.forEach(x => pairs.add(x)); r.met?.forEach(x => met.add(x));
+      r.pairs?.forEach(x => pairs.add(x)); r.met?.forEach((v, x) => met.set(x, v));
+      gates.push(...r.gates ?? []); parts.push({ all: r.all, half: r.half });
       for (const p of r.all) if (all.some(q => overlaps(p, q))) report('error', 'conflict', `${show(p)} is filled more than once`);
       all.push(...r.all); sure.push(...r.sure); units.push(...r.units ?? []); partial.push(...r.partial ?? []);
     };
@@ -427,7 +430,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
       described.push(p);
       report('info', 'completeness', `${show(p)}: described, not verifiable`);
     };
-    const write = (p, from) => add({ all: [p], sure: [p], maybe: from?.maybe ? [p] : [], tagged: (from?.tags ?? []).map(t => ({ ...t, path: p })) });
+    const write = (p, from) => add({ all: [p], sure: [p], gates: [{ path: p, on: from?.gates ?? [] }], maybe: from?.maybe ? [p] : [], tagged: (from?.tags ?? []).map(t => ({ ...t, path: p })) });
     for (const op of ops) guard(() => {
       const outer = current;
       const copy = Boolean(op.map?.fields);
@@ -463,8 +466,10 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
           if (!e.required) (full(e.type, p, r.sure) ? units : partial).push(p);
         }
         const paths = [...new Map(rs.flatMap(r => r.all).map(p => [show(p), p])).values()];
-        return add({ all: paths, sure: paths.filter(p => rs.every(r => r.sure.some(q => show(q) === show(p)))), units: [...units, ...rs.flatMap(r => r.units)], partial: [...partial, ...rs.flatMap(r => r.partial)],
-          described: rs.flatMap(r => r.described), loops: rs.flatMap(r => r.loops), maybe: rs.flatMap(r => r.maybe), pairs: rs.flatMap(r => [...r.pairs]), met: [...rs[0].met].filter(x => rs.every(r => r.met.has(x))) });
+        return add({ all: paths, sure: paths.filter(p => rs.every(r => covers(r.sure, p))), units: [...units, ...rs.flatMap(r => r.units)], partial: [...partial, ...rs.flatMap(r => r.partial)],
+          described: rs.flatMap(r => r.described), loops: rs.flatMap(r => r.loops), maybe: rs.flatMap(r => r.maybe), pairs: rs.flatMap(r => [...r.pairs]), gates: rs.flatMap(r => r.gates), half: new Map(rs.flatMap(r => [...r.half])),
+          // A branch that fills the whole object meets the rules inside it.
+          met: new Map(rs.flatMap(r => [...r.met]).filter(([x, prefix]) => rs.every(r => r.met.has(x) || covers(r.sure, prefix)))) });
       }
       // "map" and "use" without a target fill the whole item.
       if (k !== 'map' && k !== 'use') need(o, ['target'], k);
@@ -480,10 +485,20 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
           const base = o.source.from ? scopeType(o.source, scope) : null, whole = [...(o.source.path ?? []), ...(o.fields ? sourcePath : [])];
           if (base?.unanswered && targets.at(-1)?.required) warnNoMatch(o.source.from, show(p));
           const absent = base?.absent && !known(scope, o.source.from);
-          const optional = steps(base, whole).some((e, i) => (!e.required || e.nullable) && !known(scope, key({ from: o.source.from, path: whole.slice(0, i + 1) })));
+          const stepKey = (i, id) => key({ from: o.source.from, path: [...whole.slice(0, i), id] });
+          const missing = steps(base, whole).map((e, i) => (!e.required || e.nullable) && !known(scope, stepKey(i, e.id)));
+          const optional = missing.some(Boolean);
+          // Elements of one oneOf option are present together, unless they are optional within it.
+          const gates = steps(base, whole).flatMap((e, i) => {
+            if (!missing[i]) return [];
+            const own = !e.choice || !e.needed || e.nullable ? [stepKey(i, e.id)] : [];
+            const mates = e.choice?.options.find(x => x.includes(e.id));
+            return !mates || mates.some(id => known(scope, stepKey(i, id))) ? own : [...own, `one of ${stepKey(i, mates[0])}`];
+          });
+          if (absent) gates.push(o.source.from);
           if ((absent || optional) && targets.at(-1)?.required) warn('optionalToRequired', `${show(p)}: optional source, required target${unusedDefault(steps(base, whole).at(-1))}`);
-          const tags = steps(base, whole).flatMap((e, i) => e.choice ? [{ key: key({ from: o.source.from, path: [...whole.slice(0, i), e.choice.options.flat()[0]] }), choice: e.choice, option: e.choice.options.findIndex(x => x.includes(e.id)) }] : []);
-          return { maybe: absent || optional, tags };
+          const tags = steps(base, whole).flatMap((e, i) => e.choice ? [{ key: key({ from: o.source.from, path: [...whole.slice(0, i), e.choice.options.flat()[0]] }), choice: e.choice, option: e.choice.options.findIndex(x => x.includes(e.id)), always: e.needed && !e.nullable && !missing.slice(i + 1).some(Boolean) }] : []);
+          return { maybe: absent || optional, tags, gates };
         };
         if (!o.fields) {
           if (o.exclude) stop('syntax', 'map has "exclude" but no "fields"');
@@ -543,10 +558,23 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
     for (const prefix of new Map([[], ...all.flatMap(p => p.map((_, i) => p.slice(0, i)))].map(p => [show(p), p])).values()) {
       const type = at(target, prefix);
       choices(type).forEach((c, i) => {
-        if (c.options.some(o => used(type, prefix, o, sure, maybe)) || carried(type, prefix, c, { sure, maybe, tagged })) met.add(`${show(prefix)} ${i}`);
+        if (c.options.some(o => used(type, prefix, o, sure, maybe)) || carried(type, prefix, c, { sure, maybe, tagged })) met.set(`${show(prefix)} ${i}`, prefix);
+        // When an option is used, is each element it needs filled too?
+        for (const option of c.options) {
+          const paths = option.map(id => [...prefix, id]), inside = q => paths.some(p => covers([p], q));
+          const users = parts.filter(x => x.all.some(inside));
+          for (const e of elements(type).filter(e => e.needed && option.includes(e.id))) {
+            const p = [...prefix, e.id], name = `${show(p)} ${i}`;
+            const own = gates.filter(g => show(g.path) === show(p)), others = gates.filter(g => inside(g.path) && !covers([p], g.path));
+            const filled = sure.some(q => covers([p], q)) && own.every(g => others.every(x => g.on.every(k => x.on.includes(k))));
+            const branches = users.length > 0 && users.every(x => x.half);
+            if (branches && !users.some(x => x.half.has(name))) continue;
+            if (users.length && !filled) half.set(name, { path: p, option: paths });
+          }
+        }
       });
     }
-    return { all, sure, units, partial, described, loops, maybe, pairs, met };
+    return { all, sure, units, partial, described, loops, maybe, pairs, met, gates, half };
   }
 
   // ---- completeness, including "notMapped" ----
@@ -554,7 +582,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
   let tally = zero(); // target fields of the mapping being checked
   function complete(owner, scope, target, stack) {
     scope = letValues(owner.let, scope);
-    const { all, sure, units, partial, described, loops, pairs, met } = operations(owner.operations, scope, target, stack);
+    const { all, sure, units, partial, described, loops, pairs, met, half } = operations(owner.operations, scope, target, stack);
     const skipped = [];
     for (const n of owner.notMapped ?? []) guard(() => {
       need(n, ['target'], 'notMapped');
@@ -574,7 +602,15 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
       const inside = c.options.map(o => all.filter(p => o.some(id => overlaps([...prefix, id], p) && p.length > prefix.length)));
       const both = inside.some((a, n) => inside.slice(n + 1).some(b => a.some(p => b.some(q => pairs.has(pair(p, q))))));
       if (both) report('warning', 'completeness', `only one is allowed, but more than one can be filled: ${text}`);
-      if (c.required && !met.has(`${show(prefix)} ${i}`) && !c.options.every(o => o.some(id => covers(skipped, [...prefix, id])))) {
+      const unmet = c.required && !met.has(`${show(prefix)} ${i}`);
+      // The two warnings around this one already say it for a required oneOf, or for one that can be used twice.
+      if (!both && !unmet) for (const [name, { path: p, option }] of half) {
+        if (name !== `${show(p)} ${i}` || show(p.slice(0, -1)) !== show(prefix) || covers(skipped, p)) continue;
+        if (!all.some(q => covers([p], q))) tally.missing++;
+        const by = option.filter(q => show(q) !== show(p) && all.some(x => covers([q], x))).map(show).join(' or ');
+        report('warning', 'completeness', `${show(p)} is required when ${by} is used, but ${all.some(q => covers([p], q)) ? 'it can stay empty' : 'not mapped'}`);
+      }
+      if (unmet && !c.options.every(o => o.some(id => covers(skipped, [...prefix, id])))) {
         if (!inside.some(a => a.length)) tally.missing++;
         report('warning', 'completeness', `one is required but ${inside.some(a => a.length) ? 'filled only in some cases' : 'not mapped'}: ${text}`);
       }
@@ -582,16 +618,18 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
     // "chosen": this element belongs to a oneOf that is filled in every case, possibly with another option.
     const field = (e, prefix, chosen) => {
       const p = [...prefix, e.id];
+      const inside = all.some(q => q.length > p.length && overlaps(p, q)), object = resolve(e.type)?.object;
+      // An object filled as a whole in one branch and field by field in another is counted by its fields.
+      const byField = object && inside && !covers(sure, p);
       // A list filled by a "forEach" is counted by the fields of its items.
-      if (covers(all, p) && !covers(loops, p)) tally[covers(described, p) ? 'described' : covers(sure, p) || chosen ? 'mapped' : 'some']++;
+      if (!byField && covers(all, p) && !covers(loops, p)) tally[covers(described, p) ? 'described' : covers(sure, p) || chosen ? 'mapped' : 'some']++;
       if (covers(skipped, p)) tally.skipped++;
       if (covers(sure, p) || covers(skipped, p)) return;
       if (!e.required && among(units, p) && !among(partial, p)) {
         tally.some += all.filter(q => q.length > p.length && overlaps(p, q) && !covers(loops, q)).length;
         return;
       }
-      const inside = all.some(q => q.length > p.length && overlaps(p, q));
-      if (resolve(e.type).object && (e.required || inside)) walk(e.type, p);
+      if (object && (inside || (e.required && !covers(all, p)))) walk(e.type, p);
       else if (e.required) {
         if (!covers(all, p)) tally.missing++;
         report('warning', 'completeness', `${show(p)} is required but ${covers(all, p) ? 'filled only in some cases' : 'not mapped'}`);
@@ -603,7 +641,13 @@ function check({ dir: root, udm: local, bmdls, integration, open, exists, search
         }
       }
     };
-    walk(target, []);
+    // Something that fills the whole target, such as a "use" without a target, counts once.
+    if (!covers(all, []) || all.length > 1) walk(target, []);
+    else if (!covers(loops, [])) {
+      const always = covers(sure, []);
+      tally[covers(described, []) ? 'described' : always ? 'mapped' : 'some']++;
+      if (!always && resolve(target)?.object) report('warning', 'completeness', `${show([])} is filled only in some cases`);
+    }
     return open;
   }
   const unfilled = new Map(); // mapping ID -> targets it leaves empty
@@ -1222,4 +1266,57 @@ if (process.argv.includes('--test')) {
 
   // A whole object of the same type can be copied without listing its fields.
   gives('the short form of an object copy', ({ m }) => { m.output = { ...m.inputs[0].type }; return [{ id: 'op_all', map: { source: { from: 'in' } } }]; });
+
+  // Conditional mappings into a oneOf: a complete option is not the same as an option that is always filled.
+  const cond = (id, test, then, more) => ({ id, if: test, then, ...more });
+  const base = (required, ops) => x => { x.b.composition[0].required = required; return [x.copy('kind'), x.copy('note'), ...ops(x)]; };
+  const again = (text, n) => ({ ...text(n), id: `op_${n}_2` });
+  const bank = text => [text('iban'), text('bic')];
+  const not = c => ({ notEquals: c.equals });
+  gives('required, bank only in an if', base(true, ({ text, isCard }) => [cond('op_if', isCard, bank(text))]), some);
+  gives('required, elseIf without else', base(true, ({ text, isCard }) => [cond('op_if', isCard, [text('card')], { elseIf: [{ if: not(isCard), then: bank(text) }] })]), some);
+  gives('required, else half filled', base(true, ({ text, isCard }) => [cond('op_if', isCard, [text('card')], { else: [text('iban')] })]), some);
+  gives('required, IBAN always and BIC sometimes', base(true, ({ text, isCard }) => [text('iban'), cond('op_if', isCard, [text('bic')])]), some);
+  gives('required, the same with an optional BIC', x => { x.b.elements[3].required = false; return base(true, ({ text, isCard }) => [text('iban'), cond('op_if', isCard, [text('bic')])])(x); });
+  gives('required, only the optional BIC', x => { x.b.elements[3].required = false; return base(true, ({ text }) => [text('bic')])(x); }, some);
+  gives('required, nested if without else', base(true, ({ text, isCard }) => [cond('op_if', isCard, [text('card')], { else: [cond('op_in', isCard, bank(text))] })]), some);
+  gives('required, nested if with else', base(true, ({ text, isCard }) => [cond('op_if', isCard, [text('card')], { else: [cond('op_in', isCard, bank(text), { else: [again(text, 'card')] })] })]));
+  gives('required, card always and bank sometimes', base(true, ({ text, isCard }) => [text('card'), cond('op_if', isCard, bank(text))]), only);
+  gives('required, BIC optional in the source option', x => { x.a.elements[3].required = false; return base(true, ({ copy }) => ['card', 'iban', 'bic'].map(copy))(x); }, some);
+
+  const [noBic, emptyBic, emptyIban] = [/^warning: .*b_bic is required when b_iban is used, but not mapped/, /^warning: .*b_bic is required when b_iban is used, but it can stay empty/, /^warning: .*b_iban is required when b_bic is used, but it can stay empty/];
+  gives('optional, option half filled', base(false, ({ text }) => [text('iban')]), noBic);
+  gives('optional, option half filled in an if', base(false, ({ text, isCard }) => [cond('op_if', isCard, [text('iban')])]), noBic);
+  gives('optional, IBAN always and BIC sometimes', base(false, ({ text, isCard }) => [text('iban'), cond('op_if', isCard, [text('bic')])]), emptyBic);
+  gives('optional, BIC in every branch', base(false, ({ text, isCard }) => [text('iban'), cond('op_if', isCard, [text('bic')], { else: [again(text, 'bic')] })]));
+  gives('optional, both in one branch', base(false, ({ text, isCard }) => [cond('op_if', isCard, bank(text))]));
+  gives('optional, in separate ifs', base(false, ({ text, isCard }) => [cond('op_if', isCard, [text('iban')]), cond('op_if2', isCard, [text('bic')])]), emptyBic, emptyIban);
+  gives('optional, copied from one source option', base(false, ({ copy }) => [copy('iban'), copy('bic')]));
+  gives('optional, copied after exists', base(false, ({ copy }) => [cond('op_if', { exists: { from: 'in', path: ['a_iban'] } }, [copy('iban'), copy('bic')])]));
+  gives('optional, BIC from a source that can be absent', base(false, ({ copy, text }) => [text('iban'), copy('bic')]), emptyBic);
+  gives('optional, BIC optional in the source option', x => { x.a.elements[3].required = false; return base(false, ({ copy }) => [copy('iban'), copy('bic')])(x); }, emptyBic);
+  gives('optional, BIC marked notMapped', x => { x.m.notMapped = [{ target: ['b_bic'], reason: 'Added by Billing' }]; return base(false, ({ text }) => [text('iban')])(x); });
+  counts('an option half filled', base(false, ({ text }) => [text('iban')]), { mapped: 3, missing: 1 });
+
+  // The same object as a field "pay" of the target, filled as a whole or field by field.
+  const wrapped = (required, ops) => x => {
+    x.doc.definitions[1].name = 'B';
+    x.doc.definitions.push({ id: 'def_w', name: 'W', type: { object: { elements: [{ id: 'w_pay', name: 'pay', role: 'property', required, nullable: false, type: { ref: { definition: 'def_b' } } }] } } });
+    x.m.output = { document: 'udm_small', definition: 'def_w' };
+    return JSON.parse(JSON.stringify(ops(x)), (k, v) => k === 'target' ? ['w_pay', ...v] : v);
+  };
+  const words = id => ({ id, transform: { instruction: 'Fill the payment.', target: [] } }), unclear = /^info: .*w_pay: described, not verifiable$/;
+  const seldom = /^warning: .*w_pay is required but filled only in some cases$/;
+  const inWords = wrapped(true, ({ isCard }) => [cond('op_if', isCard, [words('op_w')])]);
+  gives('a required object described in words, in an if', inWords, unclear, seldom);
+  counts('a required object described in words, in an if', inWords, { described: 1 });
+  gives('an optional object described in words, in an if', wrapped(false, ({ isCard }) => [cond('op_if', isCard, [words('op_w')])]), unclear);
+  gives('an object described in words in both branches', wrapped(true, ({ isCard }) => [cond('op_if', isCard, [words('op_w')], { else: [words('op_w2')] })]), unclear, unclear);
+  gives('an object in words, or else field by field', wrapped(true, ({ copy, text, isCard }) => [cond('op_if', isCard, [words('op_w')], { else: [copy('kind'), copy('note'), text('card')] })]), unclear);
+  gives('an object in words, or else incomplete', wrapped(true, ({ copy, isCard }) => [cond('op_if', isCard, [words('op_w')], { else: [copy('kind'), copy('note')] })]), unclear, none);
+  gives('a required object without its option', wrapped(true, ({ copy, text, isCard }) => [copy('kind'), copy('note'), cond('op_if', isCard, [text('card')])]), some);
+  const whole = sometimes => x => { x.m.output = { ...x.m.inputs[0].type }; const all = { id: 'op_all', map: { source: { from: 'in' } } }; return [sometimes ? cond('op_if', x.isCard, [all]) : all]; };
+  counts('the whole target copied', whole(false), { mapped: 1 });
+  counts('the whole target copied in an if', whole(true), { some: 1 });
+  gives('the whole target copied in an if', whole(true), /^warning: .*\(whole target\) is filled only in some cases/);
 }

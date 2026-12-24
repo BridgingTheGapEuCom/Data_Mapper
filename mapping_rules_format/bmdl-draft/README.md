@@ -116,7 +116,9 @@ A copy stores its field pairs by ID, relative to the source and target of the `m
 "map": { "source": { "from": "order", "path": ["el_address"] }, "target": ["el_billing_address"] }
 ```
 
-New fields are then copied without any message. To decide about each field, use `fields`.
+A mapping stays on its pinned version, so nothing is added until the architect moves it to a newer one. From then on, new fields are copied without any message, including `sensitive` ones. To decide about each field, use `fields`.
+
+The editor should show the two as different operations: "Explicit field copy" and "Whole-object copy". When a mapping is moved to a newer version, it should list the fields that its whole-object copies will now include, with the `sensitive` ones highlighted.
 
 ## Reusing a mapping
 
@@ -304,7 +306,13 @@ An object can say that only one of several elements is used. The elements are de
 - Every element of a `oneOf` can be absent. Its own `required` counts only when its option is used.
 - `oneOf` is the only kind in 0.1. Another kind is kept and reported as information.
 
-When a mapping fills such an object, there is a warning if more than one option can be filled, or if a required one is empty or filled only in some cases. Options in different branches of one `if` never meet. Copying each option of a source `oneOf` to an option of the target is fine too.
+A complete option is not the same as an option that is always filled: an `if` can fill the IBAN and BIC together and still leave the payment empty in other cases. When a mapping fills such an object, there is a warning if:
+
+- more than one option can be filled;
+- a required `oneOf` is empty, or filled only in some cases;
+- an option can be used without one of its required elements, even if the `oneOf` itself is optional.
+
+Options in different branches of one `if` never meet. Copying each option of a source `oneOf` to an option of the target is fine too.
 
 ## Default values
 
@@ -418,7 +426,7 @@ The tool counts the target fields of each mapping by state. The counts are worke
 | Left out on purpose | Marked `notMapped` |
 
 - There is no percentage, because it would hide the difference between these states.
-- An object filled as a whole counts once. A list filled by a `forEach` counts through the fields of its items. Optional fields that are not mapped are not counted.
+- An object filled as a whole counts once, also when a `use` or copy fills the whole target. A list filled by a `forEach` counts through the fields of its items. Optional fields that are not mapped are not counted.
 - For an integration, the same is counted per message part, with two more states: passed on `unchanged`, and an open origin.
 
 ## Accepted warnings
@@ -556,7 +564,7 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 - Errors never prevent saving; they mark the mapping "incomplete". Warnings do not.
 - Grouping is formal and uses the functions `flatten` and `group` in a `let`, as described under [Grouping](#grouping). It is not a fifth operation.
 - One mapping fills one output. A body and a path parameter need two mappings.
-- A UDM definition without a `name` is anonymous. Exactly one place in the UDM document refers to it, and that place is its owner; nothing else is stored. A second one is an error. References from mappings and integration files do not count. Adding a name makes the definition reusable, and all IDs stay the same. The editor deletes it with its owner; one that nothing refers to is reported as information.
+- A UDM definition without a `name` is anonymous. Exactly one place in the UDM document refers to it, and that place is its owner; nothing else is stored. A second one is an error. References from mappings and integration files do not count. Adding a name makes the definition reusable, and all IDs stay the same. The editor should call this "Promote to reusable definition" and not offer it as a rename; to only make a schema clearer, use the name and description of the owning element. The editor deletes an anonymous definition with its owner, while a reusable one stays; an anonymous one that nothing refers to is reported as information.
 - Every UDM element states `required` and `nullable`. There is no default; leaving one out is a syntax error. The editor always saves both, and an import fills them in from the source format's rules.
 - Every UDM revision has its own version. A mapping stays on its version until the architect moves it.
 - A UDM object can say that only one of several elements is used (`composition` with `oneOf`), and a UDM element can have a `default`.
@@ -576,6 +584,6 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 
 ## Limits of the checker
 
-It does not yet check patterns, whether the limits of a source field fit those of its target, or source fields that nothing uses, except inside a copy. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`. The warning about reading an empty field covers fields outside lists, read directly from an input, and not through a part marked `unchanged`. Checking a folder without an integration file expects one version of each mapping file.
+It does not yet check patterns, whether the limits of a source field fit those of its target, or source fields that nothing uses, except inside a copy. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`. The warning about reading an empty field covers fields outside lists, read directly from an input, and not through a part marked `unchanged`. Checking a folder without an integration file expects one version of each mapping file. The checker does not conclude that one option of a source `oneOf` is present because an `if` found the other absent, so "if the IBAN exists copy the bank details, else copy the card" gives a warning; copying each option without the `if` does not.
 
 **For later:** marking a file as draft or published, so that changes to a published version can be detected, and marking an input that may be missing, such as when CRM answers with an error.
