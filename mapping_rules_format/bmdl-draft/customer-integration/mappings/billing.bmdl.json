@@ -1,0 +1,119 @@
+{
+  "bmdlVersion": "0.1",
+  "id": "bmdl_billing_customer",
+  "version": "0.1",
+  "name": "Customer to Billing",
+  "mappings": [
+    {
+      "id": "map_billing_row",
+      "name": "Customer to table row",
+      "schemas": [
+        { "document": "udm_s_customer", "version": "0.1", "path": "../schemas/system-customers.udm.json" },
+        { "document": "udm_billing", "version": "0.1", "path": "../schemas/billing-customers.udm.json" }
+      ],
+      "inputs": [{ "name": "customer", "type": { "document": "udm_s_customer", "definition": "def_s_customer_request" } }],
+      "output": { "document": "udm_billing", "definition": "def_billing_request" },
+      "let": [
+        {
+          "name": "billingAddress",
+          "function": "find",
+          "inputs": { "items": { "from": "customer", "path": ["el_s_customer_addresses"] } },
+          "as": "entry",
+          "where": { "equals": [{ "from": "entry", "path": ["el_s_customer_addresses_type"] }, { "literal": "BILLING" }] }
+        },
+        {
+          "name": "businessPhone",
+          "function": "find",
+          "inputs": {
+            "items": {
+              "from": "customer",
+              "path": ["el_s_customer_contact_information", "el_s_customer_contact_information_phone_numbers"]
+            }
+          },
+          "as": "entry",
+          "where": {
+            "equals": [
+              { "from": "entry", "path": ["el_s_customer_contact_information_phone_numbers_type"] },
+              { "literal": "BUSINESS" }
+            ]
+          }
+        },
+        {
+          "name": "businessEmail",
+          "function": "find",
+          "inputs": {
+            "items": {
+              "from": "customer",
+              "path": ["el_s_customer_contact_information", "el_s_customer_contact_information_email_addresses"]
+            }
+          },
+          "as": "entry",
+          "where": {
+            "equals": [
+              { "from": "entry", "path": ["el_s_customer_contact_information_email_addresses_type"] },
+              { "literal": "BUSINESS" }
+            ]
+          }
+        }
+      ],
+      "operations": [
+        {
+          "id": "op_street",
+          "map": {
+            "source": { "from": "billingAddress", "path": ["el_s_customer_addresses_street"] },
+            "target": ["el_billing_street"]
+          }
+        },
+        {
+          "id": "op_building_number",
+          "map": {
+            "source": { "from": "billingAddress", "path": ["el_s_customer_addresses_building_number"] },
+            "target": ["el_billing_building_num"]
+          }
+        },
+        {
+          "id": "op_door_number",
+          "map": {
+            "source": { "from": "billingAddress", "path": ["el_s_customer_addresses_door_number"] },
+            "target": ["el_billing_door_num"]
+          }
+        },
+        {
+          "id": "op_city",
+          "map": {
+            "source": { "from": "billingAddress", "path": ["el_s_customer_addresses_city"] },
+            "target": ["el_billing_city"]
+          }
+        },
+        {
+          "id": "op_postal_code",
+          "map": {
+            "source": { "from": "billingAddress", "path": ["el_s_customer_addresses_postal_code"] },
+            "target": ["el_billing_postal"]
+          }
+        },
+        {
+          "id": "op_country",
+          "map": {
+            "source": { "from": "billingAddress", "path": ["el_s_customer_addresses_country"] },
+            "target": ["el_billing_country"]
+          }
+        },
+        {
+          "id": "op_phone",
+          "map": {
+            "source": { "from": "businessPhone", "path": ["el_s_customer_contact_information_phone_numbers_number"] },
+            "target": ["el_billing_phone_num"]
+          }
+        },
+        {
+          "id": "op_email",
+          "map": {
+            "source": { "from": "businessEmail", "path": ["el_s_customer_contact_information_email_addresses_email"] },
+            "target": ["el_billing_email"]
+          }
+        }
+      ]
+    }
+  ]
+}

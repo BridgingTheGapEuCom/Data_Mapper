@@ -1,0 +1,371 @@
+{
+  "integrationVersion": "0.1",
+  "id": "int_eshop_invoice",
+  "version": "0.1",
+  "name": "eShop order to invoice",
+  "description": "Creates an invoice in Billing for an eShop order, with customer data from CRM.",
+  "schemas": [
+    { "document": "udm_e_invoices", "version": "0.1", "path": "schemas/experience-invoices.udm.json" },
+    { "document": "udm_p_invoices", "version": "0.1", "path": "schemas/process-invoices.udm.json" },
+    { "document": "udm_s_customer", "version": "0.1", "path": "schemas/system-crm-customers.udm.json" },
+    { "document": "udm_crm", "version": "0.1", "path": "schemas/crm-customers.udm.json" },
+    { "document": "udm_s_invoice", "version": "0.1", "path": "schemas/system-billing-invoices.udm.json" },
+    { "document": "udm_billing", "version": "0.1", "path": "schemas/billing-invoices.udm.json" }
+  ],
+  "mappingFiles": [
+    { "document": "bmdl_crm", "version": "0.1", "path": "mappings/crm.bmdl.json" },
+    { "document": "bmdl_billing", "version": "0.1", "path": "mappings/billing.bmdl.json" }
+  ],
+  "systems": [
+    { "id": "sys_eshop", "name": "eShop" },
+    {
+      "id": "sys_eapi",
+      "name": "Experience API",
+      "interfaces": [
+        {
+          "id": "if_e_invoices",
+          "name": "Create invoice",
+          "logicalName": "e.eshop.invoices",
+          "protocol": "REST",
+          "method": "POST",
+          "address": "/invoices",
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_e_invoices_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_e_invoices", "definition": "def_e_invoices_header" }
+                },
+                {
+                  "id": "part_e_invoices_request",
+                  "kind": "payload",
+                  "schema": { "document": "udm_e_invoices", "definition": "def_e_invoices_request" }
+                }
+              ]
+            },
+            {
+              "kind": "response",
+              "status": "200",
+              "parts": [
+                {
+                  "id": "part_e_invoices_created",
+                  "kind": "payload",
+                  "schema": { "document": "udm_e_invoices", "definition": "def_e_invoices_created" }
+                }
+              ]
+            },
+            { "kind": "error", "status": "404", "description": "Not found" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_papi",
+      "name": "Process API",
+      "interfaces": [
+        {
+          "id": "if_p_invoices",
+          "name": "Create invoice",
+          "logicalName": "p.invoices",
+          "protocol": "REST",
+          "method": "POST",
+          "address": "/invoices",
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_p_invoices_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_p_invoices", "definition": "def_p_invoices_header" }
+                },
+                {
+                  "id": "part_p_invoices_request",
+                  "kind": "payload",
+                  "schema": { "document": "udm_p_invoices", "definition": "def_p_invoices_request" }
+                }
+              ]
+            },
+            {
+              "kind": "response",
+              "status": "200",
+              "parts": [
+                {
+                  "id": "part_p_invoices_created",
+                  "kind": "payload",
+                  "schema": { "document": "udm_p_invoices", "definition": "def_p_invoices_created" }
+                }
+              ]
+            },
+            { "kind": "error", "status": "404", "description": "Not found" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_crm_sapi",
+      "name": "CRM System API",
+      "interfaces": [
+        {
+          "id": "if_s_customer",
+          "name": "Get customer",
+          "logicalName": "s.crm.customer",
+          "protocol": "REST",
+          "method": "GET",
+          "address": "/customers/{customerId}",
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_s_customer_path",
+                  "kind": "pathParameters",
+                  "schema": { "document": "udm_s_customer", "definition": "def_s_customer_path" }
+                },
+                {
+                  "id": "part_s_customer_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_s_customer", "definition": "def_s_customer_header" }
+                }
+              ]
+            },
+            {
+              "kind": "response",
+              "status": "200",
+              "parts": [
+                {
+                  "id": "part_s_customer_response",
+                  "kind": "payload",
+                  "schema": { "document": "udm_s_customer", "definition": "def_s_customer_response" }
+                }
+              ]
+            },
+            { "kind": "error", "status": "404", "description": "Not found" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_crm",
+      "name": "CRM",
+      "interfaces": [
+        {
+          "id": "if_crm",
+          "name": "Get customer",
+          "logicalName": "crm.customer",
+          "protocol": "REST",
+          "method": "GET",
+          "address": "/crm/customers/{customerId}",
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_crm_path",
+                  "kind": "pathParameters",
+                  "schema": { "document": "udm_crm", "definition": "def_crm_path" }
+                },
+                {
+                  "id": "part_crm_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_crm", "definition": "def_crm_header" }
+                }
+              ]
+            },
+            {
+              "kind": "response",
+              "status": "200",
+              "parts": [
+                {
+                  "id": "part_crm_response",
+                  "kind": "payload",
+                  "schema": { "document": "udm_crm", "definition": "def_crm_response" }
+                }
+              ]
+            },
+            { "kind": "error", "status": "404", "description": "Not found" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_billing_sapi",
+      "name": "Billing System API",
+      "interfaces": [
+        {
+          "id": "if_s_invoice",
+          "name": "Create invoice",
+          "logicalName": "s.billingsys.invoice",
+          "protocol": "REST",
+          "method": "POST",
+          "address": "/invoices",
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_s_invoice_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_s_invoice", "definition": "def_s_invoice_header" }
+                },
+                {
+                  "id": "part_s_invoice_request",
+                  "kind": "payload",
+                  "schema": { "document": "udm_s_invoice", "definition": "def_s_invoice_request" }
+                }
+              ]
+            },
+            {
+              "kind": "response",
+              "status": "200",
+              "parts": [
+                {
+                  "id": "part_s_invoice_created",
+                  "kind": "payload",
+                  "schema": { "document": "udm_s_invoice", "definition": "def_s_invoice_created" }
+                }
+              ]
+            },
+            { "kind": "error", "status": "404", "description": "Not found" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_billing",
+      "name": "Billing",
+      "interfaces": [
+        {
+          "id": "if_billing",
+          "name": "Create invoice",
+          "logicalName": "billingsys.invoices",
+          "protocol": "REST",
+          "method": "POST",
+          "address": "/billing/invoices",
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_billing_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_billing", "definition": "def_billing_header" }
+                },
+                {
+                  "id": "part_billing_request",
+                  "kind": "payload",
+                  "schema": { "document": "udm_billing", "definition": "def_billing_request" }
+                }
+              ]
+            },
+            {
+              "kind": "response",
+              "status": "200",
+              "parts": [
+                {
+                  "id": "part_billing_created",
+                  "kind": "payload",
+                  "schema": { "document": "udm_billing", "definition": "def_billing_created" }
+                }
+              ]
+            },
+            { "kind": "error", "status": "404", "description": "Not found" }
+          ]
+        }
+      ]
+    }
+  ],
+  "flow": {
+    "startedBy": "sys_eshop",
+    "calls": [
+      {
+        "id": "call_eapi",
+        "interface": "if_e_invoices",
+        "fills": [
+          {
+            "part": "part_e_invoices_created",
+            "unchanged": { "call": "call_papi", "part": "part_p_invoices_created" }
+          }
+        ],
+        "calls": [
+          {
+            "id": "call_papi",
+            "interface": "if_p_invoices",
+            "fills": [
+              {
+                "part": "part_p_invoices_request",
+                "unchanged": { "call": "call_eapi", "part": "part_e_invoices_request" }
+              },
+              {
+                "part": "part_p_invoices_created",
+                "unchanged": { "call": "call_billing_sapi", "part": "part_s_invoice_created" }
+              }
+            ],
+            "calls": [
+              {
+                "id": "call_crm_sapi",
+                "interface": "if_s_customer",
+                "fills": [
+                  {
+                    "part": "part_s_customer_path",
+                    "mapping": "map_customer_path",
+                    "inputs": { "request": { "call": "call_papi", "part": "part_p_invoices_request" } }
+                  },
+                  {
+                    "part": "part_s_customer_response",
+                    "mapping": "map_customer_response",
+                    "inputs": { "customer": { "call": "call_crm", "part": "part_crm_response" } }
+                  }
+                ],
+                "calls": [
+                  {
+                    "id": "call_crm",
+                    "interface": "if_crm",
+                    "fills": [
+                      {
+                        "part": "part_crm_path",
+                        "unchanged": { "call": "call_crm_sapi", "part": "part_s_customer_path" }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "call_billing_sapi",
+                "interface": "if_s_invoice",
+                "fills": [
+                  {
+                    "part": "part_s_invoice_request",
+                    "mapping": "map_invoice_body",
+                    "inputs": {
+                      "request": { "call": "call_papi", "part": "part_p_invoices_request" },
+                      "customer": { "call": "call_crm_sapi", "part": "part_s_customer_response" }
+                    }
+                  },
+                  {
+                    "part": "part_s_invoice_created",
+                    "unchanged": { "call": "call_billing", "part": "part_billing_created" }
+                  }
+                ],
+                "calls": [
+                  {
+                    "id": "call_billing",
+                    "interface": "if_billing",
+                    "fills": [
+                      {
+                        "part": "part_billing_request",
+                        "unchanged": { "call": "call_billing_sapi", "part": "part_s_invoice_request" }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

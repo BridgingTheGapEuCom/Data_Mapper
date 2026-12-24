@@ -1,0 +1,49 @@
+{
+  "bmdlVersion": "0.1",
+  "id": "bmdl_crm",
+  "version": "0.1",
+  "name": "CRM mappings",
+  "mappings": [
+    {
+      "id": "map_customer_path",
+      "name": "Get customer: path parameters",
+      "schemas": [
+        { "document": "udm_p_invoices", "version": "0.1", "path": "../schemas/process-invoices.udm.json" },
+        { "document": "udm_s_customer", "version": "0.1", "path": "../schemas/system-crm-customers.udm.json" }
+      ],
+      "inputs": [{ "name": "request", "type": { "document": "udm_p_invoices", "definition": "def_p_invoices_request" } }],
+      "output": { "document": "udm_s_customer", "definition": "def_s_customer_path" },
+      "operations": [
+        {
+          "id": "op_customer_id",
+          "map": {
+            "source": { "from": "request", "path": ["el_p_invoices_order", "el_p_invoices_order_customer_id"] },
+            "target": ["el_s_customer_path_customer_id"]
+          }
+        }
+      ]
+    },
+    {
+      "id": "map_customer_response",
+      "name": "Get customer: response",
+      "schemas": [
+        { "document": "udm_crm", "version": "0.1", "path": "../schemas/crm-customers.udm.json" },
+        { "document": "udm_s_customer", "version": "0.1", "path": "../schemas/system-crm-customers.udm.json" }
+      ],
+      "inputs": [{ "name": "customer", "type": { "document": "udm_crm", "definition": "def_crm_response" } }],
+      "output": { "document": "udm_s_customer", "definition": "def_s_customer_response" },
+      "operations": [
+        {
+          "id": "op_result_code",
+          "if": { "exists": { "from": "customer" } },
+          "then": [
+            {
+              "id": "op_result_code_ok",
+              "transform": { "literal": "0", "target": ["el_s_customer_result", "el_s_customer_result_code"] }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -7,11 +7,20 @@ import assert from 'node:assert/strict';
 
 const here = new URL('.', import.meta.url).pathname;
 const load = (folder = '.') => {
-  const dir = path.resolve(here, folder), read = f => JSON.parse(fs.readFileSync(path.join(dir, f), 'utf8'));
-  return { udm: fs.readdirSync(dir).filter(f => f.endsWith('.udm.json')).sort().map(read), bmdl: read('mapping.bmdl.json') };
+  const dir = path.resolve(here, folder), files = new Map();
+  // The path is relative to the file that contains it; undefined if the file cannot be read.
+  const open = (p, base = dir) => {
+    const f = path.join(base, p);
+    if (!files.has(f)) try { files.set(f, JSON.parse(fs.readFileSync(f, 'utf8'))); } catch { files.set(f, undefined); }
+    return files.get(f);
+  };
+  const all = (ending, base = dir) => fs.readdirSync(base).filter(f => f.endsWith(ending)).sort().map(f => open(f, base) ?? assert.fail(`${path.join(base, f)} is not valid JSON`));
+  const integration = fs.existsSync(path.join(dir, 'integration.json')) ? open('integration.json') ?? assert.fail('integration.json is not valid JSON') : undefined;
+  const bmdls = all('.bmdl.json');
+  return { dir, udm: all('.udm.json'), bmdls, bmdl: bmdls[0], integration, open, all, files };
 };
 
-function check({ udm, bmdl }) {
+function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) {
   const findings = [];
   let current = null; // operation or mapping being checked: { id, accepted, used }
   const report = (severity, rule, text, id = current?.id) => {
@@ -37,6 +46,38 @@ function check({ udm, bmdl }) {
   };
   const need = (o, keys, what) => keys.forEach(k => { if (o?.[k] === undefined) stop('syntax', `${what} has no "${k}"`); });
 
+  // ---- files; every path is relative to the file that contains it ----
+  const relative = p => typeof p === 'string' && p.trim() && !/^([a-z][a-z0-9+.-]*:|[\\/])/i.test(p) && !p.includes('\\');
+  const read = (p, base, what) => {
+    if (!relative(p)) stop('syntax', `the path of ${what} must be relative and use "/": ${p}`);
+    return open(p, base) ?? stop('reference', `${p} does not exist or is not valid JSON`);
+  };
+  const matches = s => d => d?.id === s.document && d.version === s.version;
+  // The mapping files: those the integration lists, or without an integration those in this folder.
+  const bmdl = { mappings: [] }, home = new Map(); // home: mapping -> { dir, doc }
+  let missingFile = false;
+  const include = (doc, dir) => doc.mappings.forEach(m => { bmdl.mappings.push(m); home.set(m, { dir, doc }); });
+  if (!integration) bmdls.forEach(doc => { guard(() => need(doc, ['id', 'version'], 'mapping file')); include(doc, root); });
+  const seen = new Set();
+  for (const f of integration?.mappingFiles ?? []) if (!guard(() => {
+    need(f, ['document', 'version'], 'an entry in mappingFiles');
+    const wanted = `${f.document} version ${f.version}`;
+    if (seen.has(f.document)) stop('syntax', `mappingFiles lists ${f.document} more than once`);
+    seen.add(f.document);
+    const doc = f.path === undefined ? bmdls.find(matches(f)) ?? stop('reference', `${wanted} is not in this folder and needs a "path"`) : read(f.path, root, f.document);
+    if (!Array.isArray(doc.mappings)) stop('reference', `${f.path} is not a mapping file`);
+    if (!matches(f)(doc)) stop('reference', `${f.path} contains ${doc.id} version ${doc.version}, not ${wanted}`);
+    include(doc, f.path === undefined ? root : path.dirname(path.join(root, f.path)));
+    return true;
+  }, false)) missingFile = true;
+  // The schemas: those in this folder, and those that a mapping or the integration lists.
+  const beside = dir => dir === root ? local : allIn('.udm.json', dir);
+  const listed = [...bmdl.mappings, ...integration ? [integration] : []].flatMap(x => (x.schemas ?? []).flatMap(s => {
+    const dir = home.get(x)?.dir ?? root;
+    return s.path === undefined ? beside(dir).filter(matches(s)) : relative(s.path) ? [open(s.path, dir)] : [];
+  }));
+  const udm = [...local, ...new Set(listed.filter(d => d?.definitions && !local.includes(d)))];
+
   // Versions of one document share IDs; anything else must not.
   const ids = new Map(), docs = new Map(), mappings = new Map();
   const unique = (id, owner) => {
@@ -45,6 +86,7 @@ function check({ udm, bmdl }) {
     if (clash) report('error', 'syntax', `duplicate id ${id}`);
     seen.add(owner.key);
   };
+  const usable = new Set(); // the valid oneOf rules
   for (const doc of udm) guard(() => {
     need(doc, ['id', 'version'], `UDM document ${doc.id}`);
     const key = `${doc.id}@${doc.version}`, defs = new Map();
@@ -58,7 +100,32 @@ function check({ udm, bmdl }) {
         else if (!['property', 'element', 'attribute', 'text'].includes(e.role)) report('info', 'syntax', `role "${e.role}" is not supported`, e.id);
         unique(e.id, { key, id: doc.id });
         for (const k of ['required', 'nullable']) if (typeof e[k] !== 'boolean') report('error', 'syntax', `"${k}" must be true or false`, e.id);
+        if (e.sensitive !== undefined && typeof e.sensitive !== 'boolean') report('error', 'syntax', '"sensitive" must be true or false', e.id);
+        if (e.description !== undefined && typeof e.description !== 'string') report('error', 'syntax', 'description is not text', e.id);
       });
+      const members = new Set();
+      for (const c of d.type.object?.composition ?? []) guard(() => {
+        if (c.kind !== 'oneOf') return report('info', 'syntax', `composition "${c.kind}" is not supported`, d.id);
+        const bad = text => { throw Object.assign(new Error(text), { rule: 'syntax', id: d.id }); };
+        if (typeof c.required !== 'boolean') bad('oneOf: "required" must be true or false');
+        if (!Array.isArray(c.options) || c.options.length < 2 || c.options.some(o => !Array.isArray(o) || !o.length)) bad('oneOf needs at least two options, each with at least one element');
+        for (const id of c.options.flat()) {
+          if (!d.type.object.elements.some(e => e.id === id)) throw Object.assign(new Error(`oneOf: ${id} is not an element of this object`), { rule: 'reference', id: d.id });
+          if (members.has(id)) bad(`oneOf: ${id} is in more than one option`);
+          members.add(id);
+        }
+        usable.add(c);
+      });
+    }
+    // Defaults come last, because the type may refer to a later definition.
+    for (const e of doc.definitions.flatMap(d => d.type.object?.elements ?? [])) if (e.default !== undefined) {
+      let t = e.type, limits = [];
+      while (t?.ref && defs.has(t.ref.definition)) { const d = defs.get(t.ref.definition); limits.push(...d.constraints ?? []); t = d.type; }
+      const v = e.default, is = typeof v === 'number' ? (Number.isInteger(v) ? ['integer', 'decimal', 'float'] : ['decimal', 'float']) : typeof v === 'string' ? ['string', 'date', 'time', 'dateTime', 'binary'] : typeof v === 'boolean' ? ['boolean'] : [];
+      const values = limits.find(c => c.kind === 'enum')?.value;
+      if (!t?.ref && !(v === null ? e.nullable : is.includes(t?.builtin))) report('error', 'syntax', `default ${JSON.stringify(v)} does not fit its type`, e.id);
+      else if (values && v !== null && !values.includes(v)) report('error', 'syntax', `default ${JSON.stringify(v)} is not one of ${values.join(', ')}`, e.id);
+      if (e.required) report('info', 'syntax', 'has a default that is never used, because the field is required', e.id);
     }
   });
   // An anonymous definition belongs to the one place that refers to it.
@@ -89,12 +156,18 @@ function check({ udm, bmdl }) {
 
   // The schema versions the mapping being checked is designed for.
   let view = { versions: new Map(), defs: new Map() };
-  function schemas(m) {
+  function schemas(m, dir = root) {
     const versions = new Map(), defs = new Map();
     for (const s of m.schemas) {
       need(s, ['document', 'version'], `schemas of ${m.id}`);
       if (versions.has(s.document)) stop('syntax', `${m.id} lists ${s.document} more than once`);
-      const doc = docs.get(`${s.document}@${s.version}`) ?? stop('reference', `${s.document} version ${s.version} does not exist`);
+      const wanted = `${s.document} version ${s.version}`, is = matches(s);
+      if (s.path !== undefined) {
+        const file = read(s.path, dir, s.document);
+        if (!is(file)) stop('reference', `${s.path} contains ${file.id} version ${file.version}, not ${wanted}`);
+      }
+      const doc = docs.get(`${s.document}@${s.version}`) ?? stop('reference', `${wanted} does not exist`);
+      if (s.path === undefined && !beside(dir).some(is)) stop('reference', `${wanted} is in another folder and needs a "path"`);
       versions.set(s.document, s.version);
       doc.defs.forEach((d, id) => defs.set(id, d));
     }
@@ -107,7 +180,18 @@ function check({ udm, bmdl }) {
   const named = r => !view.versions.has(r.document) ? stop('reference', `${r.document} is not listed in schemas`)
     : def(r.definition).doc === r.document ? { ref: { definition: r.definition } }
     : stop('reference', `${r.definition} is not in ${r.document}`);
-  const elements = t => resolve(t)?.object?.elements ?? [];
+  // An element of a oneOf can always be absent. Its own "required" counts only when its option is used: "needed".
+  const derived = new Map();
+  const choices = t => (resolve(t)?.object?.composition ?? []).filter(c => usable.has(c));
+  const elements = t => {
+    const o = resolve(t)?.object;
+    if (!o?.composition) return o?.elements ?? [];
+    if (!derived.has(o)) derived.set(o, o.elements.map(e => {
+      const c = choices(t).find(c => c.options.flat().includes(e.id));
+      return c ? { ...e, required: false, needed: e.required, choice: c } : e;
+    }));
+    return derived.get(o);
+  };
   // Inside an unknown type nothing can be checked, so one mistake is not reported again by everything after it.
   const steps = (type, path = []) => path.map(id => {
     if (type === null) return { type, required: true, nullable: false };
@@ -187,7 +271,14 @@ function check({ udm, bmdl }) {
       case 'multiply': expect('values', { builtin: 'decimal' }); return inputs.values.some(x => !kind(x)) ? null : { builtin: inputs.values.every(x => kind(x) === 'integer') ? 'integer' : 'decimal' };
       case 'toString': need(inputs, ['value'], 'toString'); return STR;
       case 'lookup': expect('value', STR); return STR;
-      case 'formatDate': expect('value', { builtin: 'date' }); return STR;
+      case 'formatDate': need(inputs, ['value'], 'formatDate'); if (!['dateTime', 'time'].includes(kind(inputs.value[0]))) expect('value', { builtin: 'date' }); return STR;
+      case 'generate': {
+        need(f, ['what'], 'generate');
+        if (f.inputs) stop('syntax', 'generate has no "inputs"');
+        const builtin = { uuid: 'string', currentDateTime: 'dateTime', currentDate: 'date', randomNumber: 'integer' }[f.what];
+        if (!builtin) report('info', 'syntax', `${where}: custom generated value "${f.what}"`);
+        return builtin ? { builtin } : null;
+      }
       case 'toInteger': expect('value', STR); return { builtin: 'integer' };
       case 'find': case 'filter': {
         need(f, ['as', 'where'], f.function); need(inputs, ['items'], f.function);
@@ -245,16 +336,39 @@ function check({ udm, bmdl }) {
   const full = (type, prefix, sure) => elements(type).every(e => {
     const p = [...prefix, e.id];
     return !e.required || covers(sure, p) || (resolve(e.type)?.object && full(e.type, p, sure));
+  }) && choices(type).every(c => !c.required || c.options.some(o => used(type, prefix, o, sure)));
+  // Is this option of a oneOf completely filled? "maybe": targets copied from a source that can be absent.
+  const used = (type, prefix, option, sure, maybe = []) => {
+    const done = e => {
+      const p = [...prefix, e.id];
+      return (covers(sure, p) && !covers(maybe, p)) || (resolve(e.type)?.object && sure.some(q => q.length > p.length && covers([p], q)) && full(e.type, p, sure));
+    };
+    const es = elements(type).filter(e => option.includes(e.id));
+    return es.some(done) && es.every(e => !e.needed || done(e));
+  };
+  // A oneOf in the target can be filled from a oneOf in the source: each source option then has to fill one target option.
+  const carried = (type, prefix, c, { sure, maybe, tagged }) => [...new Set(tagged.map(t => t.key))].some(key => {
+    const own = tagged.filter(t => t.key === key), source = own[0].choice;
+    return source.required && source.options.every((_, n) => {
+      const present = own.filter(t => t.option === n).map(t => t.path);
+      return c.options.some(o => used(type, prefix, o, sure, maybe.filter(p => !present.some(q => show(q) === show(p)))));
+    });
   });
+  const pair = (p, q) => [show(p), show(q)].sort().join(' | ');
   const overlaps = (a, b) => a.every((x, i) => i >= b.length || x === b[i]);
   const kinds = ['map', 'transform', 'forEach', 'use', 'if'];
   function operations(ops, scope, target, stack) {
     const all = [], sure = [], units = [], partial = [];
+    const maybe = [], tagged = [], pairs = new Set(), met = new Set(); // for oneOf; "pairs": targets that can be filled together
+    const apart = (p, q) => tagged.some(a => show(a.path) === show(p) && tagged.some(b => show(b.path) === show(q) && a.key === b.key && a.option !== b.option));
     const add = r => {
+      maybe.push(...r.maybe ?? []); tagged.push(...r.tagged ?? []);
+      for (const p of r.all) for (const q of all) if (!apart(p, q)) pairs.add(pair(p, q));
+      r.pairs?.forEach(x => pairs.add(x)); r.met?.forEach(x => met.add(x));
       for (const p of r.all) if (all.some(q => overlaps(p, q))) report('error', 'conflict', `${show(p)} is filled more than once`);
       all.push(...r.all); sure.push(...r.sure); units.push(...r.units ?? []); partial.push(...r.partial ?? []);
     };
-    const write = p => add({ all: [p], sure: [p] });
+    const write = (p, from) => add({ all: [p], sure: [p], maybe: from?.maybe ? [p] : [], tagged: (from?.tags ?? []).map(t => ({ ...t, path: p })) });
     for (const op of ops) guard(() => {
       const outer = current;
       current = { id: op.id, accepted: op.accepted ?? [], used: new Set() };
@@ -288,7 +402,8 @@ function check({ udm, bmdl }) {
           if (!e.required) (full(e.type, p, r.sure) ? units : partial).push(p);
         }
         const paths = [...new Map(rs.flatMap(r => r.all).map(p => [show(p), p])).values()];
-        return add({ all: paths, sure: paths.filter(p => rs.every(r => r.sure.some(q => show(q) === show(p)))), units: [...units, ...rs.flatMap(r => r.units)], partial: [...partial, ...rs.flatMap(r => r.partial)] });
+        return add({ all: paths, sure: paths.filter(p => rs.every(r => r.sure.some(q => show(q) === show(p)))), units: [...units, ...rs.flatMap(r => r.units)], partial: [...partial, ...rs.flatMap(r => r.partial)],
+          maybe: rs.flatMap(r => r.maybe), pairs: rs.flatMap(r => [...r.pairs]), met: [...rs[0].met].filter(x => rs.every(r => r.met.has(x))) });
       }
       // "map" and "use" without a target fill the whole item.
       if (k !== 'map' && k !== 'use') need(o, ['target'], k);
@@ -304,13 +419,15 @@ function check({ udm, bmdl }) {
           const base = o.source.from ? scopeType(o.source, scope) : null, whole = [...(o.source.path ?? []), ...(o.fields ? sourcePath : [])];
           if (base?.unanswered && targets.at(-1)?.required) warnNoMatch(o.source.from, show(p));
           const absent = base?.absent && !known(scope, o.source.from);
-          const optional = steps(base, whole).some((e, i) => (!e.required || e.nullable) && !known(scope, key({ from: o.source.from, path: whole.slice(0, i + 1) })));
+          const optional = steps(base, whole).some((e, i) => ((!e.required && e.default === undefined) || e.nullable) && !known(scope, key({ from: o.source.from, path: whole.slice(0, i + 1) })));
           if ((absent || optional) && targets.at(-1)?.required) warn('optionalToRequired', `${show(p)}: optional source, required target`);
+          const tags = steps(base, whole).flatMap((e, i) => e.choice ? [{ key: key({ from: o.source.from, path: [...whole.slice(0, i), e.choice.options.flat()[0]] }), choice: e.choice, option: e.choice.options.findIndex(x => x.includes(e.id)) }] : []);
+          return { maybe: absent || optional, tags };
         };
         if (!o.fields) {
           if (o.exclude) stop('syntax', 'map has "exclude" but no "fields"');
-          if (o.source.from) assign(scopeType(o.source, scope), o.source.path, []); else fits(from, to, where);
-          return write(path);
+          const info = o.source.from ? assign(scopeType(o.source, scope), o.source.path, []) : fits(from, to, where);
+          return write(path, info);
         }
         if (!o.fields.length) stop('syntax', 'map has empty "fields"');
         const exclude = o.exclude ?? [];
@@ -318,9 +435,9 @@ function check({ udm, bmdl }) {
         for (const f of o.fields) guard(() => {
           need(f, ['source', 'target'], 'field pair');
           if (!f.source.length || !f.target.length) stop('syntax', 'field pair has an empty path');
-          assign(from, f.source, f.target);
+          const info = assign(from, f.source, f.target);
           if (exclude.includes(f.source[0])) report('error', 'conflict', `${f.source[0]} is both copied and excluded`);
-          write([...path, ...f.target]);
+          write([...path, ...f.target], info);
         });
         for (const e of elements(from)) {
           if (!exclude.includes(e.id) && !o.fields.some(f => f.source?.[0] === e.id)) report('info', 'completeness', `${e.id} is not in this copy`);
@@ -340,6 +457,7 @@ function check({ udm, bmdl }) {
       } else {
         need(o, ['mapping', 'inputs'], 'use');
         const m = mappings.get(o.mapping) ?? stop('reference', `mapping ${o.mapping} does not exist`);
+        if (home.get(m).doc !== home.get(mappings.get(stack[0])).doc) stop('reference', `mapping ${m.id} is in another file; "use" works within one file`);
         if (stack.includes(m.id)) stop('reference', `mapping ${m.id} eventually uses itself`);
         for (const s of m.schemas ?? []) {
           const mine = view.versions.get(s.document);
@@ -352,13 +470,20 @@ function check({ udm, bmdl }) {
       }
       write(path);
     }
-    return { all, sure, units, partial };
+    // Which required oneOf rules are met here? Remembered per branch, so an "if" may fill another option in each branch.
+    for (const prefix of new Map([[], ...all.flatMap(p => p.map((_, i) => p.slice(0, i)))].map(p => [show(p), p])).values()) {
+      const type = at(target, prefix);
+      choices(type).forEach((c, i) => {
+        if (c.options.some(o => used(type, prefix, o, sure, maybe)) || carried(type, prefix, c, { sure, maybe, tagged })) met.add(`${show(prefix)} ${i}`);
+      });
+    }
+    return { all, sure, units, partial, maybe, pairs, met };
   }
 
   // ---- completeness, including "notMapped" ----
   function complete(owner, scope, target, stack) {
     scope = letValues(owner.let, scope);
-    const { all, sure, units, partial } = operations(owner.operations, scope, target, stack);
+    const { all, sure, units, partial, pairs, met } = operations(owner.operations, scope, target, stack);
     const skipped = [];
     for (const n of owner.notMapped ?? []) guard(() => {
       need(n, ['target'], 'notMapped');
@@ -367,28 +492,200 @@ function check({ udm, bmdl }) {
       if (all.some(p => overlaps(p, n.target))) stop('conflict', `${show(n.target)} is filled but marked notMapped`);
       skipped.push(n.target);
     });
+    const open = [...skipped]; // optional or notMapped targets that stay empty
     const among = (list, p) => list.some(q => show(q) === show(p));
-    const walk = (type, prefix) => elements(type).forEach(e => {
+    const walk = (type, prefix) => {
+      choices(type).forEach((c, i) => alternatives(type, prefix, c, i));
+      elements(type).forEach(e => field(e, prefix));
+    };
+    const alternatives = (type, prefix, c, i) => {
+      const text = c.options.map(o => [...prefix, o.join(' + ')].join('/')).join(' or ');
+      const inside = c.options.map(o => all.filter(p => o.some(id => overlaps([...prefix, id], p) && p.length > prefix.length)));
+      const both = inside.some((a, n) => inside.slice(n + 1).some(b => a.some(p => b.some(q => pairs.has(pair(p, q))))));
+      if (both) report('warning', 'completeness', `only one is allowed, but more than one can be filled: ${text}`);
+      if (c.required && !met.has(`${show(prefix)} ${i}`) && !c.options.every(o => o.some(id => covers(skipped, [...prefix, id])))) {
+        report('warning', 'completeness', `one is required but ${inside.some(a => a.length) ? 'filled only in some cases' : 'not mapped'}: ${text}`);
+      }
+    };
+    const field = (e, prefix) => {
       const p = [...prefix, e.id];
       if (covers(sure, p) || covers(skipped, p)) return;
       if (!e.required && among(units, p) && !among(partial, p)) return;
       const inside = all.some(q => q.length > p.length && overlaps(p, q));
       if (resolve(e.type).object && (e.required || inside)) walk(e.type, p);
       else if (e.required) report('warning', 'completeness', `${show(p)} is required but ${covers(all, p) ? 'filled only in some cases' : 'not mapped'}`);
-      else if (!covers(all, p)) report('info', 'completeness', `${show(p)} is optional and not mapped`);
-    });
+      else if (!covers(all, p)) {
+        if (e.default === undefined) open.push(p);
+        // The oneOf warning already covers a required one; without it, another option may be in use.
+        if (!e.choice || (!e.choice.required && !e.choice.options.flat().some(id => all.some(q => overlaps([...prefix, id], q))))) {
+          report('info', 'completeness', `${show(p)} is optional and not mapped${e.default === undefined ? '' : `; its default is ${JSON.stringify(e.default)}`}`);
+        }
+      }
+    };
     walk(target, []);
+    return open;
+  }
+  const unfilled = new Map(); // mapping ID -> targets it leaves empty
+  // The fields a mapping reads directly from one of its inputs.
+  function reads(m, input) {
+    const found = [];
+    (function visit(x) {
+      if (!x || typeof x !== 'object') return;
+      if (x.source?.from === input && x.fields) return x.fields.forEach(f => found.push([...(x.source.path ?? []), ...(f.source ?? [])]));
+      if (x.from === input) found.push(x.path ?? []);
+      Object.values(x).forEach(visit);
+    })([m.let, m.operations]);
+    return found;
   }
   function mapping(m, stack = []) {
     need(m, ['schemas', 'inputs', 'output', 'operations'], `mapping ${m.id}`);
     const outer = [view, current];
     try {
       current = { id: m.id, accepted: [], used: new Set() };
-      view = schemas(m);
-      complete(m, Object.fromEntries(m.inputs.map(i => [i.name, named(i.type)])), named(m.output), [...stack, m.id]);
+      view = schemas(m, home.get(m).dir);
+      const open = complete(m, Object.fromEntries(m.inputs.map(i => [i.name, named(i.type)])), named(m.output), [...stack, m.id]);
+      if (!stack.length) unfilled.set(m.id, open);
     } finally { [view, current] = outer; }
   }
   bmdl.mappings.forEach(m => guard(() => mapping(m)));
+
+  // What keeps a structure from being passed on as it is. The two schemas have different IDs, so fields are compared by name.
+  const alike = (t, c) => c.options.map(o => o.map(id => elements(t).find(e => e.id === id).name).sort().join(' + ')).sort().join(', ');
+  function differences(from, to, where = [], seen = new Set()) {
+    const pair = `${from.ref?.definition} ${to.ref?.definition}`;
+    if (from.ref && to.ref) { if (seen.has(pair)) return []; seen = new Set([...seen, pair]); }
+    const [a, b] = [kind(from), kind(to)], here = where.join('/') || 'the whole part';
+    if (!a || !b) return [];
+    if (a !== b && !(a === 'integer' && b === 'decimal')) return [`${here} is ${a} in the source and ${b} in the target`];
+    if (a === 'list') return differences(resolve(from).array.items, resolve(to).array.items, where, seen);
+    if (a !== 'object') return [];
+    const [x, y] = [elements(from), elements(to)], p = e => [...where, e.name].join('/');
+    return [
+      ...x.filter(e => !y.some(t => t.name === e.name)).map(e => `${p(e)} is not in the target`),
+      ...y.flatMap(t => {
+        const e = x.find(e => e.name === t.name);
+        if (!e) return [`${p(t)} is not in the source`];
+        return [
+          ...!e.required && e.default === undefined && t.required ? [`${p(t)} is optional in the source and required in the target`] : [],
+          ...e.nullable && !t.nullable ? [`${p(t)} can be null in the source but not in the target`] : [],
+          ...differences(e.type, t.type, [...where, t.name], seen),
+        ];
+      }),
+      ...choices(to).filter(c => !choices(from).some(d => alike(from, d) === alike(to, c) && (d.required || !c.required)))
+        .map(c => `the rule "one of ${alike(to, c)}" in ${here} is not in the source`),
+    ];
+  }
+
+  // ---- the integration: systems with their interfaces, and the calls between them ----
+  function integrate(doc) {
+    need(doc, ['id', 'version', 'schemas', 'systems', 'flow'], 'integration');
+    const own = id => unique(id, { key: 'integration', id: 'integration' });
+    view = schemas(doc);
+    const systems = new Set(), interfaces = new Map();
+    for (const s of doc.systems) {
+      need(s, ['id', 'name'], 'system'); own(s.id); systems.add(s.id);
+      for (const i of s.interfaces ?? []) guard(() => {
+        need(i, ['id', 'name', 'messages'], 'interface'); own(i.id);
+        const parts = new Map();
+        interfaces.set(i.id, parts);
+        // The status says which response or error came back, so it belongs to the interface and not to one message.
+        if (i.status) guard(() => {
+          need(i.status, ['id', 'schema'], `status of ${i.id}`); own(i.status.id);
+          if (!i.messages.some(m => m.kind !== 'request')) report('error', 'syntax', 'has a status but no response or error', i.id);
+          parts.set(i.status.id, { message: 'status', type: null });
+          parts.get(i.status.id).type = named(i.status.schema);
+        });
+        if (i.messages.filter(m => m.kind === 'request').length > 1) report('error', 'syntax', 'has more than one request', i.id);
+        for (const m of i.messages) guard(() => {
+          if (!['request', 'response', 'error'].includes(m.kind)) stop('syntax', `${i.id} has unknown message kind "${m.kind}"`);
+          for (const p of m.parts ?? []) guard(() => {
+            need(p, ['id', 'kind', 'schema'], `part of ${i.id}`); own(p.id);
+            if (!['payload', 'headers', 'pathParameters', 'queryParameters'].includes(p.kind)) report('info', 'syntax', `part kind "${p.kind}" is not supported`, p.id);
+            parts.set(p.id, { message: m.kind, type: null });
+            parts.get(p.id).type = named(p.schema);
+          });
+        });
+      });
+    }
+    need(doc.flow, ['startedBy', 'calls'], 'flow');
+    if (!systems.has(doc.flow.startedBy)) report('error', 'reference', `system ${doc.flow.startedBy} does not exist`, doc.id);
+    // All call IDs, so that a source can be told apart from one that exists but is not available yet.
+    const calls = new Map();
+    (function collect(list) {
+      for (const c of list) guard(() => { need(c, ['id', 'interface'], 'call'); own(c.id); calls.set(c.id, c); collect(c.calls ?? []); });
+    })(doc.flow.calls);
+    const at = (c, kinds) => [...interfaces.get(c.interface) ?? []].filter(([, p]) => kinds.includes(p.message)).map(([id]) => `${c.id}/${id}`);
+    const all = ['request', 'response', 'error', 'status'];
+
+    function visit(c, parent, earlier) {
+      const parts = interfaces.get(c.interface);
+      if (!parts) return report('error', 'reference', `interface ${c.interface} does not exist`, c.id);
+      // The caller fills the request from what it received and from calls it made before. The called system fills
+      // the response from its request and from the calls it made itself.
+      const before = [...parent ? at(parent, ['request']) : [], ...earlier.flatMap(e => at(e, all))];
+      const inside = [...at(c, ['request']), ...(c.calls ?? []).flatMap(e => at(e, all))];
+      const done = new Set();
+      const claim = id => {
+        const part = parts.get(id) ?? stop('reference', `${id} is not a part of ${c.interface}`);
+        if (done.has(id)) stop('conflict', `${id} is filled or marked notMapped more than once`);
+        done.add(id);
+        return part;
+      };
+      const same = (part, type, where) => {
+        if (part.type && part.type.ref.definition !== type.definition) report('warning', 'compatibility', `${where}: ${part.type.ref.definition} does not fit ${type.definition}`);
+      };
+      const origin = (source, part, where) => {
+        need(source, ['call', 'part'], where);
+        const from = interfaces.get(calls.get(source.call)?.interface)?.get(source.part) ?? stop('reference', `${where}: ${source.call} has no part ${source.part}`);
+        if (!(part.message === 'request' ? before : inside).includes(`${source.call}/${source.part}`)) stop('reference', `${where}: ${source.part} of ${source.call} is not available here`);
+        return from;
+      };
+      current = { id: c.id, accepted: [], used: new Set() };
+      for (const f of c.fills ?? []) guard(() => {
+        need(f, ['part'], 'fill');
+        if ((f.mapping === undefined) === (f.unchanged === undefined)) stop('syntax', `fill of ${f.part} needs either "mapping" or "unchanged"`);
+        const part = claim(f.part);
+        if (f.unchanged) {
+          if (f.inputs) stop('syntax', `fill of ${f.part} is "unchanged" and cannot have "inputs"`);
+          const from = origin(f.unchanged, part, `${f.part} unchanged`);
+          if (from.type && part.type) differences(from.type, part.type).forEach(d => report('warning', 'compatibility', `${f.part} is marked unchanged, but ${d}`));
+          return;
+        }
+        need(f, ['inputs'], 'fill');
+        if (missingFile && !mappings.has(f.mapping)) return; // probably in the file that could not be read
+        const m = mappings.get(f.mapping) ?? stop('reference', `mapping ${f.mapping} does not exist`);
+        for (const s of m.schemas ?? []) {
+          const mine = view.versions.get(s.document);
+          if (mine && mine !== s.version) stop('reference', `${m.id} uses ${s.document} ${s.version}, but the integration uses ${mine}`);
+        }
+        same(part, m.output, `${f.part} from ${m.id}`);
+        need(f.inputs, m.inputs.map(i => i.name), `fill of ${f.part}`);
+        for (const [name, source] of Object.entries(f.inputs)) guard(() => {
+          const input = m.inputs.find(i => i.name === name) ?? stop('reference', `${m.id} has no input "${name}"`);
+          const from = origin(source, part, `input "${name}"`);
+          same(from, input.type, `input "${name}" of ${m.id}`);
+          const by = calls.get(source.call).fills?.find(x => x.part === source.part)?.mapping;
+          for (const p of unfilled.get(by) ?? []) if (reads(m, name).some(r => covers([p], r))) report('warning', 'completeness', `${m.id} reads ${show(p)} from ${source.part}, but ${by} does not fill it`);
+        });
+      });
+      for (const n of c.notMapped ?? []) guard(() => {
+        need(n, ['part'], 'notMapped');
+        if (!n.reason?.trim()) stop('syntax', 'notMapped has no "reason"');
+        claim(n.part);
+      });
+      // The system that starts the flow makes the first request itself, and a system that calls nothing makes its own
+      // response, so nothing has to be mapped into them.
+      for (const [id, p] of parts) {
+        if (done.has(id) || (p.message === 'request' ? !parent : !c.calls?.length)) continue;
+        const optional = p.type && resolve(p.type).object && elements(p.type).every(e => !e.required) && !choices(p.type).some(c => c.required);
+        report(optional ? 'info' : 'warning', 'completeness', `${id} has no mapping`);
+      }
+      (c.calls ?? []).forEach((e, i, list) => visit(e, c, list.slice(0, i)));
+    }
+    doc.flow.calls.forEach((c, i, list) => visit(c, null, list.slice(0, i)));
+    current = null;
+  }
+  if (integration) guard(() => integrate(integration));
   return findings;
 }
 
@@ -400,8 +697,9 @@ if (count('error')) process.exitCode = 1;
 
 if (process.argv.includes('--test')) {
   let folder = '.';
-  const run = edit => { const d = load(folder); edit(d, d.bmdl.mappings[1], d.bmdl.mappings[0]); return check(d); };
-  const elem = (d, id) => d.udm.flatMap(u => u.definitions).flatMap(x => x.type.object?.elements ?? []).find(e => e.id === id);
+  const run = edit => { const d = load(folder); edit(d, d.bmdl?.mappings[1], d.bmdl?.mappings[0]); return check(d); };
+  const every = d => { d.integration?.schemas.forEach(s => d.open(s.path)); return [...new Set([...d.udm, ...d.files.values()])].filter(u => u?.definitions); };
+  const elem = (d, id) => every(d).flatMap(u => u.definitions).flatMap(x => x.type.object?.elements ?? []).find(e => e.id === id);
   const expect = (severity, rule, pattern, edit) => {
     const got = run(edit);
     assert(got.some(f => f.severity === severity && f.rule === rule && pattern.test(f.message)), `${pattern}: ${JSON.stringify(got)}`);
@@ -434,6 +732,9 @@ if (process.argv.includes('--test')) {
   expect('error', 'syntax', /has no "version"/, d => { delete d.udm[0].version; });
   expect('error', 'syntax', /^el_t_currency: "required" must be true or false/, d => { delete elem(d, 'el_t_currency').required; });
   expect('error', 'syntax', /^el_s_tier: "nullable" must be true or false/, d => { elem(d, 'el_s_tier').nullable = 'yes'; });
+  clean('description and sensitive on a field', d => { Object.assign(elem(d, 'el_s_tier'), { description: 'Set by the loyalty programme', sensitive: false }); });
+  expect('error', 'syntax', /^el_s_tier: "sensitive" must be true or false/, d => { elem(d, 'el_s_tier').sensitive = 'YES'; });
+  expect('error', 'syntax', /^el_s_tier: description is not text/, d => { elem(d, 'el_s_tier').description = 5; });
   expect('error', 'syntax', /two documents with version 0.1/, d => { d.udm.push(d.udm[0]); });
   const names = (name, more) => ({ name, function: 'toInteger', inputs: { value: { from: 'item', path: ['el_s_quantity'] } }, ...more });
   clean('let on a mapping, used by an operation', (d, i) => {
@@ -530,7 +831,7 @@ if (process.argv.includes('--test')) {
   // XML example. Here m is the manifest mapping.
   folder = '../complex_example';
   const shape = run(() => {}).map(f => `${f.severity} ${f.message.split(':')[0]}`).sort();
-  assert.deepEqual(shape, ['carrier_scac', 'declared_value', 'generated_timestamp', 'handling_flags', 'manifest_id', 'shipment_id'].map(x => `info op_${x}`));
+  assert.deepEqual(shape, ['carrier_scac', 'declared_value', 'handling_flags', 'manifest_id', 'shipment_id'].map(x => `info op_${x}`));
   console.log('ok  complex example reports only the values described in words');
   const manifest = d => d.bmdl.mappings[0], [picks, shipments] = [0, 1].map(n => d => manifest(d).let[n]);
   const shipment = d => manifest(d).operations[4].forEach, pick = d => shipment(d).operations[6].forEach;
@@ -571,4 +872,167 @@ if (process.argv.includes('--test')) {
   expect('error', 'syntax', /^def_o_money: has more than one element with the role "text"/, d => { elem(d, 'el_o_currency').role = 'text'; });
   expect('error', 'syntax', /^el_o_currency: has no "role"/, d => { delete elem(d, 'el_o_currency').role; });
   expect('info', 'syntax', /^el_o_currency: role "header" is not supported/, d => { elem(d, 'el_o_currency').role = 'header'; });
+
+  // The integration file.
+  folder = 'invoice-integration';
+  const call = (d, id) => { const all = l => l.flatMap(c => [c, ...all(c.calls ?? [])]); return all(d.integration.flow.calls).find(c => c.id === id); };
+  const face = (d, id) => d.integration.systems.flatMap(s => s.interfaces ?? []).find(i => i.id === id);
+  const billing = d => call(d, 'call_billing_sapi'), crm = d => call(d, 'call_crm_sapi');
+  assert(!run(() => {}).some(f => f.severity === 'error'));
+  assert.equal(run(() => {}).filter(f => f.message.endsWith('has no mapping')).length, 5);
+  console.log('ok  the integration has no errors and lists every part without a mapping');
+  expect('warning', 'completeness', /^call_billing_sapi: part_s_invoice_request has no mapping/, d => { delete billing(d).fills; });
+  expect('info', 'completeness', /^call_crm: part_crm_header has no mapping/, d => { every(d).find(u => u.id === 'udm_crm').definitions.find(x => x.id === 'def_crm_header').type.object.elements.forEach(e => { e.required = false; }); });
+  const skip = { part: 'part_s_invoice_header', reason: 'Set by the HTTP client' };
+  const skipped = run(d => { billing(d).notMapped = [skip]; });
+  assert(!skipped.some(f => f.severity === 'error' || f.message.includes('part_s_invoice_header')));
+  console.log('ok  nothing reported: part marked notMapped with a reason');
+  expect('error', 'syntax', /notMapped has no "reason"/, d => { billing(d).notMapped = [{ part: skip.part }]; });
+  expect('error', 'conflict', /part_s_invoice_request is filled or marked notMapped more than once/, d => { billing(d).fills.push(billing(d).fills[0]); });
+  expect('error', 'conflict', /part_s_invoice_request is filled or marked notMapped more than once/, d => { billing(d).notMapped = [{ ...skip, part: 'part_s_invoice_request' }]; });
+  expect('error', 'reference', /part_crm_response of call_crm is not available here/, d => { billing(d).fills[0].inputs.customer = { call: 'call_crm', part: 'part_crm_response' }; });
+  expect('error', 'reference', /part_s_customer_response of call_crm_sapi is not available here/, d => { call(d, 'call_papi').calls.reverse(); });
+  expect('error', 'reference', /call_crm has no part part_crm_body/, d => { crm(d).fills[1].inputs.customer.part = 'part_crm_body'; });
+  expect('error', 'reference', /part_crm_path is not a part of if_s_customer/, d => { crm(d).fills[0].part = 'part_crm_path'; });
+  expect('error', 'reference', /mapping map_other does not exist/, d => { crm(d).fills[0].mapping = 'map_other'; });
+  expect('error', 'reference', /interface if_other does not exist/, d => { crm(d).interface = 'if_other'; });
+  expect('error', 'reference', /system sys_other does not exist/, d => { d.integration.flow.startedBy = 'sys_other'; });
+  expect('error', 'reference', /map_invoice_body has no input "extra"/, d => { billing(d).fills[0].inputs.extra = billing(d).fills[0].inputs.request; });
+  expect('error', 'syntax', /fill of part_s_invoice_request has no "customer"/, d => { delete billing(d).fills[0].inputs.customer; });
+  expect('error', 'reference', /map_customer_path uses udm_p_invoices 0.1, but the integration uses 0.1.1/, d => { d.udm.push({ ...structuredClone(every(d).find(u => u.id === 'udm_p_invoices')), version: '0.1.1' }); d.integration.schemas[1] = { document: 'udm_p_invoices', version: '0.1.1' }; });
+  expect('error', 'reference', /def_crm_other does not exist/, d => { face(d, 'if_crm').messages[1].parts[0].schema.definition = 'def_crm_other'; });
+  expect('error', 'syntax', /duplicate id call_crm/, d => { call(d, 'call_billing').id = 'call_crm'; });
+  expect('error', 'syntax', /unknown message kind "reply"/, d => { face(d, 'if_crm').messages[2].kind = 'reply'; });
+  expect('warning', 'compatibility', /part_s_customer_path from map_customer_path: def_s_customer_header does not fit def_s_customer_path/, d => { face(d, 'if_s_customer').messages[0].parts[0].schema.definition = 'def_s_customer_header'; });
+  expect('info', 'syntax', /part kind "cookies" is not supported/, d => { face(d, 'if_crm').messages[0].parts[1].kind = 'cookies'; });
+
+  // "unchanged": the Experience API passes the order on to the Process API.
+  const papi = d => call(d, 'call_papi'), order = { call: 'call_eapi', part: 'part_e_invoices_request' };
+  const pass = d => { papi(d).fills = [{ part: 'part_p_invoices_request', unchanged: { ...order } }]; };
+  const passed = run(pass);
+  assert(!passed.some(f => f.severity === 'error' || f.message.includes('part_p_invoices_request')));
+  console.log('ok  nothing reported: part passed on unchanged');
+  const field = (d, id, change) => { pass(d); Object.assign(elem(d, id), change); };
+  expect('warning', 'compatibility', /marked unchanged, but order\/paymentDue is optional in the source and required in the target/, d => field(d, 'el_p_invoices_order_payment_due', { required: true }));
+  expect('warning', 'compatibility', /marked unchanged, but order\/purchaseDate can be null in the source but not in the target/, d => field(d, 'el_e_invoices_order_purchase_date', { nullable: true }));
+  expect('warning', 'compatibility', /marked unchanged, but order\/orderItem\/quantity is integer in the source and string in the target/, d => { field(d, 'el_p_invoices_order_order_item_quantity', { type: { builtin: 'string' } }); });
+  expect('warning', 'compatibility', /marked unchanged, but order\/orderDiscount is not in the target/, d => field(d, 'el_p_invoices_order_order_discount', { name: 'discount' }));
+  expect('warning', 'compatibility', /marked unchanged, but order\/discount is not in the source/, d => field(d, 'el_p_invoices_order_order_discount', { name: 'discount' }));
+  expect('error', 'syntax', /needs either "mapping" or "unchanged"/, d => { pass(d); papi(d).fills[0].mapping = 'map_customer_path'; });
+  expect('error', 'syntax', /needs either "mapping" or "unchanged"/, d => { pass(d); delete papi(d).fills[0].unchanged; });
+  expect('error', 'syntax', /is "unchanged" and cannot have "inputs"/, d => { pass(d); papi(d).fills[0].inputs = {}; });
+  expect('error', 'reference', /part_crm_response of call_crm is not available here/, d => { pass(d); papi(d).fills[0].unchanged = { call: 'call_crm', part: 'part_crm_response' }; });
+
+  // Schemas in another folder.
+  const crmSchema = d => d.integration.schemas.find(s => s.document === 'udm_crm');
+  const crmFile = 'schemas/crm-customers.udm.json';
+  assert.deepEqual(run(d => { crmSchema(d).path = `./schemas/../${crmFile}`; }), run(() => {}));
+  console.log('ok  the same file written in two ways');
+  expect('error', 'reference', /udm_crm version 0.1 is in another folder and needs a "path"/, d => { delete crmSchema(d).path; });
+  expect('error', 'reference', /schemas\/other.udm.json does not exist or is not valid JSON/, d => { crmSchema(d).path = 'schemas/other.udm.json'; });
+  expect('error', 'reference', /billing-invoices.udm.json contains udm_billing version 0.1, not udm_crm version 0.1/, d => { crmSchema(d).path = 'schemas/billing-invoices.udm.json'; });
+  expect('error', 'reference', /contains udm_crm version 0.1, not udm_crm version 0.2/, d => { crmSchema(d).version = '0.2'; });
+  for (const p of [`/${crmFile}`, `C:/${crmFile}`, `https://example.com/${crmFile}`, 'schemas\\crm-customers.udm.json', '', 5]) {
+    expect('error', 'syntax', /the path of udm_crm must be relative/, d => { crmSchema(d).path = p; });
+  }
+
+  // Mapping files.
+  const files = d => d.integration.mappingFiles;
+  const cannotRead = run(d => { files(d)[1].path = 'mappings/other.bmdl.json'; }).filter(f => f.severity === 'error');
+  assert.equal(cannotRead.length, 1); assert.match(cannotRead[0].message, /^mappings\/other.bmdl.json does not exist or is not valid JSON/);
+  console.log('ok  error reference: a missing mapping file is reported once');
+  expect('error', 'reference', /schemas\/crm-customers.udm.json is not a mapping file/, d => { files(d)[0].path = 'schemas/crm-customers.udm.json'; });
+  expect('error', 'reference', /billing.bmdl.json contains bmdl_billing version 0.1, not bmdl_crm version 0.1/, d => { files(d)[0].path = 'mappings/billing.bmdl.json'; });
+  expect('error', 'reference', /contains bmdl_crm version 0.1, not bmdl_crm version 0.2/, d => { files(d)[0].version = '0.2'; });
+  expect('error', 'reference', /bmdl_crm version 0.1 is not in this folder and needs a "path"/, d => { delete files(d)[0].path; });
+  expect('error', 'syntax', /mappingFiles lists bmdl_crm more than once/, d => { files(d).push({ ...files(d)[0], version: '0.2' }); });
+  expect('error', 'syntax', /an entry in mappingFiles has no "version"/, d => { delete files(d)[0].version; });
+  expect('error', 'syntax', /the path of bmdl_crm must be relative/, d => { files(d)[0].path = '/mappings/crm.bmdl.json'; });
+  expect('error', 'reference', /mapping map_customer_path does not exist/, d => { files(d).shift(); });
+  expect('error', 'reference', /mapping map_customer_path does not exist/, d => { delete d.integration.mappingFiles; });
+  expect('error', 'syntax', /duplicate id map_invoice_body/, d => { d.open('mappings/crm.bmdl.json').mappings[0].id = 'map_invoice_body'; });
+  expect('error', 'reference', /schemas\/crm-customers.udm.json does not exist/, d => { d.open('mappings/crm.bmdl.json').mappings[1].schemas[0].path = 'schemas/crm-customers.udm.json'; });
+  expect('error', 'reference', /map_customer_path is in another file; "use" works within one file/, d => {
+    d.open('mappings/billing.bmdl.json').mappings[0].operations.push({ id: 'op_other_file', use: { mapping: 'map_customer_path', inputs: { request: { from: 'request' } } } });
+  });
+
+  // A later mapping reads a field that nothing fills.
+  const emptyRead = /^call_billing_sapi: map_invoice_body reads el_s_customer_data from part_s_customer_response, but map_customer_response does not fill it/;
+  const crmMap = d => d.open('mappings/crm.bmdl.json').mappings[1];
+  expect('warning', 'completeness', emptyRead, () => {});
+  expect('warning', 'completeness', emptyRead, d => { crmMap(d).notMapped = [{ target: ['el_s_customer_data'], reason: 'Not needed' }]; });
+  const quiet = (what, edit) => { assert(!run(edit).some(f => f.severity === 'error' || emptyRead.test(f.message))); console.log(`ok  nothing reported: ${what}`); };
+  quiet('the field is filled', d => { crmMap(d).operations.push({ id: 'op_data', transform: { instruction: 'Copy the customer.', inputs: { customer: { from: 'customer' } }, target: ['el_s_customer_data'] } }); });
+  quiet('the unfilled field is not read', d => { const m = d.open('mappings/billing.bmdl.json').mappings[0]; delete m.let; m.operations = m.operations.filter(o => o.id.startsWith('op_order')); });
+
+  // Generated values and the mapping file's own version, on the first example.
+  folder = '.';
+  const generate = (what, more) => (d, i) => { const o = i.operations[2]; delete o.map; delete o.transform; o.transform = { function: 'generate', ...(what && { what }), ...more, target: currency }; };
+  clean('a generated uuid in a text field', generate('uuid'));
+  clean('a generated date turned into text', (d, i) => { i.let = [...(i.let ?? []), { name: 'now', function: 'generate', what: 'currentDateTime' }]; generate()(d, i); i.operations[2].transform = { function: 'formatDate', inputs: { value: { from: 'now' } }, format: 'yyyy-MM-dd', target: currency }; });
+  expect('warning', 'compatibility', /dateTime does not fit string/, generate('currentDateTime'));
+  expect('warning', 'compatibility', /integer does not fit string/, generate('randomNumber'));
+  expect('info', 'syntax', /custom generated value "ticketNumber"/, generate('ticketNumber'));
+  expect('error', 'syntax', /generate has no "what"/, generate());
+  expect('error', 'syntax', /generate has no "inputs"/, generate('uuid', { inputs: {} }));
+  expect('error', 'syntax', /mapping file has no "id"/, d => { delete d.bmdl.id; });
+  expect('error', 'syntax', /mapping file has no "version"/, d => { delete d.bmdl.version; });
+
+  // "oneOf" and "default", on a small schema: a source and a target that each have a card or an IBAN with a BIC.
+  const small = edit => {
+    const el = (id, required, more) => ({ id, name: id.slice(2), role: 'property', required, nullable: false, type: { builtin: 'string' }, ...more });
+    const object = (id, p) => ({ id, name: id, type: { object: {
+      elements: [el(`${p}_kind`, true), el(`${p}_card`, true), el(`${p}_iban`, true), el(`${p}_bic`, true), el(`${p}_note`, false)],
+      composition: [{ kind: 'oneOf', required: true, options: [[`${p}_card`], [`${p}_iban`, `${p}_bic`]] }],
+    } } });
+    const doc = { id: 'udm_small', version: '0.1', definitions: [object('def_a', 'a'), object('def_b', 'b')] };
+    const type = d => ({ document: 'udm_small', definition: d });
+    const copy = n => ({ id: `op_${n}`, map: { source: { from: 'in', path: [`a_${n}`] }, target: [`b_${n}`] } });
+    const text = n => ({ id: `op_${n}`, transform: { literal: 'x', target: [`b_${n}`] } });
+    const m = { id: 'map_small', schemas: [{ document: 'udm_small', version: '0.1' }], inputs: [{ name: 'in', type: type('def_a') }], output: type('def_b'), operations: [] };
+    const [a, b] = doc.definitions.map(d => d.type.object);
+    m.operations = edit({ a, b, m, copy, text, isCard: { equals: [{ from: 'in', path: ['a_kind'] }, { literal: 'CARD' }] } }) ?? ['kind', 'card', 'iban', 'bic', 'note'].map(copy);
+    return check({ ...load('.'), udm: [doc], bmdls: [{ id: 'bmdl_small', version: '0.1', mappings: [m] }] });
+  };
+  const gives = (what, edit, ...patterns) => {
+    const got = small(edit).map(f => `${f.severity}: ${f.message}`);
+    assert(got.length === patterns.length && patterns.every(p => got.some(g => p.test(g))), `${what}: ${JSON.stringify(got)}`);
+    console.log(`ok  oneOf/default: ${what}`);
+  };
+  const [only, none, some] = [/^warning: .*only one is allowed, but more than one can be filled: b_card or b_iban \+ b_bic/, /^warning: .*one is required but not mapped/, /^warning: .*one is required but filled only in some cases/];
+  const note = /^info: .*b_note is optional and not mapped$/;
+  gives('each source option copied to its target option', () => {});
+  gives('an option in each branch of one if', ({ copy, text, isCard }) => [copy('kind'), copy('note'), { id: 'op_if', if: isCard, then: [text('card')], else: [text('iban'), text('bic')] }]);
+  gives('one option, always', ({ copy, text }) => [copy('kind'), copy('note'), text('card')]);
+  gives('no option', ({ copy }) => [copy('kind'), copy('note')], none);
+  gives('both options', ({ copy, text }) => [copy('kind'), copy('note'), text('card'), text('iban'), text('bic')], only);
+  gives('both options, in separate ifs', ({ copy, text, isCard }) => [copy('kind'), copy('note'), { id: 'op_if', if: isCard, then: [text('card')] }, { id: 'op_if2', if: { notEquals: isCard.equals }, then: [text('iban'), text('bic')] }], only, some);
+  gives('only one source option copied', ({ copy }) => [copy('kind'), copy('note'), copy('card')], some);
+  gives('an option only half filled', ({ copy, text }) => [copy('kind'), copy('note'), text('iban')], some);
+  gives('no else', ({ copy, text, isCard }) => [copy('kind'), copy('note'), { id: 'op_if', if: isCard, then: [text('card')] }], some);
+  gives('an optional oneOf left empty', ({ b, copy }) => { b.composition[0].required = false; return [copy('kind'), copy('note')]; }, /b_card is optional/, /b_iban is optional/, /b_bic is optional/);
+  gives('a source option copied to an ordinary required field', ({ b, copy }) => { delete b.composition; b.elements = b.elements.slice(0, 2); return [copy('kind'), copy('card')]; }, /^warning: .*b_card: optional source, required target/);
+  gives('marked notMapped', ({ m, copy }) => { m.notMapped = [['b_card'], ['b_iban']].map(target => ({ target, reason: 'Added by Billing' })); return [copy('kind'), copy('note')]; });
+  // Broken rules. The mapping does not use the source's oneOf, so only the rule itself is reported.
+  gives('one option in the list', ({ a, copy, text }) => { a.composition[0].options.pop(); return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf needs at least two options/);
+  gives('an element that is not there', ({ a, copy, text }) => { a.composition[0].options[0] = ['a_cash']; return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf: a_cash is not an element/);
+  gives('an element in two options', ({ a, copy, text }) => { a.composition[0].options[0] = ['a_iban']; return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf: a_iban is in more than one option/);
+  gives('no "required"', ({ a, copy, text }) => { delete a.composition[0].required; return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf: "required" must be/);
+  gives('another kind of composition', ({ a }) => { a.composition.push({ kind: 'sequence' }); }, /^info: def_a: composition "sequence" is not supported/);
+  gives('a missing source value has a default', ({ a, b }) => { a.elements[4].default = ''; b.elements[4].required = true; });
+  gives('the same without a default', ({ b }) => { b.elements[4].required = true; }, /^warning: .*b_note: optional source, required target/);
+  gives('an empty target with a default', ({ b, copy, text }) => { b.elements[4].default = 'none'; return [copy('kind'), text('card')]; }, /b_note is optional and not mapped; its default is "none"/);
+  gives('a default of the wrong type', ({ a }) => { a.elements[4].default = 5; }, /^error: a_note: default 5 does not fit its type/);
+  gives('a default on a required field', ({ a }) => { a.elements[0].default = 'CARD'; }, /^info: a_kind: has a default that is never used/);
+
+  // The status of an answer: ACK or NACK, from an HTTP status.
+  folder = 'customer-integration';
+  const reply = d => d.open('mappings/acknowledgement.bmdl.json').mappings[0].operations[0];
+  assert(!run(() => {}).some(f => f.severity === 'error' || f.message.includes('part_e_customer_status') || f.message.includes('acknowledgement')));
+  console.log('ok  nothing reported: ACK or NACK from the HTTP status');
+  expect('warning', 'completeness', /^map_acknowledgement: el_e_customer_acknowledgement is required but filled only in some cases/, d => { delete reply(d).else; });
+  expect('warning', 'completeness', /^call_eapi: part_e_customer_status has no mapping/, d => { delete call(d, 'call_eapi').fills; });
+  expect('error', 'reference', /part_s_customer_status of call_sapi is not available here/, d => { call(d, 'call_eapi').fills[0].inputs.status = { call: 'call_sapi', part: 'part_s_customer_status' }; });
+  expect('error', 'syntax', /status of if_e_customer has no "schema"/, d => { delete face(d, 'if_e_customer').status.schema; });
+  expect('error', 'syntax', /if_p_customer: has a status but no response or error/, d => { face(d, 'if_p_customer').messages.splice(1); });
 }

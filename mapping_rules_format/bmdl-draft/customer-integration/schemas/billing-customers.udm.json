@@ -1,0 +1,106 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_billing",
+  "version": "0.1",
+  "name": "Billing: customer table",
+  "definitions": [
+    {
+      "id": "def_billing_request",
+      "name": "CustomerRow",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_billing_firstname",
+              "name": "FIRSTNAME",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_lastname",
+              "name": "LASTNAME",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_date_of_birth",
+              "name": "DATE_OF_BIRTH",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            },
+            {
+              "id": "el_billing_street",
+              "name": "STREET",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_building_num",
+              "name": "BUILDING_NUM",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_door_num",
+              "name": "DOOR_NUM",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_city",
+              "name": "CITY",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_postal",
+              "name": "POSTAL",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_country",
+              "name": "COUNTRY",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_phone_num",
+              "name": "PHONE_NUM",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_billing_email",
+              "name": "EMAIL",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

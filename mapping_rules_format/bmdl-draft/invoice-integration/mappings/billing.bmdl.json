@@ -1,0 +1,251 @@
+{
+  "bmdlVersion": "0.1",
+  "id": "bmdl_billing",
+  "version": "0.1",
+  "name": "Billing mappings",
+  "mappings": [
+    {
+      "id": "map_invoice_body",
+      "name": "Create invoice: body",
+      "schemas": [
+        { "document": "udm_p_invoices", "version": "0.1", "path": "../schemas/process-invoices.udm.json" },
+        { "document": "udm_s_customer", "version": "0.1", "path": "../schemas/system-crm-customers.udm.json" },
+        { "document": "udm_s_invoice", "version": "0.1", "path": "../schemas/system-billing-invoices.udm.json" }
+      ],
+      "inputs": [
+        { "name": "request", "type": { "document": "udm_p_invoices", "definition": "def_p_invoices_request" } },
+        { "name": "customer", "type": { "document": "udm_s_customer", "definition": "def_s_customer_response" } }
+      ],
+      "output": { "document": "udm_s_invoice", "definition": "def_s_invoice_request" },
+      "let": [
+        {
+          "name": "billingAddresses",
+          "function": "filter",
+          "inputs": { "items": { "from": "customer", "path": ["el_s_customer_data", "el_s_customer_data_addresses"] } },
+          "as": "entry",
+          "where": {
+            "equals": [{ "from": "entry", "path": ["el_s_customer_data_addresses_type"] }, { "literal": "BILLING" }]
+          }
+        },
+        {
+          "name": "businessPhones",
+          "function": "filter",
+          "inputs": {
+            "items": {
+              "from": "customer",
+              "path": [
+                "el_s_customer_data",
+                "el_s_customer_data_contact_information",
+                "el_s_customer_data_contact_information_phone_numbers"
+              ]
+            }
+          },
+          "as": "entry",
+          "where": {
+            "equals": [
+              { "from": "entry", "path": ["el_s_customer_data_contact_information_phone_numbers_type"] },
+              { "literal": "BUSINESS" }
+            ]
+          }
+        },
+        {
+          "name": "businessEmails",
+          "function": "filter",
+          "inputs": {
+            "items": {
+              "from": "customer",
+              "path": [
+                "el_s_customer_data",
+                "el_s_customer_data_contact_information",
+                "el_s_customer_data_contact_information_email_addresses"
+              ]
+            }
+          },
+          "as": "entry",
+          "where": {
+            "equals": [
+              { "from": "entry", "path": ["el_s_customer_data_contact_information_email_addresses_type"] },
+              { "literal": "BUSINESS" }
+            ]
+          }
+        }
+      ],
+      "operations": [
+        {
+          "id": "op_first_name",
+          "map": {
+            "source": { "from": "customer", "path": ["el_s_customer_data", "el_s_customer_data_first_name"] },
+            "target": [
+              "el_s_invoice_invoice",
+              "el_s_invoice_invoice_customer",
+              "el_s_invoice_invoice_customer_first_name"
+            ]
+          }
+        },
+        {
+          "id": "op_last_name",
+          "map": {
+            "source": { "from": "customer", "path": ["el_s_customer_data", "el_s_customer_data_last_name"] },
+            "target": [
+              "el_s_invoice_invoice",
+              "el_s_invoice_invoice_customer",
+              "el_s_invoice_invoice_customer_last_name"
+            ]
+          }
+        },
+        {
+          "id": "op_addresses",
+          "forEach": {
+            "source": { "from": "billingAddresses" },
+            "as": "address",
+            "target": [
+              "el_s_invoice_invoice",
+              "el_s_invoice_invoice_customer",
+              "el_s_invoice_invoice_customer_addresses"
+            ],
+            "operations": [
+              {
+                "id": "op_address",
+                "map": {
+                  "source": { "from": "address" },
+                  "fields": [
+                    {
+                      "source": ["el_s_customer_data_addresses_street"],
+                      "target": ["el_s_invoice_invoice_customer_addresses_street"]
+                    },
+                    {
+                      "source": ["el_s_customer_data_addresses_building_number"],
+                      "target": ["el_s_invoice_invoice_customer_addresses_building_number"]
+                    },
+                    {
+                      "source": ["el_s_customer_data_addresses_door_number"],
+                      "target": ["el_s_invoice_invoice_customer_addresses_door_number"]
+                    },
+                    {
+                      "source": ["el_s_customer_data_addresses_city"],
+                      "target": ["el_s_invoice_invoice_customer_addresses_city"]
+                    },
+                    {
+                      "source": ["el_s_customer_data_addresses_postal_code"],
+                      "target": ["el_s_invoice_invoice_customer_addresses_postal_code"]
+                    },
+                    {
+                      "source": ["el_s_customer_data_addresses_country"],
+                      "target": ["el_s_invoice_invoice_customer_addresses_country"]
+                    }
+                  ],
+                  "exclude": ["el_s_customer_data_addresses_type"]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "op_phones",
+          "forEach": {
+            "source": { "from": "businessPhones" },
+            "as": "phone",
+            "target": [
+              "el_s_invoice_invoice",
+              "el_s_invoice_invoice_customer",
+              "el_s_invoice_invoice_customer_contact",
+              "el_s_invoice_invoice_customer_contact_phone_numbers"
+            ],
+            "operations": [
+              {
+                "id": "op_phone",
+                "map": {
+                  "source": { "from": "phone", "path": ["el_s_customer_data_contact_information_phone_numbers_number"] },
+                  "target": ["el_s_invoice_invoice_customer_contact_phone_numbers_number"]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "op_emails",
+          "forEach": {
+            "source": { "from": "businessEmails" },
+            "as": "email",
+            "target": [
+              "el_s_invoice_invoice",
+              "el_s_invoice_invoice_customer",
+              "el_s_invoice_invoice_customer_contact",
+              "el_s_invoice_invoice_customer_contact_email_addresses"
+            ],
+            "operations": [
+              {
+                "id": "op_email",
+                "map": {
+                  "source": { "from": "email", "path": ["el_s_customer_data_contact_information_email_addresses_email"] },
+                  "target": ["el_s_invoice_invoice_customer_contact_email_addresses_email"]
+                }
+              }
+            ]
+          }
+        },
+        {
+          "id": "op_order",
+          "description": "The customer ID is left out.",
+          "map": {
+            "source": { "from": "request", "path": ["el_p_invoices_order"] },
+            "target": ["el_s_invoice_invoice", "el_s_invoice_invoice_order"],
+            "fields": [
+              {
+                "source": ["el_p_invoices_order_order_discount"],
+                "target": ["el_s_invoice_invoice_order_order_discount"]
+              },
+              {
+                "source": ["el_p_invoices_order_purchase_date"],
+                "target": ["el_s_invoice_invoice_order_purchase_date"]
+              },
+              {
+                "source": ["el_p_invoices_order_payment_type"],
+                "target": ["el_s_invoice_invoice_order_payment_type"]
+              },
+              {
+                "source": ["el_p_invoices_order_payment_due"],
+                "target": ["el_s_invoice_invoice_order_payment_due"]
+              }
+            ],
+            "exclude": ["el_p_invoices_order_customer_id", "el_p_invoices_order_order_item"]
+          }
+        },
+        {
+          "id": "op_order_items",
+          "forEach": {
+            "source": { "from": "request", "path": ["el_p_invoices_order", "el_p_invoices_order_order_item"] },
+            "as": "item",
+            "target": ["el_s_invoice_invoice", "el_s_invoice_invoice_order", "el_s_invoice_invoice_order_order_item"],
+            "operations": [
+              {
+                "id": "op_order_item",
+                "map": {
+                  "source": { "from": "item" },
+                  "fields": [
+                    {
+                      "source": ["el_p_invoices_order_order_item_name"],
+                      "target": ["el_s_invoice_invoice_order_order_item_name"]
+                    },
+                    {
+                      "source": ["el_p_invoices_order_order_item_quantity"],
+                      "target": ["el_s_invoice_invoice_order_order_item_quantity"]
+                    },
+                    {
+                      "source": ["el_p_invoices_order_order_item_base_price"],
+                      "target": ["el_s_invoice_invoice_order_order_item_base_price"]
+                    },
+                    {
+                      "source": ["el_p_invoices_order_order_item_item_discount"],
+                      "target": ["el_s_invoice_invoice_order_order_item_item_discount"]
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

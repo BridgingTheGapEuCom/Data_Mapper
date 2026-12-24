@@ -1,0 +1,225 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_p_invoices",
+  "version": "0.1",
+  "name": "Process API: invoices",
+  "definitions": [
+    {
+      "id": "def_p_invoices_header",
+      "name": "RequestHeaders",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_invoices_header_content_type",
+              "name": "Content-Type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_header_accept_encoding",
+              "name": "Accept-Encoding",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_header_user_agent",
+              "name": "User-Agent",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_header_host",
+              "name": "Host",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_header_authorization",
+              "name": "Authorization",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_header_client_id",
+              "name": "client_id",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_header_client_secret",
+              "name": "client_secret",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_invoices_request",
+      "name": "InvoiceRequest",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_invoices_order",
+              "name": "order",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_invoices_order" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_invoices_order",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_invoices_order_order_item",
+              "name": "orderItem",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_invoices_order_order_item" } }
+            },
+            {
+              "id": "el_p_invoices_order_customer_id",
+              "name": "customerId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_order_order_discount",
+              "name": "orderDiscount",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            },
+            {
+              "id": "el_p_invoices_order_purchase_date",
+              "name": "purchaseDate",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            },
+            {
+              "id": "el_p_invoices_order_payment_type",
+              "name": "paymentType",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_invoices_order_payment_type" } }
+            },
+            {
+              "id": "el_p_invoices_order_payment_due",
+              "name": "paymentDue",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_invoices_order_order_item",
+      "type": { "array": { "items": { "ref": { "definition": "def_p_invoices_order_order_item_item" } } } }
+    },
+    {
+      "id": "def_p_invoices_order_order_item_item",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_invoices_order_order_item_name",
+              "name": "name",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_order_order_item_quantity",
+              "name": "quantity",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "integer" }
+            },
+            {
+              "id": "el_p_invoices_order_order_item_base_price",
+              "name": "basePrice",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            },
+            {
+              "id": "el_p_invoices_order_order_item_item_discount",
+              "name": "itemDiscount",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "decimal" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_invoices_order_payment_type",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["CASH", "CARD", "TRANSFER"] }]
+    },
+    {
+      "id": "def_p_invoices_created",
+      "name": "InvoiceCreated",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_invoices_created_invoice_id",
+              "name": "invoiceId",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_invoices_created_invoice_link",
+              "name": "invoiceLink",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

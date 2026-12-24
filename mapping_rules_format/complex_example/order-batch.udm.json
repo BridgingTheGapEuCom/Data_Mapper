@@ -240,6 +240,7 @@
               "role": "attribute",
               "required": false,
               "nullable": false,
+              "default": false,
               "type": { "builtin": "boolean" }
             },
             {
@@ -348,6 +349,7 @@
               "role": "attribute",
               "required": false,
               "nullable": false,
+              "default": false,
               "type": { "builtin": "boolean" }
             },
             {
@@ -402,7 +404,7 @@
               "id": "el_o_fulfillment_warehouse",
               "name": "FulfillmentWarehouseId",
               "role": "element",
-              "required": false,
+              "required": true,
               "nullable": false,
               "type": { "builtin": "string" }
             },
@@ -410,10 +412,13 @@
               "id": "el_o_bundle_components",
               "name": "BundleComponents",
               "role": "element",
-              "required": false,
+              "required": true,
               "nullable": false,
               "type": { "ref": { "definition": "def_o_bundle_components" } }
             }
+          ],
+          "composition": [
+            { "kind": "oneOf", "required": true, "options": [["el_o_fulfillment_warehouse"], ["el_o_bundle_components"]] }
           ]
         }
       }

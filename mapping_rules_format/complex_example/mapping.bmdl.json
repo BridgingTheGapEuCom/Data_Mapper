@@ -1,5 +1,8 @@
 {
   "bmdlVersion": "0.1",
+  "id": "bmdl_dispatch_manifest",
+  "version": "0.1",
+  "name": "Order batch to dispatch manifest",
   "mappings": [
     {
       "id": "map_dispatch_manifest",
@@ -81,7 +84,8 @@
         {
           "id": "op_generated_timestamp",
           "transform": {
-            "instruction": "Use the time at which the manifest is created.",
+            "function": "generate",
+            "what": "currentDateTime",
             "target": ["el_d_control_header", "el_d_generated_timestamp"]
           }
         },

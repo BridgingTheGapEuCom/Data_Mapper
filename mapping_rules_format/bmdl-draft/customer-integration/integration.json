@@ -1,0 +1,194 @@
+{
+  "integrationVersion": "0.1",
+  "id": "int_crm_customer",
+  "version": "0.1",
+  "name": "CRM customer to Billing",
+  "description": "CRM sends a customer over JMS. The result is written to Billing and answered with ACK or NACK.",
+  "schemas": [
+    { "document": "udm_e_customer", "version": "0.1", "path": "schemas/experience-customers.udm.json" },
+    { "document": "udm_p_customer", "version": "0.1", "path": "schemas/process-customers.udm.json" },
+    { "document": "udm_s_customer", "version": "0.1", "path": "schemas/system-customers.udm.json" },
+    { "document": "udm_billing", "version": "0.1", "path": "schemas/billing-customers.udm.json" }
+  ],
+  "mappingFiles": [
+    { "document": "bmdl_acknowledgement", "version": "0.1", "path": "mappings/acknowledgement.bmdl.json" },
+    { "document": "bmdl_billing_customer", "version": "0.1", "path": "mappings/billing.bmdl.json" }
+  ],
+  "systems": [
+    { "id": "sys_crm", "name": "CRM" },
+    {
+      "id": "sys_eapi",
+      "name": "Experience API",
+      "interfaces": [
+        {
+          "id": "if_e_customer",
+          "name": "Receive customer",
+          "logicalName": "e.crm.customer",
+          "protocol": "JMS",
+          "status": {
+            "id": "part_e_customer_status",
+            "schema": { "document": "udm_e_customer", "definition": "def_e_customer_status" }
+          },
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_e_customer_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_e_customer", "definition": "def_e_customer_header" }
+                },
+                {
+                  "id": "part_e_customer_request",
+                  "kind": "payload",
+                  "schema": { "document": "udm_e_customer", "definition": "def_e_customer_request" }
+                }
+              ]
+            },
+            { "kind": "response", "status": "ACK", "description": "The customer was created" },
+            { "kind": "error", "status": "NACK", "description": "The customer was not created" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_papi",
+      "name": "Process API",
+      "interfaces": [
+        {
+          "id": "if_p_customer",
+          "name": "Create customer",
+          "logicalName": "p.customer",
+          "protocol": "REST",
+          "method": "POST",
+          "address": "/customers",
+          "status": {
+            "id": "part_p_customer_status",
+            "schema": { "document": "udm_p_customer", "definition": "def_p_customer_status" }
+          },
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_p_customer_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_p_customer", "definition": "def_p_customer_header" }
+                },
+                {
+                  "id": "part_p_customer_request",
+                  "kind": "payload",
+                  "schema": { "document": "udm_p_customer", "definition": "def_p_customer_request" }
+                }
+              ]
+            },
+            { "kind": "response", "status": "201" },
+            { "kind": "error", "status": "404", "description": "Not found" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_sapi",
+      "name": "Billing System API",
+      "interfaces": [
+        {
+          "id": "if_s_customer",
+          "name": "Create customer",
+          "logicalName": "s.billingsys.customer",
+          "protocol": "REST",
+          "method": "POST",
+          "address": "/customers",
+          "status": {
+            "id": "part_s_customer_status",
+            "schema": { "document": "udm_s_customer", "definition": "def_s_customer_status" }
+          },
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_s_customer_header",
+                  "kind": "headers",
+                  "schema": { "document": "udm_s_customer", "definition": "def_s_customer_header" }
+                },
+                {
+                  "id": "part_s_customer_request",
+                  "kind": "payload",
+                  "schema": { "document": "udm_s_customer", "definition": "def_s_customer_request" }
+                }
+              ]
+            },
+            { "kind": "response", "status": "201" },
+            { "kind": "error", "status": "404", "description": "Not found" }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sys_billing",
+      "name": "Billing",
+      "interfaces": [
+        {
+          "id": "if_billing",
+          "name": "Customer table",
+          "logicalName": "billingsys",
+          "protocol": "JDBC",
+          "messages": [
+            {
+              "kind": "request",
+              "parts": [
+                {
+                  "id": "part_billing_request",
+                  "kind": "payload",
+                  "schema": { "document": "udm_billing", "definition": "def_billing_request" }
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "flow": {
+    "startedBy": "sys_crm",
+    "calls": [
+      {
+        "id": "call_eapi",
+        "interface": "if_e_customer",
+        "fills": [
+          {
+            "part": "part_e_customer_status",
+            "mapping": "map_acknowledgement",
+            "inputs": { "status": { "call": "call_papi", "part": "part_p_customer_status" } }
+          }
+        ],
+        "calls": [
+          {
+            "id": "call_papi",
+            "interface": "if_p_customer",
+            "calls": [
+              {
+                "id": "call_sapi",
+                "interface": "if_s_customer",
+                "calls": [
+                  {
+                    "id": "call_billing",
+                    "interface": "if_billing",
+                    "fills": [
+                      {
+                        "part": "part_billing_request",
+                        "mapping": "map_billing_row",
+                        "inputs": { "customer": { "call": "call_sapi", "part": "part_s_customer_request" } }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

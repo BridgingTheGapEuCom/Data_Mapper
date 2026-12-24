@@ -1,6 +1,6 @@
 # BMDL draft
 
-**Status: discussion draft, not a specification.** The first example rewrites [challenging-example.md](../top-operations/challenging-example.md) using the agreed BMDL operations and UDM references, to show what they look like on a hard case. The second, [order-to-invoice](./order-to-invoice/mapping.bmdl.json), tests several inputs. The third, [complex_example](../complex_example/README.md), starts from XML schemas. The decisions they raised are recorded below.
+**Status: discussion draft, not a specification.** The first example rewrites [challenging-example.md](../top-operations/challenging-example.md) using the agreed BMDL operations and UDM references, to show what they look like on a hard case. The second, [order-to-invoice](./order-to-invoice/mapping.bmdl.json), tests several inputs. The third, [complex_example](../complex_example/README.md), starts from XML schemas. The fourth, [invoice-integration](./invoice-integration/integration.json), describes a whole integration from the integration workbook. The fifth, [customer-integration](./customer-integration/integration.json), is the workbook's asynchronous integration with ACK and NACK. The decisions they raised are recorded below.
 
 | File | Content |
 | --- | --- |
@@ -8,7 +8,9 @@
 | [target.udm.json](./target.udm.json) | Fulfilment run structure |
 | [mapping.bmdl.json](./mapping.bmdl.json) | The mapping |
 | [order-to-invoice/](./order-to-invoice/) | Second example: four schemas and two mappings |
-| [check.mjs](./check.mjs) | Checks a mapping against the rules below. It never runs the mapping. `node check.mjs [folder]` reports on one example; `node check.mjs --test` checks all three and confirms that each rule is reported. |
+| [invoice-integration/](./invoice-integration/) | Fourth example: a whole integration: the integration file, with its mappings and its six API schemas in folders of their own |
+| [customer-integration/](./customer-integration/) | Fifth example: a JMS message passed on over REST to a database table |
+| [check.mjs](./check.mjs) | Checks a mapping against the rules below. It never runs the mapping. `node check.mjs [folder]` reports on one example; `node check.mjs --test` checks all five and confirms that each rule is reported. |
 
 ## How to read it
 
@@ -196,7 +198,7 @@ A function is formal if other parts of the mapping build on its result. Otherwis
 | Group | Functions in 0.1 |
 | --- | --- |
 | Others build on the result | `find`, `filter`, `split`, `itemAt`, `flatten`, `group` |
-| Common enough to pick from a list | `concat`, `default`, `lookup`, `formatDate`, `toInteger`, `toString`, `multiply` |
+| Common enough to pick from a list | `concat`, `default`, `lookup`, `formatDate`, `toInteger`, `toString`, `multiply`, `generate` |
 | Described in words | Totals, numbering, averages, and anything specific to one company |
 
 This is the list the examples needed. Other candidates, such as `uppercase`, `trim` or `add`, are judged by the same rule. A function can be added later without changing existing mappings.
@@ -216,6 +218,25 @@ One function, `default`, covers every fallback. `when` lists the cases in which 
 
 - The cases are `missing`, `null`, `emptyString` and `emptyList`. `0` and `false` are real values, so they are not cases.
 - Without `when` the mapping is still valid. The tool shows "fallback cases not specified" as information.
+
+## Generated values
+
+`generate` is for a value that comes from no input, such as a correlation ID:
+
+```json
+"transform": { "function": "generate", "what": "uuid", "target": ["el_header_correlation_id"] }
+```
+
+| `what` | Result type |
+| --- | --- |
+| `uuid` | `string` |
+| `currentDateTime` | `dateTime` |
+| `currentDate` | `date` |
+| `randomNumber` | `integer` |
+
+- Any other `what` is allowed and reported as information, like a custom function. Details such as a number range go in `description`.
+- To use one value twice in a mapping, name it in a `let`. To use it in a later call, map it from the message part it was first written to; a second `generate` means a new value.
+- Numbering, such as line 1, 2, 3, is not generated: it depends on the position in a list and is still described in words.
 
 ## Transforms this example does not need
 
@@ -253,11 +274,69 @@ Because inputs are declared outside the text, dependencies stay visible even whe
 - An object has at most one `text` element. An XML element without attributes, such as `<City>`, stays a simple field.
 - A role the tool does not know is kept and reported as information.
 
+## Either one or the other
+
+An object can say that only one of several elements is used. The elements are declared as usual; `composition` adds the rule between them:
+
+```json
+"object": {
+  "elements": [],
+  "composition": [
+    { "kind": "oneOf", "required": true, "options": [["el_o_fulfillment_warehouse"], ["el_o_bundle_components"]] }
+  ]
+}
+```
+
+- Each option lists one or more elements that belong together, such as an IBAN with its BIC. An element can be in one option only.
+- `required: true` means exactly one option is used; `false` means one or none.
+- Every element of a `oneOf` can be absent. Its own `required` counts only when its option is used.
+- `oneOf` is the only kind in 0.1. Another kind is kept and reported as information.
+
+When a mapping fills such an object, there is a warning if more than one option can be filled, or if a required one is empty or filled only in some cases. Options in different branches of one `if` never meet. Copying each option of a source `oneOf` to an option of the target is fine too.
+
+## Default values
+
+`default` on an element says what a missing value means:
+
+```json
+{ "id": "el_o_is_hazmat", "name": "isHazmat", "role": "attribute", "required": false, "nullable": false, "default": false, "type": { "builtin": "boolean" } }
+```
+
+- The value must fit the type and, when there is one, the list of allowed values. Only simple types can have a default.
+- An optional source field with a default gives no "optional source, required target" warning, because the developer knows which value to use.
+- An unmapped target with a default is reported as information, together with the default.
+- A default on a required field is never used and is reported as information.
+- This is part of the schema. The function `default` in a mapping is a decision of that mapping and can use another value.
+
+## Field description and sensitive data
+
+A UDM element can have two optional notes:
+
+```json
+{
+  "id": "el_crm_vat_number",
+  "name": "vatNumber",
+  "role": "property",
+  "required": false,
+  "nullable": false,
+  "description": "Companies outside the EU have none.",
+  "sensitive": true,
+  "type": { "builtin": "string" }
+}
+```
+
+- `description` is text for the developer. The tool never interprets it.
+- `sensitive` is `true` or `false`. When it is left out, nobody has decided yet, which is not the same as `false`.
+- `sensitive` applies to that element only. Marking an object or a list says nothing about the fields inside it.
+- Both describe the field, so they belong to UDM. A note about how a field is mapped goes on the operation in BMDL.
+
+The `order-to-invoice` example uses both.
+
 ## Schema versions
 
 Each UDM document has its own `version`. This is separate from `udmVersion`, the version of the UDM format. A published version does not change; a revision gets a new one, such as `0.1.1`.
 
-A mapping lists the versions it is designed for once. Its inputs and output name only the document.
+A mapping lists the versions it is designed for once. Its inputs and output name only the document. The integration file has the same list.
 
 ```json
 "schemas": [
@@ -266,6 +345,16 @@ A mapping lists the versions it is designed for once. Its inputs and output name
 ]
 ```
 
+A schema in another folder also has a `path`:
+
+```json
+{ "document": "udm_crm", "version": "0.1", "path": "../shared/crm-customers.udm.json" }
+```
+
+- `path` is optional. Without it, the schema is in the same folder as the file that lists it.
+- It is relative to that file and uses `/` on every system, so a project still works after it is copied or cloned. An absolute path or a web address is an error.
+- `document` and `version` still say which schema is meant; `path` only says where to look. If the file is missing, or contains another document or version, that is a reference error.
+- The editor fills the path in and updates it when a schema is moved inside the tool.
 - A mapping cannot list two versions of the same document.
 - With `use`, both mappings must be on the same version of every document they share. Anything else is a reference error.
 - Element and definition IDs stay the same between versions of a document.
@@ -300,6 +389,99 @@ An architect can accept a compatibility warning. The reason is mandatory and is 
 
 The example has no warnings, so `mapping.bmdl.json` does not use it. Completeness findings use `notMapped` instead; a required target filled only in some cases cannot be accepted yet.
 
+## Importing schemas
+
+Every schema is UDM inside the tool. An OpenAPI specification, XSD or other format is only a source for import: the import turns it into UDM, and mappings refer to the UDM version. The original file is kept next to it. When the format has a feature UDM cannot express, the import must say so.
+
+## The integration file
+
+It describes what surrounds the mappings: which systems take part, who calls whom, and which schema and mapping belong to each part of a message. It holds no fields and no rules; it refers to UDM and BMDL by ID. [integration.json](./invoice-integration/integration.json) is the sheet "EX. Orchestration - 2 SAPI" from the workbook.
+
+**`schemas`** and **`mappingFiles`** list the files the integration uses:
+
+```json
+"schemas": [{ "document": "udm_crm", "version": "0.1", "path": "schemas/crm-customers.udm.json" }],
+"mappingFiles": [{ "document": "bmdl_crm", "version": "0.1", "path": "mappings/crm.bmdl.json" }]
+```
+
+- Paths follow the rules under [Schema versions](#schema-versions). Each is relative to the file that contains it, so a mapping in `mappings/` lists its schemas as `../schemas/...`.
+- A mapping file has its own `id` and `version`, with the same rules as a schema: a published version does not change, and an integration stays on its version until the architect moves it. A change to a shared file therefore reaches an integration only when it moves.
+- Only listed mapping files count. `path` is optional for a file in the same folder.
+- Several integrations can list the same mapping file. Mapping IDs must be unique across all files an integration lists.
+- `use` works only within one mapping file, so each file can be checked by itself.
+
+**`systems`** is the Schema Assignment: each system, the interfaces it offers, and the schema of each message part.
+
+```json
+{
+  "id": "if_s_customer", "name": "Get customer", "logicalName": "s.crm.customer",
+  "protocol": "REST", "method": "GET", "address": "/customers/{customerId}",
+  "messages": [
+    { "kind": "request", "parts": [{ "id": "part_s_customer_path", "kind": "pathParameters", "schema": { "document": "udm_s_customer", "definition": "def_s_customer_path" } }] },
+    { "kind": "response", "status": "200", "parts": [] },
+    { "kind": "error", "status": "404", "description": "Not found" }
+  ]
+}
+```
+
+- A message is a `request`, a `response` or an `error`. Its parts are `payload`, `headers`, `pathParameters` or `queryParameters`.
+- A message without parts carries nothing that is mapped, as with the error here.
+
+An interface can also have a `status`, which says which response or error came back:
+
+```json
+"protocol": "JMS",
+"status": { "id": "part_e_customer_status", "schema": { "document": "udm_e_customer", "definition": "def_e_customer_status" } },
+"messages": [
+  { "kind": "response", "status": "ACK", "description": "The customer was created" },
+  { "kind": "error", "status": "NACK", "description": "The customer was not created" }
+]
+```
+
+A mapping reads or fills it like any other part. This tells the developer how to interpret the answer of the called system and what to send back to the calling one. In [customer-integration](./customer-integration/mappings/acknowledgement.bmdl.json), a status of 201 becomes `ACK` and any other becomes `NACK`, as an ordinary `if` / `else`.
+
+**`flow`** says who starts the integration, and lists the calls. A call inside another call is made by the called system while it handles that call. Calls are listed in order.
+
+```json
+{
+  "id": "call_billing_sapi", "interface": "if_s_invoice",
+  "fills": [
+    {
+      "part": "part_s_invoice_request", "mapping": "map_invoice_body",
+      "inputs": {
+        "request": { "call": "call_papi", "part": "part_p_invoices_request" },
+        "customer": { "call": "call_crm_sapi", "part": "part_s_customer_response" }
+      }
+    }
+  ],
+  "calls": [{ "id": "call_billing", "interface": "if_billing" }]
+}
+```
+
+- `fills` says which mapping fills a part, and which message part each of its inputs comes from. This is where the two inputs of a mapping get their origin.
+- A request can use what the caller received and the results of its earlier calls. A response can use its own request and the calls made inside.
+- A part that is passed on as it is has `unchanged` instead of a mapping:
+
+  ```json
+  { "part": "part_p_invoices_request", "unchanged": { "call": "call_eapi", "part": "part_e_invoices_request" } }
+  ```
+
+  Only the architect sets it; the tool may suggest it but never assumes it. A part with nothing set always means "not done yet". The two schemas are compared by field name, and every difference is a warning: a field missing on one side, another type, or optional to required. Such a part needs a mapping instead.
+- `notMapped: [{ part, reason }]` marks a part that needs no mapping, as in BMDL.
+- `systems` never refers to `flow`, so it can become a file of its own when several integrations share a system.
+
+The five checks apply here too. A part without a mapping is a completeness warning. A mapping that reads a field which the earlier mapping leaves empty is one too, even if the field is optional or marked `notMapped`. The first request and the response of a system that calls nothing are made by those systems, so they need none.
+
+**What the example shows.** Of the 14 parts that need filling, 3 have a mapping from rules written in the sheet. Another 6 have no rule there and the same structure on both sides; the architect marked them `unchanged`. The remaining 5 are request headers, reported as not done: `client_id` and `client_secret` do not exist in CRM and Billing, and values such as `Host` normally differ per call, even where the names match. Four more warnings come from the rules themselves: `code` is filled only when CRM returns data; the first and last name are required in the invoice although `data` is optional; and the invoice reads `data`, which no rule fills.
+
+Two things in the sheet were corrected: its object `contact` is called `contactInformation` by its own fields and by the rules, and `phoneNumber` is `phoneNumbers`. The sheet has no column for null, so `nullable` is `false` everywhere.
+
+**Not covered yet:** accepting a warning on a call.
+
+**Left out on purpose:** conditions on a call and parallel calls. They belong in a sequence diagram. The integration file lists calls only to say where each value comes from.
+
+`customer-integration` also maps only what its sheet says. Two values were corrected: the rules use `type=billing` and `postal` where the fields say `BILLING` and `postalCode`.
+
 ## Agreed decisions
 
 BMDL describes a mapping for the person who implements it. The tool never interprets or runs it, and an architect may write any literal, including `""` and `null`.
@@ -318,6 +500,14 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 - A UDM definition without a `name` is anonymous. It is referenced exactly once, and that reference is its owner; nothing else is stored. A second reference is an error, and naming the definition makes it reusable without changing any ID. The editor deletes it with its owner; one that nothing refers to is reported as information.
 - Every UDM element states `required` and `nullable`. There is no default; leaving one out is a syntax error. The editor always saves both, and an import fills them in from the source format's rules.
 - Every UDM revision has its own version. A mapping stays on its version until the architect moves it.
+- A UDM object can say that only one of several elements is used (`composition` with `oneOf`), and a UDM element can have a `default`.
+- Conditions on a call and parallel calls belong in a sequence diagram, not in the integration file. What an answer means and what to send back, such as ACK or NACK, belongs in a mapping.
+- Every mapping file has its own ID and version, with the same rules as a schema.
+- Every schema is UDM inside the tool. Other formats are converted on import.
+- A UDM element can have a `description` and a `sensitive` flag; both are optional.
+- One integration file describes the systems, their interfaces and the calls between them, as described under [The integration file](#the-integration-file). It refers to schemas and mappings and holds no rules.
+- Each message part is filled by a mapping, marked `unchanged`, or marked `notMapped` with a reason. A part with none of these is not done yet.
+- Schemas and mapping files can be in any folder, through an optional relative `path`.
 
 ## Assumptions to confirm
 
@@ -327,4 +517,4 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 
 ## Limits of the checker
 
-It does not yet check text length and other constraints, or source fields that nothing uses, except inside a copy. A warning accepted on a copy covers all its field pairs. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`.
+It does not yet check text length and other constraints, or source fields that nothing uses, except inside a copy. A warning accepted on a copy covers all its field pairs. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`. The warning about reading an empty field covers fields outside lists, read directly from an input, and not through a part marked `unchanged`. Checking a folder without an integration file expects one version of each mapping file.

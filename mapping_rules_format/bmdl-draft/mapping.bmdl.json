@@ -1,5 +1,8 @@
 {
   "bmdlVersion": "0.1",
+  "id": "bmdl_eshop_fulfilment",
+  "version": "0.1",
+  "name": "eShop batch to fulfilment run",
   "mappings": [
     {
       "id": "map_batch_to_run",

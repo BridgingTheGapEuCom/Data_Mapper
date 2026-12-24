@@ -1,5 +1,8 @@
 {
   "bmdlVersion": "0.1",
+  "id": "bmdl_order_to_invoice",
+  "version": "0.1",
+  "name": "Order to invoice",
   "mappings": [
     {
       "id": "map_invoice_path",

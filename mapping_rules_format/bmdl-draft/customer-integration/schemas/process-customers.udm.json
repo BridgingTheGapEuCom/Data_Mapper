@@ -1,0 +1,337 @@
+{
+  "udmVersion": "0.1",
+  "id": "udm_p_customer",
+  "version": "0.1",
+  "name": "Process API: customers",
+  "definitions": [
+    {
+      "id": "def_p_customer_header",
+      "name": "RequestHeaders",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_customer_header_client_id",
+              "name": "client_id",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_header_client_secret",
+              "name": "client_secret",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_header_authorization",
+              "name": "Authorization",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_header_content_type",
+              "name": "Content-Type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_header_accept_encoding",
+              "name": "Accept-Encoding",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_header_user_agent",
+              "name": "User-Agent",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_header_host",
+              "name": "Host",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_customer_request",
+      "name": "Customer",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_customer_first_name",
+              "name": "firstName",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_last_name",
+              "name": "lastName",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_date_of_birth",
+              "name": "dateOfBirth",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "date" }
+            },
+            {
+              "id": "el_p_customer_addresses",
+              "name": "addresses",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_addresses" } }
+            },
+            {
+              "id": "el_p_customer_contact_information",
+              "name": "contactInformation",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_contact_information" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_customer_addresses",
+      "type": { "array": { "items": { "ref": { "definition": "def_p_customer_addresses_item" } }, "minItems": 1 } }
+    },
+    {
+      "id": "def_p_customer_addresses_item",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_customer_addresses_street",
+              "name": "street",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_addresses_building_number",
+              "name": "buildingNumber",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_addresses_door_number",
+              "name": "doorNumber",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_addresses_city",
+              "name": "city",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_addresses_postal_code",
+              "name": "postalCode",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_addresses_country",
+              "name": "country",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            },
+            {
+              "id": "el_p_customer_addresses_type",
+              "name": "type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_addresses_type" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_customer_addresses_type",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["BILLING", "DELIVERY"] }]
+    },
+    {
+      "id": "def_p_customer_contact_information",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_customer_contact_information_phone_numbers",
+              "name": "phoneNumbers",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_contact_information_phone_numbers" } }
+            },
+            {
+              "id": "el_p_customer_contact_information_email_addresses",
+              "name": "emailAddresses",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_contact_information_email_addresses" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_customer_contact_information_phone_numbers",
+      "type": {
+        "array": {
+          "items": { "ref": { "definition": "def_p_customer_contact_information_phone_numbers_item" } },
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "id": "def_p_customer_contact_information_phone_numbers_item",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_customer_contact_information_phone_numbers_number",
+              "name": "number",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_contact_information_phone_numbers_number" } }
+            },
+            {
+              "id": "el_p_customer_contact_information_phone_numbers_type",
+              "name": "type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_contact_information_phone_numbers_type" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_customer_contact_information_phone_numbers_number",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "pattern", "value": "\\+48\\d{9}" }]
+    },
+    {
+      "id": "def_p_customer_contact_information_phone_numbers_type",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["PRIVATE", "BUSINESS"] }]
+    },
+    {
+      "id": "def_p_customer_contact_information_email_addresses",
+      "type": {
+        "array": {
+          "items": { "ref": { "definition": "def_p_customer_contact_information_email_addresses_item" } },
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "id": "def_p_customer_contact_information_email_addresses_item",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_customer_contact_information_email_addresses_email",
+              "name": "email",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_contact_information_email_addresses_email" } }
+            },
+            {
+              "id": "el_p_customer_contact_information_email_addresses_type",
+              "name": "type",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "ref": { "definition": "def_p_customer_contact_information_email_addresses_type" } }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "def_p_customer_contact_information_email_addresses_email",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "pattern", "value": "^\\S+@\\S+\\.\\S+$" }]
+    },
+    {
+      "id": "def_p_customer_contact_information_email_addresses_type",
+      "type": { "builtin": "string" },
+      "constraints": [{ "kind": "enum", "value": ["PRIVATE", "BUSINESS"] }]
+    },
+    {
+      "id": "def_p_customer_status",
+      "name": "Status",
+      "type": {
+        "object": {
+          "elements": [
+            {
+              "id": "el_p_customer_status_code",
+              "name": "Status",
+              "role": "property",
+              "required": true,
+              "nullable": false,
+              "type": { "builtin": "integer" }
+            },
+            {
+              "id": "el_p_customer_status_reason",
+              "name": "Reason",
+              "role": "property",
+              "required": false,
+              "nullable": false,
+              "type": { "builtin": "string" }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

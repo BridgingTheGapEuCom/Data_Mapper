@@ -1,0 +1,27 @@
+{
+  "bmdlVersion": "0.1",
+  "id": "bmdl_acknowledgement",
+  "version": "0.1",
+  "name": "Answer to CRM",
+  "mappings": [
+    {
+      "id": "map_acknowledgement",
+      "name": "HTTP status to ACK or NACK",
+      "schemas": [
+        { "document": "udm_p_customer", "version": "0.1", "path": "../schemas/process-customers.udm.json" },
+        { "document": "udm_e_customer", "version": "0.1", "path": "../schemas/experience-customers.udm.json" }
+      ],
+      "inputs": [{ "name": "status", "type": { "document": "udm_p_customer", "definition": "def_p_customer_status" } }],
+      "output": { "document": "udm_e_customer", "definition": "def_e_customer_status" },
+      "operations": [
+        {
+          "id": "op_acknowledgement",
+          "description": "Any status other than 201 is a failure.",
+          "if": { "equals": [{ "from": "status", "path": ["el_p_customer_status_code"] }, { "literal": 201 }] },
+          "then": [{ "id": "op_ack", "transform": { "literal": "ACK", "target": ["el_e_customer_acknowledgement"] } }],
+          "else": [{ "id": "op_nack", "transform": { "literal": "NACK", "target": ["el_e_customer_acknowledgement"] } }]
+        }
+      ]
+    }
+  ]
+}
