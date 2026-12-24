@@ -1,0 +1,116 @@
+// The parts of the canonical files that the application reads. The checker, not these types, decides what is valid.
+
+export interface DefinitionRef { document: string; definition: string }
+
+export type Type =
+  | { builtin: string }
+  | { ref: { definition: string } }
+  | { array: { items: Type } }
+  | { object: ObjectType };
+
+export interface ObjectType {
+  elements: Element[];
+  composition?: { kind: string; required: boolean; options: string[][] }[];
+}
+
+export interface Element {
+  id: string;
+  name: string;
+  role: string;
+  required: boolean;
+  nullable: boolean;
+  type: Type;
+  default?: unknown;
+  description?: string;
+  sensitive?: boolean;
+}
+
+export interface Definition { id: string; name?: string; type: Type; constraints?: { kind: string; value: unknown }[] }
+
+export interface UdmDocument { id: string; version: string; name?: string; definitions: Definition[] }
+
+export interface FileRef { document: string; version: string; path?: string }
+
+export interface Operand { from?: string; path?: string[]; literal?: unknown }
+
+/** A function, an instruction, an expression or a literal: what "transform" and "let" have in common. */
+export interface Calculation {
+  function?: string;
+  instruction?: string;
+  expression?: unknown;
+  literal?: unknown;
+  inputs?: Record<string, Operand | Operand[]>;
+  as?: string;
+  where?: Condition;
+  each?: { source: Operand; as: string }[];
+  by?: { name: string; value: Operand }[];
+  let?: LetValue[];
+}
+
+export interface LetValue extends Calculation { name: string }
+
+export type Condition = { [test: string]: unknown };
+
+export interface Operation {
+  id: string;
+  description?: string;
+  map?: { source: Operand; target?: string[]; fields?: { source: string[]; target: string[] }[] };
+  transform?: Calculation & { target: string[] };
+  forEach?: { source: Operand; as: string; target: string[]; let?: LetValue[]; operations: Operation[] };
+  use?: { mapping: string; inputs: Record<string, Operand>; target?: string[] };
+  if?: Condition;
+  then?: Operation[];
+  elseIf?: { if: Condition; then: Operation[] }[];
+  else?: Operation[];
+}
+
+export interface Mapping {
+  id: string;
+  name?: string;
+  description?: string;
+  schemas: FileRef[];
+  inputs: { name: string; type: DefinitionRef }[];
+  output: DefinitionRef;
+  let?: LetValue[];
+  operations: Operation[];
+}
+
+export interface BmdlDocument { id: string; version: string; name?: string; mappings: Mapping[] }
+
+export interface PartRef { call: string; part: string }
+
+export interface MessagePart { id: string; kind: string; schema: DefinitionRef }
+
+export interface Message { kind: string; status?: string; description?: string; parts?: MessagePart[] }
+
+export interface Interface {
+  id: string;
+  name: string;
+  logicalName?: string;
+  protocol?: string;
+  method?: string;
+  address?: string;
+  status?: { id: string; schema: DefinitionRef };
+  messages: Message[];
+}
+
+export interface Fill { part: string; mapping?: string; inputs?: Record<string, PartRef>; unchanged?: PartRef }
+
+export interface Call {
+  id: string;
+  interface: string;
+  fills?: Fill[];
+  notMapped?: { part: string; reason: string }[];
+  calls?: Call[];
+}
+
+export interface IntegrationDocument {
+  id: string;
+  version: string;
+  name?: string;
+  description?: string;
+  schemas: FileRef[];
+  mappingFiles?: FileRef[];
+  systems: { id: string; name: string; interfaces?: Interface[] }[];
+  flow: { startedBy: string; calls: Call[] };
+}

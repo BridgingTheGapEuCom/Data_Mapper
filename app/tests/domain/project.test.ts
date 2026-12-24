@@ -1,0 +1,64 @@
+import { execFileSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
+import { describe, expect, test } from 'vitest';
+import { checkUnit, openProject } from '../../src/domain/project';
+import { exampleFiles, frozenExamples, root, unitAt } from './examples';
+
+describe('project', () => {
+  const project = frozenExamples();
+
+  test('finds integrations, mappings without one, schemas and payloads', () => {
+    expect(project.units.map(u => [u.folder, u.integration?.doc.id, u.mappingFiles.length])).toEqual([
+      ['bmdl-draft/customer-integration', 'int_crm_customer', 2],
+      ['bmdl-draft/invoice-integration', 'int_eshop_invoice', 2],
+      ['bmdl-draft', undefined, 1],
+      ['bmdl-draft/order-to-invoice', undefined, 1],
+      ['complex_example', undefined, 1],
+    ]);
+    expect(project.schemas).toHaveLength(19);
+    expect(project.payloads).toEqual(['complex_example/source.xml', 'complex_example/target.xml']);
+    expect(project.broken).toEqual([]);
+  });
+
+  test.each(project.units.map(u => u.folder))('%s: the same findings as the command', folder => {
+    const findings = checkUnit(project, unitAt(project, folder));
+    const output = execFileSync('node', [path.join(root, 'bmdl-draft/check.mjs'), path.relative(path.join(root, 'bmdl-draft'), path.join(root, folder)) || '.'], { encoding: 'utf8' });
+    expect(findings.map(f => `${f.severity}: [${f.rule}] ${f.message}`)).toEqual(output.split('\n').filter(l => /^\w+: \[/.test(l)));
+    expect(findings.progress.size).toBeGreaterThan(0);
+  });
+
+  test('a broken file is listed and does not stop the rest', () => {
+    const files = exampleFiles().map(f => f.path.endsWith('crm.bmdl.json') ? { ...f, text: '{' } : f);
+    files.push({ path: 'odd.udm.json', text: '{ "definitions": 5 }' });
+    const broken = openProject(files);
+    expect(broken.broken).toEqual(['bmdl-draft/invoice-integration/mappings/crm.bmdl.json', 'odd.udm.json']);
+    const unit = unitAt(broken, 'bmdl-draft/invoice-integration');
+    expect(unit.mappingFiles).toHaveLength(1);
+    expect(checkUnit(broken, unit).some(f => f.severity === 'error' && f.message.includes('crm.bmdl.json'))).toBe(true);
+  });
+
+  test('findings point at the operation, the message part or the full target path', () => {
+    const at = (folder: string, text: string) => checkUnit(project, unitAt(project, folder)).find(f => f.message.includes(text))!.at;
+    expect(at('bmdl-draft/invoice-integration', 'op_first_name')).toMatchObject({ mapping: 'map_invoice_body', operation: 'op_first_name' });
+    expect(at('bmdl-draft/invoice-integration', 'part_crm_header has no mapping')).toMatchObject({ call: 'call_crm', part: 'part_crm_header' });
+    expect(at('bmdl-draft/customer-integration', 'el_billing_firstname is required')).toMatchObject({ mapping: 'map_billing_row', target: ['el_billing_firstname'] });
+    // A field inside a list: the finding names the item's field, the location starts at the output.
+    const file = 'bmdl-draft/order-to-invoice/mapping.bmdl.json', doc = JSON.parse(exampleFiles().find(f => f.path === file)!.text!);
+    const loop = doc.mappings.flatMap((m: { operations: object[] }) => m.operations).find((o: object) => 'forEach' in o).forEach;
+    loop.operations = [];
+    const edited = openProject(exampleFiles().map(f => f.path === file ? { ...f, text: JSON.stringify(doc) } : f));
+    const inside = checkUnit(edited, unitAt(edited, 'bmdl-draft/order-to-invoice')).filter(f => f.at.target?.length === loop.target.length + 1);
+    expect(inside.length).toBeGreaterThan(0);
+    for (const f of inside) expect(f.at.target!.slice(0, -1)).toEqual(loop.target);
+  });
+});
+
+test('the domain does not know Vue, the browser or the platform', () => {
+  const folder = path.resolve(import.meta.dirname, '../../src/domain');
+  for (const f of fs.readdirSync(folder)) {
+    const text = fs.readFileSync(path.join(folder, f), 'utf8');
+    for (const [, from] of text.matchAll(/from '([^']+)'/g)) expect(from, f).toMatch(/^\.\/|check-core\.mjs$/);
+    expect(text, f).not.toMatch(/\b(window|document\.(query|get|create|body)|localStorage|navigator)\b/);
+  }
+});

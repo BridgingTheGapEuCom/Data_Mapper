@@ -1,0 +1,130 @@
+import { check, open, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import type { BmdlDocument, Definition, FileRef, IntegrationDocument, Mapping, UdmDocument } from './formats';
+
+/** Paths are relative to the project folder and use "/". No text means that the file is too large to show. */
+export interface ProjectFile { path: string; text?: string }
+
+/** A folder that is checked as a whole: an integration, or mappings that belong to no integration. */
+export interface Unit {
+  folder: string;
+  integration?: { path: string; doc: IntegrationDocument };
+  mappingFiles: { path: string; doc: BmdlDocument }[];
+}
+
+export interface Project {
+  files: Map<string, ProjectFile>;
+  units: Unit[];
+  schemas: { path: string; doc: UdmDocument }[];
+  payloads: string[];
+  /** Canonical files that are not valid JSON or do not have the expected structure. */
+  broken: string[];
+  source: Source;
+}
+
+export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
+export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+/** Resolves a relative path against a folder. */
+export function join(folder: string, path: string) {
+  const parts: string[] = [];
+  for (const s of `${folder}/${path}`.split('/')) {
+    if (s === '..' && parts.length && parts.at(-1) !== '..') parts.pop();
+    else if (s && s !== '.') parts.push(s);
+  }
+  return parts.join('/');
+}
+
+const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
+const isList = (x: unknown) => Array.isArray(x) && x.every(isObject);
+// Only what the application itself needs in order to show a file. Everything else is for the checker.
+const shapes = {
+  integration: (d: unknown) => isObject(d) && isList(d.systems) && (d.systems as Record<string, unknown>[]).every(s => s.interfaces === undefined || (isList(s.interfaces) && (s.interfaces as Record<string, unknown>[]).every(i => isList(i.messages))))
+    && isList(d.schemas) && isObject(d.flow) && isList(d.flow.calls),
+  bmdl: (d: unknown) => isObject(d) && isList(d.mappings) && (d.mappings as Record<string, unknown>[]).every(m => isList(m.schemas) && isList(m.inputs) && isObject(m.output) && isList(m.operations)),
+  udm: (d: unknown) => isObject(d) && isList(d.definitions) && (d.definitions as Record<string, unknown>[]).every(x => isObject(x.type) && (x.type.object === undefined || (isObject(x.type.object) && isList(x.type.object.elements)))),
+};
+
+export function openProject(list: ProjectFile[]): Project {
+  const files = new Map([...list].sort((a, b) => (a.path < b.path ? -1 : 1)).map(f => [f.path, f]));
+  const parsed = new Map<string, unknown>();
+  const parse = (path: string) => {
+    if (!parsed.has(path)) {
+      let value: unknown;
+      try { value = JSON.parse(files.get(path)?.text ?? ''); } catch { /* reported as broken */ }
+      parsed.set(path, value);
+    }
+    return parsed.get(path);
+  };
+  const broken: string[] = [];
+  const read = <T>(path: string, shape: keyof typeof shapes) => {
+    const doc = parse(path);
+    if (shapes[shape](doc)) return [{ path, doc: doc as T }];
+    broken.push(path);
+    return [];
+  };
+  const paths = [...files.keys()];
+  const integrations = paths.filter(p => fileName(p) === 'integration.json').flatMap(p => read<IntegrationDocument>(p, 'integration'));
+  const bmdls = paths.filter(p => p.endsWith('.bmdl.json')).flatMap(p => read<BmdlDocument>(p, 'bmdl'));
+  const schemas = paths.filter(p => p.endsWith('.udm.json')).flatMap(p => read<UdmDocument>(p, 'udm'));
+
+  const units: Unit[] = integrations.map(integration => {
+    const folder = folderOf(integration.path);
+    const mappingFiles = (integration.doc.mappingFiles ?? []).flatMap(ref => find(ref, folder, bmdls));
+    return { folder, integration, mappingFiles: [...new Set(mappingFiles)] };
+  });
+  const listed = new Set(units.flatMap(u => u.mappingFiles));
+  const alone = Map.groupBy(bmdls.filter(b => !listed.has(b)), b => folderOf(b.path));
+  for (const [folder, mappingFiles] of alone) units.push({ folder, mappingFiles });
+
+  const folders = new Map<string, Map<string, boolean>>([['', new Map()]]);
+  for (const p of paths) {
+    const steps = p.split('/');
+    steps.forEach((name, i) => {
+      const parent = steps.slice(0, i).join('/');
+      if (!folders.has(parent)) folders.set(parent, new Map());
+      folders.get(parent)!.set(name, i < steps.length - 1);
+    });
+  }
+  const source: Source = { parse, exists: f => files.has(f), list: f => [...folders.get(f) ?? []].map(([name, folder]) => ({ name, folder })) };
+  const payloads = paths.filter(p => /\.(json|xml)$/i.test(p) && !/\.(udm|bmdl)\.json$/.test(p) && fileName(p) !== 'integration.json');
+  return { files, units, schemas, payloads, broken, source };
+}
+
+// The checker's rule for a listed file: the path says where to look, the ID and version which file is meant.
+function find<T extends { path: string; doc: { id: string; version: string } }>(ref: FileRef, folder: string, all: T[]): T[] {
+  const same = all.filter(x => x.doc.id === ref.document && x.doc.version === ref.version);
+  const there = same.find(x => ref.path === undefined ? folderOf(x.path) === folder : x.path === join(folder, ref.path));
+  return there ? [there] : ref.path !== undefined && same.length === 1 ? same : [];
+}
+
+/** The definitions of the schemas that a mapping or an integration lists, with the versions it pins. */
+export class Schemas {
+  private readonly docs: UdmDocument[];
+  private readonly definitions: Map<string, Definition>;
+
+  constructor(project: Project, refs: FileRef[], folder: string) {
+    this.docs = refs.flatMap(r => find(r, folder, project.schemas)).map(s => s.doc);
+    this.definitions = new Map(this.docs.flatMap(d => d.definitions.map(x => [x.id, x] as const)));
+  }
+
+  static of(doc: UdmDocument) {
+    const s: Schemas = Object.create(Schemas.prototype);
+    return Object.assign(s, { docs: [doc], definitions: new Map(doc.definitions.map(d => [d.id, d])) });
+  }
+
+  definition(id: string) { return this.definitions.get(id); }
+  document(id: string) { return this.docs.find(d => d.id === id); }
+}
+
+export function checkUnit(project: Project, unit: Unit): Findings {
+  try {
+    return check(open(unit.folder, project.source));
+  } catch (e) {
+    // The checker reports mistakes as findings; a file it cannot read at all ends the check.
+    const finding: Finding = { severity: 'error', rule: 'syntax', message: `The check stopped: ${(e as Error).message}`, at: {} };
+    return Object.assign([finding], { progress: new Map() }) as Findings;
+  }
+}
+
+export const mappingsOf = (unit: Unit): { mapping: Mapping; path: string; doc: BmdlDocument }[] =>
+  unit.mappingFiles.flatMap(f => f.doc.mappings.map(mapping => ({ mapping, path: f.path, doc: f.doc })));

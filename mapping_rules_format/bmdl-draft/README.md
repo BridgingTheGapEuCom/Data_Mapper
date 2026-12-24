@@ -11,6 +11,7 @@
 | [invoice-integration/](./invoice-integration/) | Fourth example: a whole integration: the integration file, with its mappings and its six API schemas in folders of their own |
 | [customer-integration/](./customer-integration/) | Fifth example: a JMS message passed on over REST to a database table |
 | [check.mjs](./check.mjs) | Checks a mapping against the rules below. It never runs the mapping. `node check.mjs [folder]` reports on one example; `node check.mjs --test` checks all five and confirms that each rule is reported. |
+| [check-core.mjs](./check-core.mjs) | The rules themselves, without file access. The command above and the [GUI](../../app/README.md) share them. |
 
 ## How to read it
 
