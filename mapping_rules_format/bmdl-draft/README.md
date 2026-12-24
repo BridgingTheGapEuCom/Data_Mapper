@@ -108,7 +108,15 @@ A copy stores its field pairs by ID, relative to the source and target of the `m
 
 - The editor proposes the pairs from matching names; the architect can correct them. Renames do not affect them afterwards.
 - `exclude` records what this copy leaves out on purpose. A source field in neither list, such as one added by a new schema version, is shown as information.
-- Fields are never added to a copy automatically.
+- Fields are never added to a list of pairs automatically.
+
+**The short form** leaves out `fields`. It is for a source and target with the same definition, and means "copy everything, including fields added in a later version":
+
+```json
+"map": { "source": { "from": "order", "path": ["el_address"] }, "target": ["el_billing_address"] }
+```
+
+New fields are then copied without any message. To decide about each field, use `fields`.
 
 ## Reusing a mapping
 
@@ -236,6 +244,7 @@ One function, `default`, covers every fallback. `when` lists the cases in which 
 
 - Any other `what` is allowed and reported as information, like a custom function. Details such as a number range go in `description`.
 - To use one value twice in a mapping, name it in a `let`. To use it in a later call, map it from the message part it was first written to; a second `generate` means a new value.
+- The tool checks only the type of the result. It never produces a value.
 - Numbering, such as line 1, 2, 3, is not generated: it depends on the position in a list and is still described in words.
 
 ## Transforms this example does not need
@@ -256,7 +265,7 @@ These would sit in the same place as `function` or `literal`:
     "target": ["el_t_vat_number"] } }
 ```
 
-Because inputs are declared outside the text, dependencies stay visible even when the text is not understood. `check.mjs` reports their result type as "not checked".
+Because inputs are declared outside the text, dependencies stay visible even when the text is not understood. `check.mjs` reports their result type as "not checked", or as "described, not verifiable" when they fill a whole object or list; see [Progress](#progress).
 
 ## Element roles
 
@@ -288,7 +297,10 @@ An object can say that only one of several elements is used. The elements are de
 ```
 
 - Each option lists one or more elements that belong together, such as an IBAN with its BIC. An element can be in one option only.
-- `required: true` means exactly one option is used; `false` means one or none.
+- An option is **used** as soon as one of its elements is present.
+- A used option is **complete** when all its elements with `required: true` are present. Its optional elements can be missing. With an optional BIC, an IBAN alone is complete, but a BIC alone is not.
+- `required: true` on the `oneOf` means exactly one option is used; `false` means one or none.
+- Using two options is a violation, even if one of them is only partly filled.
 - Every element of a `oneOf` can be absent. Its own `required` counts only when its option is used.
 - `oneOf` is the only kind in 0.1. Another kind is kept and reported as information.
 
@@ -296,14 +308,15 @@ When a mapping fills such an object, there is a warning if more than one option 
 
 ## Default values
 
-`default` on an element says what a missing value means:
+`default` on an element records the default that the schema declares:
 
 ```json
 { "id": "el_o_is_hazmat", "name": "isHazmat", "role": "attribute", "required": false, "nullable": false, "default": false, "type": { "builtin": "boolean" } }
 ```
 
 - The value must fit the type and, when there is one, the list of allowed values. Only simple types can have a default.
-- An optional source field with a default gives no "optional source, required target" warning, because the developer knows which value to use.
+- It never fills a target and never creates a mapping rule. Whether a default is applied differs per format: an XML parser that validates against the XSD usually fills it in, while in OpenAPI it is often only documentation.
+- An optional source field with a default therefore still gives the "optional source, required target" warning, which names the default. The architect uses the function `default` in the mapping, or accepts the warning with a reason.
 - An unmapped target with a default is reported as information, together with the default.
 - A default on a required field is never used and is reported as information.
 - This is part of the schema. The function `default` in a mapping is a decision of that mapping and can use another value.
@@ -327,6 +340,7 @@ A UDM element can have two optional notes:
 
 - `description` is text for the developer. The tool never interprets it.
 - `sensitive` is `true` or `false`. When it is left out, nobody has decided yet, which is not the same as `false`.
+- `false` means the architect marked the field as not sensitive. It is not a guarantee that the data is harmless.
 - `sensitive` applies to that element only. Marking an object or a list says nothing about the fields inside it.
 - Both describe the field, so they belong to UDM. A note about how a field is mapped goes on the operation in BMDL.
 
@@ -353,7 +367,9 @@ A schema in another folder also has a `path`:
 
 - `path` is optional. Without it, the schema is in the same folder as the file that lists it.
 - It is relative to that file and uses `/` on every system, so a project still works after it is copied or cloned. An absolute path or a web address is an error.
-- `document` and `version` still say which schema is meant; `path` only says where to look. If the file is missing, or contains another document or version, that is a reference error.
+- `document` and `version` still say which schema is meant; `path` only says where to look. A file with another document or version at that path is a reference error.
+- If there is no file at the path, the tool searches the project folder and its subfolders for the same document and version. One match gives a warning with the new path, and checking continues with that file. No match or several matches are a reference error. The tool never changes the path by itself.
+- The project folder is the one with `integration.json`; without an integration file, it is the folder being checked.
 - The editor fills the path in and updates it when a schema is moved inside the tool.
 - A mapping cannot list two versions of the same document.
 - With `use`, both mappings must be on the same version of every document they share. Anything else is a reference error.
@@ -371,6 +387,40 @@ A mapping or a `forEach` can list target fields that are left out on purpose. Th
 
 This example maps every target field, so `mapping.bmdl.json` does not use it.
 
+## Literal values
+
+An architect can write any literal. The tool gives a warning when the schema says that the value does not fit:
+
+| Check | Example |
+| --- | --- |
+| Allowed values | `"X"` where only `A` or `B` is allowed |
+| Length | `"LONG"` where the maximum is 2 characters |
+| Range | `150` where the maximum is 100 |
+| Null | `null` into a field that is not `nullable` |
+| Date and time format | `"2026-13-99"` into a `date` |
+| Compared values | `type` equals `"billing"` where the allowed value is `BILLING` |
+
+- Dates and times use ISO 8601: `2026-12-24`, `10:30:00`, `2026-12-24T10:30:00Z`.
+- The fallback of a `default` is checked too.
+- In a comparison, allowed values, length and range count only for `equals` and `notEquals`.
+- Patterns are not checked, because regex rules differ between schema languages.
+
+## Progress
+
+The tool counts the target fields of each mapping by state. The counts are worked out each time; nothing is stored in the file.
+
+| State | Meaning |
+| --- | --- |
+| Mapped | Filled in every case. A simple field described in words counts too. |
+| In some cases | Filled only in some branches of an `if` |
+| Not verifiable | A whole object or list filled by an instruction, an expression or a custom function. Nobody can check whether every field inside is covered. This is information, not a warning. |
+| Required and not mapped | Still to do |
+| Left out on purpose | Marked `notMapped` |
+
+- There is no percentage, because it would hide the difference between these states.
+- An object filled as a whole counts once. A list filled by a `forEach` counts through the fields of its items. Optional fields that are not mapped are not counted.
+- For an integration, the same is counted per message part, with two more states: passed on `unchanged`, and an open origin.
+
 ## Accepted warnings
 
 An architect can accept a compatibility warning. The reason is mandatory and is stored on the operation it is about, so the developer sees it:
@@ -384,8 +434,14 @@ An architect can accept a compatibility warning. The reason is mandatory and is 
 
 - Only the architect's decision is stored. The warnings themselves stay out of the file.
 - It covers that operation only, not operations nested inside it.
+- On a copy with `fields`, each entry names the target field it is about, written as in the field pair. Other fields keep their warnings, including ones added later. Leaving out `target` there is a syntax error; other operations have no `target` here.
+
+  ```json
+  "accepted": [{ "check": "optionalToRequired", "target": ["el_b_note"], "reason": "eShop always sends the note" }]
+  ```
+
 - If the warning no longer occurs, for example after a schema change, the tool says the entry is no longer needed.
-- Draft check names: `typeMismatch`, `notAList`, `optionalToRequired`, `comparison`, `noMatch`.
+- Draft check names: `typeMismatch`, `notAList`, `optionalToRequired`, `comparison`, `noMatch`, `literalValue`.
 
 The example has no warnings, so `mapping.bmdl.json` does not use it. Completeness findings use `notMapped` instead; a required target filled only in some cases cannot be accepted yet.
 
@@ -440,7 +496,9 @@ An interface can also have a `status`, which says which response or error came b
 
 A mapping reads or fills it like any other part. This tells the developer how to interpret the answer of the called system and what to send back to the calling one. In [customer-integration](./customer-integration/mappings/acknowledgement.bmdl.json), a status of 201 becomes `ACK` and any other becomes `NACK`, as an ordinary `if` / `else`.
 
-**`flow`** says who starts the integration, and lists the calls. A call inside another call is made by the called system while it handles that call. Calls are listed in order.
+`response` and `error` are only a rough grouping for the reader. An HTTP code and a JMS acknowledgement keep their own meaning, and the tool never treats them as the same thing. A business status, such as "customer blocked", is data and belongs in the payload.
+
+**`flow`** says who starts the integration, and lists the calls. A call inside another call is made by the called system while it handles that call. The order of the list has no meaning; the order of calls belongs in the sequence diagram.
 
 ```json
 {
@@ -459,7 +517,8 @@ A mapping reads or fills it like any other part. This tells the developer how to
 ```
 
 - `fills` says which mapping fills a part, and which message part each of its inputs comes from. This is where the two inputs of a mapping get their origin.
-- A request can use what the caller received and the results of its earlier calls. A response can use its own request and the calls made inside.
+- A request can use what the caller received and the results of the other calls the caller makes. A response can use its own request and the calls made inside. Two calls that need each other's results are an error, because no order could work.
+- An input can be left out while its origin is not decided yet. That is a completeness warning. An origin that does not exist is an error.
 - A part that is passed on as it is has `unchanged` instead of a mapping:
 
   ```json
@@ -490,14 +549,14 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 | --- | --- | --- |
 | 1. Syntax | Error | The file must be valid BMDL. A function outside the catalogue is information ("custom function"), not a mistake. |
 | 2. References | Error | Documents, definitions, elements, names and mappings must exist and be reachable. The tool may suggest a repair but never applies one by itself. |
-| 3. Conflicts | Error | A target is filled by one operation only. Separate `if` operations with the same target are a conflict; use one `if` / `elseIf` / `else`. |
-| 4. Compatibility | Warning | Types, lists, optional to required, constraints, comparisons, and lookups that may find nothing. Unknown types are shown as "not checked". A warning can be accepted with a reason, stored on the operation. |
-| 5. Completeness | Warning | Required targets should be mapped or marked `notMapped`. The editor shows this as progress. Unmapped optional targets and unused source fields are information. |
+| 3. Conflicts | Error | A target is filled by one operation only. Branches of one `if` / `elseIf` / `else` can fill the same target, because only one of them applies. Separate `if` operations with the same target are a conflict, even if their conditions seem to exclude each other. |
+| 4. Compatibility | Warning | Types, lists, optional to required, literal values, comparisons, and lookups that may find nothing. Unknown types are shown as "not checked". A warning can be accepted with a reason, stored on the operation. |
+| 5. Completeness | Warning | Required targets should be mapped or marked `notMapped`. The editor shows this as [progress](#progress). A whole object described in words is "not verifiable". Unmapped optional targets and unused source fields are information. |
 
 - Errors never prevent saving; they mark the mapping "incomplete". Warnings do not.
 - Grouping is formal and uses the functions `flatten` and `group` in a `let`, as described under [Grouping](#grouping). It is not a fifth operation.
 - One mapping fills one output. A body and a path parameter need two mappings.
-- A UDM definition without a `name` is anonymous. It is referenced exactly once, and that reference is its owner; nothing else is stored. A second reference is an error, and naming the definition makes it reusable without changing any ID. The editor deletes it with its owner; one that nothing refers to is reported as information.
+- A UDM definition without a `name` is anonymous. Exactly one place in the UDM document refers to it, and that place is its owner; nothing else is stored. A second one is an error. References from mappings and integration files do not count. Adding a name makes the definition reusable, and all IDs stay the same. The editor deletes it with its owner; one that nothing refers to is reported as information.
 - Every UDM element states `required` and `nullable`. There is no default; leaving one out is a syntax error. The editor always saves both, and an import fills them in from the source format's rules.
 - Every UDM revision has its own version. A mapping stays on its version until the architect moves it.
 - A UDM object can say that only one of several elements is used (`composition` with `oneOf`), and a UDM element can have a `default`.
@@ -507,7 +566,7 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 - A UDM element can have a `description` and a `sensitive` flag; both are optional.
 - One integration file describes the systems, their interfaces and the calls between them, as described under [The integration file](#the-integration-file). It refers to schemas and mappings and holds no rules.
 - Each message part is filled by a mapping, marked `unchanged`, or marked `notMapped` with a reason. A part with none of these is not done yet.
-- Schemas and mapping files can be in any folder, through an optional relative `path`.
+- Schemas and mapping files can be in any folder, through an optional relative `path`. ID and version identify a file; the path only says where to look.
 
 ## Assumptions to confirm
 
@@ -517,4 +576,6 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 
 ## Limits of the checker
 
-It does not yet check text length and other constraints, or source fields that nothing uses, except inside a copy. A warning accepted on a copy covers all its field pairs. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`. The warning about reading an empty field covers fields outside lists, read directly from an input, and not through a part marked `unchanged`. Checking a folder without an integration file expects one version of each mapping file.
+It does not yet check patterns, whether the limits of a source field fit those of its target, or source fields that nothing uses, except inside a copy. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`. The warning about reading an empty field covers fields outside lists, read directly from an input, and not through a part marked `unchanged`. Checking a folder without an integration file expects one version of each mapping file.
+
+**For later:** marking a file as draft or published, so that changes to a published version can be detected, and marking an input that may be missing, such as when CRM answers with an error.

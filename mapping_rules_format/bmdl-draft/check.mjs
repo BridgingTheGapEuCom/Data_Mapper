@@ -17,10 +17,16 @@ const load = (folder = '.') => {
   const all = (ending, base = dir) => fs.readdirSync(base).filter(f => f.endsWith(ending)).sort().map(f => open(f, base) ?? assert.fail(`${path.join(base, f)} is not valid JSON`));
   const integration = fs.existsSync(path.join(dir, 'integration.json')) ? open('integration.json') ?? assert.fail('integration.json is not valid JSON') : undefined;
   const bmdls = all('.bmdl.json');
-  return { dir, udm: all('.udm.json'), bmdls, bmdl: bmdls[0], integration, open, all, files };
+  const exists = (p, base = dir) => fs.existsSync(path.join(base, p));
+  // Every file in this folder and its subfolders, for one that is no longer at its path.
+  const tree = base => fs.readdirSync(base, { withFileTypes: true }).flatMap(e => e.name.startsWith('.') || e.name === 'node_modules' ? []
+    : e.isDirectory() ? tree(path.join(base, e.name)) : e.isFile() ? [path.join(base, e.name)] : []);
+  let everything;
+  const search = ending => (everything ??= tree(dir).sort()).filter(f => f.endsWith(ending));
+  return { dir, udm: all('.udm.json'), bmdls, bmdl: bmdls[0], integration, open, exists, search, all, files };
 };
 
-function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) {
+function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn }) {
   const findings = [];
   let current = null; // operation or mapping being checked: { id, accepted, used }
   const report = (severity, rule, text, id = current?.id) => {
@@ -28,9 +34,10 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
     if (!findings.some(f => f.rule === rule && f.message === message)) findings.push({ severity, rule, message });
   };
   // Compatibility warnings carry a code, so the operation they belong to can accept them with a reason.
-  const codes = ['typeMismatch', 'notAList', 'optionalToRequired', 'comparison', 'noMatch'];
+  const codes = ['typeMismatch', 'notAList', 'optionalToRequired', 'comparison', 'noMatch', 'literalValue'];
   const warn = (code, message) => {
-    const a = current?.accepted.find(x => x.check === code);
+    // In a field copy, "current.field" is the target of the pair being checked, and an entry covers only the pair it names.
+    const a = current?.accepted.find(x => x.check === code && (x.target === undefined || (current.field && show(x.target) === show(current.field))));
     if (!a) return report('warning', 'compatibility', `${message} [${code}]`);
     current.used.add(a);
     report('accepted', 'compatibility', `${message} [${code}]: ${a.reason}`);
@@ -48,11 +55,23 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
 
   // ---- files; every path is relative to the file that contains it ----
   const relative = p => typeof p === 'string' && p.trim() && !/^([a-z][a-z0-9+.-]*:|[\\/])/i.test(p) && !p.includes('\\');
-  const read = (p, base, what) => {
-    if (!relative(p)) stop('syntax', `the path of ${what} must be relative and use "/": ${p}`);
-    return open(p, base) ?? stop('reference', `${p} does not exist or is not valid JSON`);
-  };
   const matches = s => d => d?.id === s.document && d.version === s.version;
+  // The file a reference means: { doc, file }. If nothing is at its path, the project folder is searched by ID and version.
+  const place = (s, base, ending) => {
+    const doc = open(s.path, base);
+    if (doc || exists(s.path, base)) return { doc, file: path.join(base, s.path) };
+    const found = search(ending).filter(f => matches(s)(open(path.relative(root, f), root)));
+    return found.length === 1 ? { doc: open(path.relative(root, found[0]), root), file: found[0], moved: true } : { found };
+  };
+  const read = (s, base, ending) => {
+    if (!relative(s.path)) stop('syntax', `the path of ${s.document} must be relative and use "/": ${s.path}`);
+    const { doc, file, moved, found } = place(s, base, ending), from = f => path.relative(base, f).split(path.sep).join('/');
+    const wanted = `${s.document} version ${s.version}`;
+    if (found?.length) stop('reference', `${s.path} does not exist, and ${wanted} is in several places: ${found.map(from).join(', ')}`);
+    if (!doc) stop('reference', `${s.path} does not exist or is not valid JSON`);
+    if (moved) report('warning', 'reference', `${s.path} does not exist, but ${wanted} is in ${from(file)}; update the path`);
+    return { doc, file };
+  };
   // The mapping files: those the integration lists, or without an integration those in this folder.
   const bmdl = { mappings: [] }, home = new Map(); // home: mapping -> { dir, doc }
   let missingFile = false;
@@ -64,17 +83,17 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
     const wanted = `${f.document} version ${f.version}`;
     if (seen.has(f.document)) stop('syntax', `mappingFiles lists ${f.document} more than once`);
     seen.add(f.document);
-    const doc = f.path === undefined ? bmdls.find(matches(f)) ?? stop('reference', `${wanted} is not in this folder and needs a "path"`) : read(f.path, root, f.document);
+    const { doc, file } = f.path === undefined ? { doc: bmdls.find(matches(f)) ?? stop('reference', `${wanted} is not in this folder and needs a "path"`) } : read(f, root, '.bmdl.json');
     if (!Array.isArray(doc.mappings)) stop('reference', `${f.path} is not a mapping file`);
     if (!matches(f)(doc)) stop('reference', `${f.path} contains ${doc.id} version ${doc.version}, not ${wanted}`);
-    include(doc, f.path === undefined ? root : path.dirname(path.join(root, f.path)));
+    include(doc, file ? path.dirname(file) : root);
     return true;
   }, false)) missingFile = true;
   // The schemas: those in this folder, and those that a mapping or the integration lists.
   const beside = dir => dir === root ? local : allIn('.udm.json', dir);
   const listed = [...bmdl.mappings, ...integration ? [integration] : []].flatMap(x => (x.schemas ?? []).flatMap(s => {
     const dir = home.get(x)?.dir ?? root;
-    return s.path === undefined ? beside(dir).filter(matches(s)) : relative(s.path) ? [open(s.path, dir)] : [];
+    return s.path === undefined ? beside(dir).filter(matches(s)) : relative(s.path) ? [place(s, dir, '.udm.json').doc] : [];
   }));
   const udm = [...local, ...new Set(listed.filter(d => d?.definitions && !local.includes(d)))];
 
@@ -163,7 +182,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
       if (versions.has(s.document)) stop('syntax', `${m.id} lists ${s.document} more than once`);
       const wanted = `${s.document} version ${s.version}`, is = matches(s);
       if (s.path !== undefined) {
-        const file = read(s.path, dir, s.document);
+        const file = read(s, dir, '.udm.json').doc;
         if (!is(file)) stop('reference', `${s.path} contains ${file.id} version ${file.version}, not ${wanted}`);
       }
       const doc = docs.get(`${s.document}@${s.version}`) ?? stop('reference', `${wanted} does not exist`);
@@ -217,6 +236,29 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
   const literalType = v => v === null || typeof v === 'object' ? null
     : { builtin: typeof v === 'number' ? (Number.isInteger(v) ? 'integer' : 'decimal') : typeof v };
 
+  // Does a literal fit what the schema says about the field? Patterns are not checked: their rules differ per schema language.
+  const dateOk = v => /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
+  const timeOk = v => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)?$/.test(v);
+  const temporal = { date: dateOk, time: timeOk, dateTime: v => v[10] === 'T' && dateOk(v.slice(0, 10)) && timeOk(v.slice(11)) };
+  const limits = t => { const all = []; while (t?.ref) { const d = def(t.ref.definition); all.push(...d.constraints ?? []); t = d.type; } return all; };
+  const problem = (v, t) => {
+    const k = kind(t), limit = kind => limits(t).find(c => c.kind === kind)?.value;
+    if (typeof v === 'string' && temporal[k] && !temporal[k](v)) return `is not a valid ${k}`;
+    if (limit('enum') && !limit('enum').includes(v)) return `is not one of ${limit('enum').join(', ')}`;
+    const length = [...String(v)].length;
+    if (typeof v === 'string' && length < limit('minLength')) return `is shorter than ${limit('minLength')} characters`;
+    if (typeof v === 'string' && length > limit('maxLength')) return `is longer than ${limit('maxLength')} characters`;
+    if (typeof v === 'number' && v < limit('minimum')) return `is less than ${limit('minimum')}`;
+    if (typeof v === 'number' && v > limit('maximum')) return `is more than ${limit('maximum')}`;
+  };
+  const literalFits = (v, to, where, nullable = true) => {
+    if (v === null) return nullable ? undefined : warn('literalValue', `${where}: null is not allowed`);
+    const k = kind(to), type = literalType(v);
+    if (!type || !k || !((typeof v === 'string' && temporal[k]) || (typeof v === 'number' && k === 'float') || type.builtin === k || (type.builtin === 'integer' && k === 'decimal'))) return fits(type, to, where);
+    const text = problem(v, to);
+    if (text) warn('literalValue', `${where}: ${JSON.stringify(v)} ${text}`);
+  };
+
   // ---- values, conditions, functions ----
   // "pick.order" is the value named "order" in the row or group named "pick".
   const scopeType = (o, scope) => {
@@ -249,7 +291,14 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
     if (name === 'exists' || name === 'notExists') return void operand(args, scope);
     if (!compare.has(name) || args?.length !== 2) stop('syntax', `invalid condition ${JSON.stringify(c)}`);
     const [a, b] = args.map(o => operand(o, scope)), [x, y] = [kind(a), kind(b)], numeric = ['integer', 'decimal', 'float'];
-    if (x && y && x !== y && !(numeric.includes(x) && numeric.includes(y)) && !(x === 'date' && y === 'string')) warn('comparison', `comparison of ${x} with ${y}`);
+    if (x && y && x !== y && !(numeric.includes(x) && numeric.includes(y)) && !(x === 'date' && y === 'string')
+      && !args.some((o, i) => typeof o.literal === 'string' && temporal[[y, x][i]])) return warn('comparison', `comparison of ${x} with ${y}`);
+    args.forEach((o, i) => {
+      if (!('literal' in o) || o.literal === null || 'literal' in args[1 - i] || !kind([b, a][i])) return;
+      // "More than" can use a value the field never has; "equals" cannot.
+      const text = name === 'equals' || name === 'notEquals' || temporal[kind([b, a][i])] ? problem(o.literal, [b, a][i]) : undefined;
+      if (text) warn('literalValue', `comparison with ${JSON.stringify(o.literal)}, which ${text}`);
+    });
   }
   function result(f, scope, where) {
     const inputs = Object.fromEntries(Object.entries(f.inputs ?? {}).map(([k, o]) => [k, [o].flat().map(x => operand(x, scope))]));
@@ -265,7 +314,8 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
         const unknown = [f.when ?? []].flat().find(w => !['missing', 'null', 'emptyString', 'emptyList'].includes(w));
         if (unknown !== undefined) stop('syntax', `default has unknown case "${unknown}"`);
         if (!f.when?.length) report('info', 'syntax', `${where}: fallback cases not specified`);
-        fits(inputs.fallback[0], inputs.value[0], `${where} (default)`);
+        const fallback = [f.inputs.fallback].flat()[0];
+        if ('literal' in fallback) literalFits(fallback.literal, inputs.value[0], `${where} (default)`); else fits(inputs.fallback[0], inputs.value[0], `${where} (default)`);
         return inputs.value[0];
       }
       case 'multiply': expect('values', { builtin: 'decimal' }); return inputs.values.some(x => !kind(x)) ? null : { builtin: inputs.values.every(x => kind(x) === 'integer') ? 'integer' : 'decimal' };
@@ -326,6 +376,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
     return scope;
   }
 
+  const unusedDefault = e => e?.default === undefined ? '' : `; the schema declares the default ${JSON.stringify(e.default)}, but this does not use it`;
   // A lookup that does not say what happens when nothing matches.
   const unanswered = f => ['find', 'lookup'].includes(f.function) && f.onNoMatch === undefined;
   const warnNoMatch = (name, where) => warn('noMatch', `the lookup "${name}" may find nothing, but ${where} is required`);
@@ -359,26 +410,36 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
   const kinds = ['map', 'transform', 'forEach', 'use', 'if'];
   function operations(ops, scope, target, stack) {
     const all = [], sure = [], units = [], partial = [];
+    const described = [], loops = []; // for the progress counts
     const maybe = [], tagged = [], pairs = new Set(), met = new Set(); // for oneOf; "pairs": targets that can be filled together
     const apart = (p, q) => tagged.some(a => show(a.path) === show(p) && tagged.some(b => show(b.path) === show(q) && a.key === b.key && a.option !== b.option));
     const add = r => {
+      described.push(...r.described ?? []); loops.push(...r.loops ?? []);
       maybe.push(...r.maybe ?? []); tagged.push(...r.tagged ?? []);
       for (const p of r.all) for (const q of all) if (!apart(p, q)) pairs.add(pair(p, q));
       r.pairs?.forEach(x => pairs.add(x)); r.met?.forEach(x => met.add(x));
       for (const p of r.all) if (all.some(q => overlaps(p, q))) report('error', 'conflict', `${show(p)} is filled more than once`);
       all.push(...r.all); sure.push(...r.sure); units.push(...r.units ?? []); partial.push(...r.partial ?? []);
     };
+    // An object or a list whose content nobody can check, because the value is described in words or its type is unknown.
+    const verify = (from, to, p) => {
+      if (kind(from) || !['object', 'list'].includes(kind(to))) return fits(from, to, show(p));
+      described.push(p);
+      report('info', 'completeness', `${show(p)}: described, not verifiable`);
+    };
     const write = (p, from) => add({ all: [p], sure: [p], maybe: from?.maybe ? [p] : [], tagged: (from?.tags ?? []).map(t => ({ ...t, path: p })) });
     for (const op of ops) guard(() => {
       const outer = current;
-      current = { id: op.id, accepted: op.accepted ?? [], used: new Set() };
+      const copy = Boolean(op.map?.fields);
+      current = { id: op.id, accepted: (op.accepted ?? []).filter(a => copy === Array.isArray(a.target)), used: new Set() };
       try {
         for (const a of op.accepted ?? []) {
+          if (copy !== Array.isArray(a.target)) report('error', 'syntax', copy ? `accepted "${a.check}" on a field copy has no "target"` : `accepted "${a.check}" has a "target", which only a field copy needs`);
           if (!codes.includes(a.check)) stop('syntax', `accepted has unknown check "${a.check}"`);
           if (!a.reason?.trim()) stop('syntax', `accepted "${a.check}" has no "reason"`);
         }
         one(op);
-        current.accepted.filter(a => !current.used.has(a)).forEach(a => report('info', 'compatibility', `accepted "${a.check}" no longer applies: ${a.reason}`));
+        current.accepted.filter(a => !current.used.has(a)).forEach(a => report('info', 'compatibility', `accepted "${a.check}"${a.target ? ` for ${show(a.target)}` : ''} no longer applies: ${a.reason}`));
       } finally { current = outer; }
     });
     function one(op) {
@@ -403,7 +464,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
         }
         const paths = [...new Map(rs.flatMap(r => r.all).map(p => [show(p), p])).values()];
         return add({ all: paths, sure: paths.filter(p => rs.every(r => r.sure.some(q => show(q) === show(p)))), units: [...units, ...rs.flatMap(r => r.units)], partial: [...partial, ...rs.flatMap(r => r.partial)],
-          maybe: rs.flatMap(r => r.maybe), pairs: rs.flatMap(r => [...r.pairs]), met: [...rs[0].met].filter(x => rs.every(r => r.met.has(x))) });
+          described: rs.flatMap(r => r.described), loops: rs.flatMap(r => r.loops), maybe: rs.flatMap(r => r.maybe), pairs: rs.flatMap(r => [...r.pairs]), met: [...rs[0].met].filter(x => rs.every(r => r.met.has(x))) });
       }
       // "map" and "use" without a target fill the whole item.
       if (k !== 'map' && k !== 'use') need(o, ['target'], k);
@@ -415,18 +476,18 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
         // One assignment: does the source fit, and may it be absent where the target is required?
         const assign = (source, sourcePath, targetPath) => {
           const p = [...path, ...targetPath], sources = steps(source, sourcePath ?? []), targets = steps(target, p);
-          fits(sources.at(-1)?.type ?? source, targets.at(-1)?.type ?? target, show(p));
+          verify(sources.length ? sources.at(-1).type : source, targets.length ? targets.at(-1).type : target, p);
           const base = o.source.from ? scopeType(o.source, scope) : null, whole = [...(o.source.path ?? []), ...(o.fields ? sourcePath : [])];
           if (base?.unanswered && targets.at(-1)?.required) warnNoMatch(o.source.from, show(p));
           const absent = base?.absent && !known(scope, o.source.from);
-          const optional = steps(base, whole).some((e, i) => ((!e.required && e.default === undefined) || e.nullable) && !known(scope, key({ from: o.source.from, path: whole.slice(0, i + 1) })));
-          if ((absent || optional) && targets.at(-1)?.required) warn('optionalToRequired', `${show(p)}: optional source, required target`);
+          const optional = steps(base, whole).some((e, i) => (!e.required || e.nullable) && !known(scope, key({ from: o.source.from, path: whole.slice(0, i + 1) })));
+          if ((absent || optional) && targets.at(-1)?.required) warn('optionalToRequired', `${show(p)}: optional source, required target${unusedDefault(steps(base, whole).at(-1))}`);
           const tags = steps(base, whole).flatMap((e, i) => e.choice ? [{ key: key({ from: o.source.from, path: [...whole.slice(0, i), e.choice.options.flat()[0]] }), choice: e.choice, option: e.choice.options.findIndex(x => x.includes(e.id)) }] : []);
           return { maybe: absent || optional, tags };
         };
         if (!o.fields) {
           if (o.exclude) stop('syntax', 'map has "exclude" but no "fields"');
-          const info = o.source.from ? assign(scopeType(o.source, scope), o.source.path, []) : fits(from, to, where);
+          const info = o.source.from ? assign(scopeType(o.source, scope), o.source.path, []) : void literalFits(o.source.literal, to, where, steps(target, path).at(-1)?.nullable);
           return write(path, info);
         }
         if (!o.fields.length) stop('syntax', 'map has empty "fields"');
@@ -435,16 +496,23 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
         for (const f of o.fields) guard(() => {
           need(f, ['source', 'target'], 'field pair');
           if (!f.source.length || !f.target.length) stop('syntax', 'field pair has an empty path');
+          current.field = f.target;
           const info = assign(from, f.source, f.target);
           if (exclude.includes(f.source[0])) report('error', 'conflict', `${f.source[0]} is both copied and excluded`);
           write([...path, ...f.target], info);
         });
+        current.field = undefined;
         for (const e of elements(from)) {
           if (!exclude.includes(e.id) && !o.fields.some(f => f.source?.[0] === e.id)) report('info', 'completeness', `${e.id} is not in this copy`);
         }
         return;
       } else if (k === 'transform') {
-        fits('literal' in o ? literalType(o.literal) : result(o, scope, where), to, where);
+        const nullable = steps(target, path).at(-1)?.nullable, fallback = o.function === 'default' ? [o.inputs?.fallback].flat()[0] : undefined;
+        if ('literal' in o && (o.literal === null || typeof o.literal !== 'object')) literalFits(o.literal, to, where, nullable);
+        else verify('literal' in o ? null : result(o, scope, where), to, path);
+        // The fallback also ends up in the target.
+        if (fallback?.literal === null && nullable === false) literalFits(null, to, where, false);
+        else if (fallback && 'literal' in fallback && kind(literalType(fallback.literal)) === kind(to)) literalFits(fallback.literal, to, where);
         // "default" already says what to do with an absent value.
         if (o.function && o.function !== 'default' && steps(target, path).at(-1)?.required) {
           if (unanswered(o)) warnNoMatch(o.function, where);
@@ -454,6 +522,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
       } else if (k === 'forEach') {
         need(o, ['source', 'as', 'operations'], 'forEach');
         complete(o, define(scope, o.as, itemType(operand(o.source, scope), 'forEach source')), itemType(to, where), stack);
+        loops.push(path);
       } else {
         need(o, ['mapping', 'inputs'], 'use');
         const m = mappings.get(o.mapping) ?? stop('reference', `mapping ${o.mapping} does not exist`);
@@ -477,13 +546,15 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
         if (c.options.some(o => used(type, prefix, o, sure, maybe)) || carried(type, prefix, c, { sure, maybe, tagged })) met.add(`${show(prefix)} ${i}`);
       });
     }
-    return { all, sure, units, partial, maybe, pairs, met };
+    return { all, sure, units, partial, described, loops, maybe, pairs, met };
   }
 
   // ---- completeness, including "notMapped" ----
+  const progress = new Map(), zero = () => ({ mapped: 0, some: 0, described: 0, missing: 0, skipped: 0 });
+  let tally = zero(); // target fields of the mapping being checked
   function complete(owner, scope, target, stack) {
     scope = letValues(owner.let, scope);
-    const { all, sure, units, partial, pairs, met } = operations(owner.operations, scope, target, stack);
+    const { all, sure, units, partial, described, loops, pairs, met } = operations(owner.operations, scope, target, stack);
     const skipped = [];
     for (const n of owner.notMapped ?? []) guard(() => {
       need(n, ['target'], 'notMapped');
@@ -496,7 +567,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
     const among = (list, p) => list.some(q => show(q) === show(p));
     const walk = (type, prefix) => {
       choices(type).forEach((c, i) => alternatives(type, prefix, c, i));
-      elements(type).forEach(e => field(e, prefix));
+      elements(type).forEach(e => field(e, prefix, e.choice && met.has(`${show(prefix)} ${choices(type).indexOf(e.choice)}`)));
     };
     const alternatives = (type, prefix, c, i) => {
       const text = c.options.map(o => [...prefix, o.join(' + ')].join('/')).join(' or ');
@@ -504,21 +575,31 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
       const both = inside.some((a, n) => inside.slice(n + 1).some(b => a.some(p => b.some(q => pairs.has(pair(p, q))))));
       if (both) report('warning', 'completeness', `only one is allowed, but more than one can be filled: ${text}`);
       if (c.required && !met.has(`${show(prefix)} ${i}`) && !c.options.every(o => o.some(id => covers(skipped, [...prefix, id])))) {
+        if (!inside.some(a => a.length)) tally.missing++;
         report('warning', 'completeness', `one is required but ${inside.some(a => a.length) ? 'filled only in some cases' : 'not mapped'}: ${text}`);
       }
     };
-    const field = (e, prefix) => {
+    // "chosen": this element belongs to a oneOf that is filled in every case, possibly with another option.
+    const field = (e, prefix, chosen) => {
       const p = [...prefix, e.id];
+      // A list filled by a "forEach" is counted by the fields of its items.
+      if (covers(all, p) && !covers(loops, p)) tally[covers(described, p) ? 'described' : covers(sure, p) || chosen ? 'mapped' : 'some']++;
+      if (covers(skipped, p)) tally.skipped++;
       if (covers(sure, p) || covers(skipped, p)) return;
-      if (!e.required && among(units, p) && !among(partial, p)) return;
+      if (!e.required && among(units, p) && !among(partial, p)) {
+        tally.some += all.filter(q => q.length > p.length && overlaps(p, q) && !covers(loops, q)).length;
+        return;
+      }
       const inside = all.some(q => q.length > p.length && overlaps(p, q));
       if (resolve(e.type).object && (e.required || inside)) walk(e.type, p);
-      else if (e.required) report('warning', 'completeness', `${show(p)} is required but ${covers(all, p) ? 'filled only in some cases' : 'not mapped'}`);
-      else if (!covers(all, p)) {
-        if (e.default === undefined) open.push(p);
+      else if (e.required) {
+        if (!covers(all, p)) tally.missing++;
+        report('warning', 'completeness', `${show(p)} is required but ${covers(all, p) ? 'filled only in some cases' : 'not mapped'}`);
+      } else if (!covers(all, p)) {
+        open.push(p);
         // The oneOf warning already covers a required one; without it, another option may be in use.
         if (!e.choice || (!e.choice.required && !e.choice.options.flat().some(id => all.some(q => overlaps([...prefix, id], q))))) {
-          report('info', 'completeness', `${show(p)} is optional and not mapped${e.default === undefined ? '' : `; its default is ${JSON.stringify(e.default)}`}`);
+          report('info', 'completeness', `${show(p)} is optional and not mapped${e.default === undefined ? '' : `; the schema declares the default ${JSON.stringify(e.default)}`}`);
         }
       }
     };
@@ -539,13 +620,14 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
   }
   function mapping(m, stack = []) {
     need(m, ['schemas', 'inputs', 'output', 'operations'], `mapping ${m.id}`);
-    const outer = [view, current];
+    const outer = [view, current, tally];
     try {
       current = { id: m.id, accepted: [], used: new Set() };
       view = schemas(m, home.get(m).dir);
+      tally = zero();
       const open = complete(m, Object.fromEntries(m.inputs.map(i => [i.name, named(i.type)])), named(m.output), [...stack, m.id]);
-      if (!stack.length) unfilled.set(m.id, open);
-    } finally { [view, current] = outer; }
+      if (!stack.length) { unfilled.set(m.id, open); progress.set(m.id, tally); }
+    } finally { [view, current, tally] = outer; }
   }
   bmdl.mappings.forEach(m => guard(() => mapping(m)));
 
@@ -566,7 +648,7 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
         const e = x.find(e => e.name === t.name);
         if (!e) return [`${p(t)} is not in the source`];
         return [
-          ...!e.required && e.default === undefined && t.required ? [`${p(t)} is optional in the source and required in the target`] : [],
+          ...!e.required && t.required ? [`${p(t)} is optional in the source and required in the target${unusedDefault(e)}`] : [],
           ...e.nullable && !t.nullable ? [`${p(t)} can be null in the source but not in the target`] : [],
           ...differences(e.type, t.type, [...where, t.name], seen),
         ];
@@ -617,12 +699,14 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
     const at = (c, kinds) => [...interfaces.get(c.interface) ?? []].filter(([, p]) => kinds.includes(p.message)).map(([id]) => `${c.id}/${id}`);
     const all = ['request', 'response', 'error', 'status'];
 
-    function visit(c, parent, earlier) {
+    const counts = { mapped: 0, unchanged: 0, undecided: 0, missing: 0, skipped: 0 };
+    const needs = new Map(); // call -> calls next to it whose results its request uses
+    function visit(c, parent, siblings) {
       const parts = interfaces.get(c.interface);
       if (!parts) return report('error', 'reference', `interface ${c.interface} does not exist`, c.id);
-      // The caller fills the request from what it received and from calls it made before. The called system fills
-      // the response from its request and from the calls it made itself.
-      const before = [...parent ? at(parent, ['request']) : [], ...earlier.flatMap(e => at(e, all))];
+      // The caller fills the request from what it received and from its other calls. The called system fills the
+      // response from its request and from the calls it makes itself. The list says nothing about the order of calls.
+      const before = [...parent ? at(parent, ['request']) : [], ...siblings.filter(e => e !== c).flatMap(e => at(e, all))];
       const inside = [...at(c, ['request']), ...(c.calls ?? []).flatMap(e => at(e, all))];
       const done = new Set();
       const claim = id => {
@@ -638,9 +722,11 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
         need(source, ['call', 'part'], where);
         const from = interfaces.get(calls.get(source.call)?.interface)?.get(source.part) ?? stop('reference', `${where}: ${source.call} has no part ${source.part}`);
         if (!(part.message === 'request' ? before : inside).includes(`${source.call}/${source.part}`)) stop('reference', `${where}: ${source.part} of ${source.call} is not available here`);
+        if (part.message === 'request' && siblings.some(e => e.id === source.call)) needs.get(c.id).add(source.call);
         return from;
       };
       current = { id: c.id, accepted: [], used: new Set() };
+      needs.set(c.id, new Set());
       for (const f of c.fills ?? []) guard(() => {
         need(f, ['part'], 'fill');
         if ((f.mapping === undefined) === (f.unchanged === undefined)) stop('syntax', `fill of ${f.part} needs either "mapping" or "unchanged"`);
@@ -649,9 +735,9 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
           if (f.inputs) stop('syntax', `fill of ${f.part} is "unchanged" and cannot have "inputs"`);
           const from = origin(f.unchanged, part, `${f.part} unchanged`);
           if (from.type && part.type) differences(from.type, part.type).forEach(d => report('warning', 'compatibility', `${f.part} is marked unchanged, but ${d}`));
+          counts.unchanged++;
           return;
         }
-        need(f, ['inputs'], 'fill');
         if (missingFile && !mappings.has(f.mapping)) return; // probably in the file that could not be read
         const m = mappings.get(f.mapping) ?? stop('reference', `mapping ${f.mapping} does not exist`);
         for (const s of m.schemas ?? []) {
@@ -659,8 +745,10 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
           if (mine && mine !== s.version) stop('reference', `${m.id} uses ${s.document} ${s.version}, but the integration uses ${mine}`);
         }
         same(part, m.output, `${f.part} from ${m.id}`);
-        need(f.inputs, m.inputs.map(i => i.name), `fill of ${f.part}`);
-        for (const [name, source] of Object.entries(f.inputs)) guard(() => {
+        const undecided = m.inputs.filter(i => f.inputs?.[i.name] === undefined);
+        undecided.forEach(i => report('warning', 'completeness', `${f.part}: the origin of "${i.name}" is not decided yet`));
+        counts[undecided.length ? 'undecided' : 'mapped']++;
+        for (const [name, source] of Object.entries(f.inputs ?? {})) guard(() => {
           const input = m.inputs.find(i => i.name === name) ?? stop('reference', `${m.id} has no input "${name}"`);
           const from = origin(source, part, `input "${name}"`);
           same(from, input.type, `input "${name}" of ${m.id}`);
@@ -672,25 +760,39 @@ function check({ dir: root, udm: local, bmdls, integration, open, all: allIn }) 
         need(n, ['part'], 'notMapped');
         if (!n.reason?.trim()) stop('syntax', 'notMapped has no "reason"');
         claim(n.part);
+        counts.skipped++;
       });
       // The system that starts the flow makes the first request itself, and a system that calls nothing makes its own
       // response, so nothing has to be mapped into them.
       for (const [id, p] of parts) {
         if (done.has(id) || (p.message === 'request' ? !parent : !c.calls?.length)) continue;
         const optional = p.type && resolve(p.type).object && elements(p.type).every(e => !e.required) && !choices(p.type).some(c => c.required);
+        if (!optional) counts.missing++;
         report(optional ? 'info' : 'warning', 'completeness', `${id} has no mapping`);
       }
-      (c.calls ?? []).forEach((e, i, list) => visit(e, c, list.slice(0, i)));
+      visitAll(c.calls ?? [], c);
     }
-    doc.flow.calls.forEach((c, i, list) => visit(c, null, list.slice(0, i)));
+    // Calls that need each other's results cannot work in any order.
+    function visitAll(list, parent) {
+      list.forEach(c => visit(c, parent, list));
+      const reach = (id, seen = new Set()) => { for (const n of needs.get(id) ?? []) if (!seen.has(n)) { seen.add(n); reach(n, seen); } return seen; };
+      for (const c of list) {
+        const ring = list.filter(e => reach(c.id).has(e.id) && reach(e.id).has(c.id));
+        if (ring[0] === c) report('error', 'reference', `${ring.map(e => e.id).join(' and ')} need each other's results, so no order can work`, doc.id);
+      }
+    }
+    visitAll(doc.flow.calls, null);
     current = null;
+    progress.set(doc.id, counts);
   }
   if (integration) guard(() => integrate(integration));
-  return findings;
+  return Object.defineProperty(findings, 'progress', { value: progress });
 }
 
 const findings = check(load(process.argv.slice(2).find(a => a !== '--test')));
 findings.forEach(f => console.log(`${f.severity}: [${f.rule}] ${f.message}`));
+const words = { mapped: 'mapped', unchanged: 'passed on unchanged', some: 'in some cases', described: 'not verifiable', undecided: 'with an open origin', missing: 'required and not mapped', skipped: 'left out on purpose' };
+findings.progress.forEach((t, id) => console.log(`progress: ${id}: ${Object.entries(words).filter(([k]) => t[k] || k === 'mapped').map(([k, w]) => `${t[k]} ${w}`).join(', ')}`));
 const count = s => findings.filter(f => f.severity === s).length;
 console.log(`${count('error') ? 'INCOMPLETE' : 'OK'}: ${count('error')} errors, ${count('warning')} warnings, ${count('accepted')} accepted, ${count('info')} info`);
 if (count('error')) process.exitCode = 1;
@@ -891,14 +993,20 @@ if (process.argv.includes('--test')) {
   expect('error', 'conflict', /part_s_invoice_request is filled or marked notMapped more than once/, d => { billing(d).fills.push(billing(d).fills[0]); });
   expect('error', 'conflict', /part_s_invoice_request is filled or marked notMapped more than once/, d => { billing(d).notMapped = [{ ...skip, part: 'part_s_invoice_request' }]; });
   expect('error', 'reference', /part_crm_response of call_crm is not available here/, d => { billing(d).fills[0].inputs.customer = { call: 'call_crm', part: 'part_crm_response' }; });
-  expect('error', 'reference', /part_s_customer_response of call_crm_sapi is not available here/, d => { call(d, 'call_papi').calls.reverse(); });
+  assert.deepEqual(run(d => { call(d, 'call_papi').calls.reverse(); }).map(f => f.message).sort(), run(() => {}).map(f => f.message).sort());
+  console.log('ok  the order in which calls are listed does not matter');
+  expect('error', 'reference', /call_crm_sapi and call_billing_sapi need each other's results, so no order can work/, d => { crm(d).fills[0].inputs.request = { call: 'call_billing_sapi', part: 'part_s_invoice_created' }; });
+  expect('error', 'reference', /part_s_invoice_created of call_billing_sapi is not available here/, d => { billing(d).fills[0].inputs.customer = { call: 'call_billing_sapi', part: 'part_s_invoice_created' }; });
   expect('error', 'reference', /call_crm has no part part_crm_body/, d => { crm(d).fills[1].inputs.customer.part = 'part_crm_body'; });
   expect('error', 'reference', /part_crm_path is not a part of if_s_customer/, d => { crm(d).fills[0].part = 'part_crm_path'; });
   expect('error', 'reference', /mapping map_other does not exist/, d => { crm(d).fills[0].mapping = 'map_other'; });
   expect('error', 'reference', /interface if_other does not exist/, d => { crm(d).interface = 'if_other'; });
   expect('error', 'reference', /system sys_other does not exist/, d => { d.integration.flow.startedBy = 'sys_other'; });
   expect('error', 'reference', /map_invoice_body has no input "extra"/, d => { billing(d).fills[0].inputs.extra = billing(d).fills[0].inputs.request; });
-  expect('error', 'syntax', /fill of part_s_invoice_request has no "customer"/, d => { delete billing(d).fills[0].inputs.customer; });
+  expect('warning', 'completeness', /^call_billing_sapi: part_s_invoice_request: the origin of "customer" is not decided yet/, d => { delete billing(d).fills[0].inputs.customer; });
+  expect('warning', 'completeness', /part_s_invoice_request: the origin of "request" is not decided yet/, d => { delete billing(d).fills[0].inputs; });
+  assert.deepEqual(run(d => { delete billing(d).fills[0].inputs; billing(d).notMapped = [skip]; }).progress.get('int_eshop_invoice'), { mapped: 2, unchanged: 6, undecided: 1, missing: 4, skipped: 1 });
+  console.log('ok  progress of the integration');
   expect('error', 'reference', /map_customer_path uses udm_p_invoices 0.1, but the integration uses 0.1.1/, d => { d.udm.push({ ...structuredClone(every(d).find(u => u.id === 'udm_p_invoices')), version: '0.1.1' }); d.integration.schemas[1] = { document: 'udm_p_invoices', version: '0.1.1' }; });
   expect('error', 'reference', /def_crm_other does not exist/, d => { face(d, 'if_crm').messages[1].parts[0].schema.definition = 'def_crm_other'; });
   expect('error', 'syntax', /duplicate id call_crm/, d => { call(d, 'call_billing').id = 'call_crm'; });
@@ -929,7 +1037,13 @@ if (process.argv.includes('--test')) {
   assert.deepEqual(run(d => { crmSchema(d).path = `./schemas/../${crmFile}`; }), run(() => {}));
   console.log('ok  the same file written in two ways');
   expect('error', 'reference', /udm_crm version 0.1 is in another folder and needs a "path"/, d => { delete crmSchema(d).path; });
-  expect('error', 'reference', /schemas\/other.udm.json does not exist or is not valid JSON/, d => { crmSchema(d).path = 'schemas/other.udm.json'; });
+  expect('error', 'reference', /schemas\/other.udm.json does not exist or is not valid JSON/, d => { Object.assign(crmSchema(d), { version: '0.9', path: 'schemas/other.udm.json' }); });
+  // Moved files are found by ID and version.
+  expect('warning', 'reference', /^old\/crm.udm.json does not exist, but udm_crm version 0.1 is in schemas\/crm-customers.udm.json; update the path/, d => { crmSchema(d).path = 'old/crm.udm.json'; });
+  expect('warning', 'reference', /^map_customer_response: ..\/old\/crm.udm.json does not exist, but udm_crm version 0.1 is in ..\/schemas\/crm-customers.udm.json/, d => { d.open('mappings/crm.bmdl.json').mappings[1].schemas[0].path = '../old/crm.udm.json'; });
+  expect('warning', 'reference', /^old.bmdl.json does not exist, but bmdl_crm version 0.1 is in mappings\/crm.bmdl.json/, d => { d.integration.mappingFiles[0].path = 'old.bmdl.json'; });
+  const twice = d => { const all = d.search; d.search = e => all(e).flatMap(f => f.endsWith('crm-customers.udm.json') ? [f, f.replace('crm-customers', 'copy')] : f); d.files.set(d.search('.udm.json').find(f => f.endsWith('copy.udm.json')), structuredClone(d.open(crmFile))); };
+  expect('error', 'reference', /old\/crm.udm.json does not exist, and udm_crm version 0.1 is in several places: schemas\/crm-customers.udm.json, schemas\/copy.udm.json/, d => { twice(d); crmSchema(d).path = 'old/crm.udm.json'; });
   expect('error', 'reference', /billing-invoices.udm.json contains udm_billing version 0.1, not udm_crm version 0.1/, d => { crmSchema(d).path = 'schemas/billing-invoices.udm.json'; });
   expect('error', 'reference', /contains udm_crm version 0.1, not udm_crm version 0.2/, d => { crmSchema(d).version = '0.2'; });
   for (const p of [`/${crmFile}`, `C:/${crmFile}`, `https://example.com/${crmFile}`, 'schemas\\crm-customers.udm.json', '', 5]) {
@@ -938,7 +1052,7 @@ if (process.argv.includes('--test')) {
 
   // Mapping files.
   const files = d => d.integration.mappingFiles;
-  const cannotRead = run(d => { files(d)[1].path = 'mappings/other.bmdl.json'; }).filter(f => f.severity === 'error');
+  const cannotRead = run(d => { Object.assign(files(d)[1], { version: '0.9', path: 'mappings/other.bmdl.json' }); }).filter(f => f.severity === 'error');
   assert.equal(cannotRead.length, 1); assert.match(cannotRead[0].message, /^mappings\/other.bmdl.json does not exist or is not valid JSON/);
   console.log('ok  error reference: a missing mapping file is reported once');
   expect('error', 'reference', /schemas\/crm-customers.udm.json is not a mapping file/, d => { files(d)[0].path = 'schemas/crm-customers.udm.json'; });
@@ -951,7 +1065,7 @@ if (process.argv.includes('--test')) {
   expect('error', 'reference', /mapping map_customer_path does not exist/, d => { files(d).shift(); });
   expect('error', 'reference', /mapping map_customer_path does not exist/, d => { delete d.integration.mappingFiles; });
   expect('error', 'syntax', /duplicate id map_invoice_body/, d => { d.open('mappings/crm.bmdl.json').mappings[0].id = 'map_invoice_body'; });
-  expect('error', 'reference', /schemas\/crm-customers.udm.json does not exist/, d => { d.open('mappings/crm.bmdl.json').mappings[1].schemas[0].path = 'schemas/crm-customers.udm.json'; });
+  expect('warning', 'reference', /^map_customer_response: schemas\/crm-customers.udm.json does not exist, but udm_crm version 0.1 is in ..\/schemas/, d => { d.open('mappings/crm.bmdl.json').mappings[1].schemas[0].path = 'schemas/crm-customers.udm.json'; });
   expect('error', 'reference', /map_customer_path is in another file; "use" works within one file/, d => {
     d.open('mappings/billing.bmdl.json').mappings[0].operations.push({ id: 'op_other_file', use: { mapping: 'map_customer_path', inputs: { request: { from: 'request' } } } });
   });
@@ -991,7 +1105,10 @@ if (process.argv.includes('--test')) {
     const text = n => ({ id: `op_${n}`, transform: { literal: 'x', target: [`b_${n}`] } });
     const m = { id: 'map_small', schemas: [{ document: 'udm_small', version: '0.1' }], inputs: [{ name: 'in', type: type('def_a') }], output: type('def_b'), operations: [] };
     const [a, b] = doc.definitions.map(d => d.type.object);
-    m.operations = edit({ a, b, m, copy, text, isCard: { equals: [{ from: 'in', path: ['a_kind'] }, { literal: 'CARD' }] } }) ?? ['kind', 'card', 'iban', 'bic', 'note'].map(copy);
+    m.operations = edit({ a, b, doc, m, copy, text, isCard: { equals: [{ from: 'in', path: ['a_kind'] }, { literal: 'CARD' }] } }) ?? ['kind', 'card', 'iban', 'bic', 'note'].map(copy);
+    for (const [o, id] of [[a, 'def_ka'], [b, 'def_kb']]) if (o.limits) { // "limits" puts constraints on the kind
+      doc.definitions.push({ id, type: o.elements[0].type, constraints: o.limits }); o.elements[0].type = { ref: { definition: id } }; delete o.limits;
+    }
     return check({ ...load('.'), udm: [doc], bmdls: [{ id: 'bmdl_small', version: '0.1', mappings: [m] }] });
   };
   const gives = (what, edit, ...patterns) => {
@@ -1019,9 +1136,9 @@ if (process.argv.includes('--test')) {
   gives('an element in two options', ({ a, copy, text }) => { a.composition[0].options[0] = ['a_iban']; return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf: a_iban is in more than one option/);
   gives('no "required"', ({ a, copy, text }) => { delete a.composition[0].required; return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf: "required" must be/);
   gives('another kind of composition', ({ a }) => { a.composition.push({ kind: 'sequence' }); }, /^info: def_a: composition "sequence" is not supported/);
-  gives('a missing source value has a default', ({ a, b }) => { a.elements[4].default = ''; b.elements[4].required = true; });
+  gives('a source default is mentioned, not assumed', ({ a, b }) => { a.elements[4].default = ''; b.elements[4].required = true; }, /^warning: .*b_note: optional source, required target; the schema declares the default "", but this does not use it/);
   gives('the same without a default', ({ b }) => { b.elements[4].required = true; }, /^warning: .*b_note: optional source, required target/);
-  gives('an empty target with a default', ({ b, copy, text }) => { b.elements[4].default = 'none'; return [copy('kind'), text('card')]; }, /b_note is optional and not mapped; its default is "none"/);
+  gives('an empty target with a default', ({ b, copy, text }) => { b.elements[4].default = 'none'; return [copy('kind'), text('card')]; }, /b_note is optional and not mapped; the schema declares the default "none"/);
   gives('a default of the wrong type', ({ a }) => { a.elements[4].default = 5; }, /^error: a_note: default 5 does not fit its type/);
   gives('a default on a required field', ({ a }) => { a.elements[0].default = 'CARD'; }, /^info: a_kind: has a default that is never used/);
 
@@ -1035,4 +1152,74 @@ if (process.argv.includes('--test')) {
   expect('error', 'reference', /part_s_customer_status of call_sapi is not available here/, d => { call(d, 'call_eapi').fills[0].inputs.status = { call: 'call_sapi', part: 'part_s_customer_status' }; });
   expect('error', 'syntax', /status of if_e_customer has no "schema"/, d => { delete face(d, 'if_e_customer').status.schema; });
   expect('error', 'syntax', /if_p_customer: has a status but no response or error/, d => { face(d, 'if_p_customer').messages.splice(1); });
+
+  // Literals, on the small schema: "b_kind" gets another type or limit.
+  const limited = (literal, builtin, constraints, ...patterns) => gives(`literal ${JSON.stringify(literal)} into ${builtin}${constraints ? ` with ${constraints.map(c => c.kind)}` : ''}`, ({ b, copy, text }) => {
+    b.elements[0].type = { builtin }; b.limits = constraints;
+    return [{ id: 'op_kind', transform: { literal, target: ['b_kind'] } }, copy('note'), text('card')];
+  }, ...patterns);
+  const bad = text => new RegExp(`^warning: op_kind: b_kind: .*${text} \\[literalValue\\]$`);
+  limited('X', 'string', [{ kind: 'enum', value: ['A', 'B'] }], bad('"X" is not one of A, B'));
+  limited('A', 'string', [{ kind: 'enum', value: ['A', 'B'] }]);
+  limited('LONG', 'string', [{ kind: 'maxLength', value: 2 }], bad('is longer than 2 characters'));
+  limited('', 'string', [{ kind: 'minLength', value: 1 }], bad('is shorter than 1 characters'));
+  limited('\u{1F600}\u{1F600}', 'string', [{ kind: 'maxLength', value: 2 }]);
+  limited(150, 'integer', [{ kind: 'maximum', value: 100 }], bad('150 is more than 100'));
+  limited(-1, 'integer', [{ kind: 'minimum', value: 0 }], bad('-1 is less than 0'));
+  limited('x1', 'string', [{ kind: 'pattern', value: '[A-Z]+' }]);
+  limited(null, 'string', undefined, bad('null is not allowed'));
+  for (const [v, t] of [['2026-12-24', 'date'], ['2024-02-29', 'date'], ['10:30', 'time'], ['10:30:00Z', 'time'], ['2026-12-24T10:30:00+01:00', 'dateTime']]) limited(v, t);
+  for (const [v, t] of [['2026-13-99', 'date'], ['2026-02-29', 'date'], ['25:00', 'time'], ['2026-12-24', 'dateTime'], ['tomorrow', 'dateTime']]) limited(v, t, undefined, bad(`is not a valid ${t}`));
+  limited('ABC', 'integer', undefined, /b_kind: string does not fit integer \[typeMismatch\]/);
+  limited(1.5, 'float');
+  gives('null into a field that allows it', ({ b, copy, text }) => { b.elements[0].nullable = true; return [{ id: 'op_kind', transform: { literal: null, target: ['b_kind'] } }, copy('note'), text('card')]; });
+  gives('an accepted literal', ({ copy, text }) => [{ id: 'op_kind', accepted: [{ check: 'literalValue', reason: 'Billing allows it' }], transform: { literal: null, target: ['b_kind'] } }, copy('note'), text('card')], /^accepted: .*null is not allowed.*: Billing allows it/);
+  const fallback = literal => ({ b, copy, text }) => { b.elements[0].type = { builtin: 'string' }; b.limits = [{ kind: 'enum', value: ['A'] }]; return [{ id: 'op_kind', transform: { function: 'default', inputs: { value: { from: 'in', path: ['a_note'] }, fallback: { literal } }, when: ['missing'], target: ['b_kind'] } }, copy('note'), text('card')]; };
+  gives('a fallback outside the allowed values of the target', fallback('B'), bad('"B" is not one of A'));
+  gives('a fallback inside them', fallback('A'));
+  const compared = (test, literal, type, constraints) => ({ a, copy, text }) => {
+    a.elements[0].type = { builtin: type }; a.limits = constraints;
+    return [text('kind'), copy('note'), { id: 'op_if', if: { [test]: [{ from: 'in', path: ['a_kind'] }, { literal }] }, then: [text('card')], else: [text('iban'), text('bic')] }];
+  };
+  const addressTypes = [{ kind: 'enum', value: ['BILLING', 'DELIVERY'] }];
+  gives('comparison with a value outside the allowed ones', compared('equals', 'billing', 'string', addressTypes), /^warning: op_if: comparison with "billing", which is not one of BILLING, DELIVERY \[literalValue\]/);
+  gives('comparison with an allowed value', compared('equals', 'BILLING', 'string', addressTypes));
+  gives('comparison with a date', compared('lessThan', '2026-12-24', 'dateTime'), /comparison with "2026-12-24", which is not a valid dateTime/);
+  gives('comparison with a valid dateTime', compared('lessThan', '2026-12-24T00:00:00Z', 'dateTime'));
+
+  // Values described in words that fill an object, and the progress counts.
+  const customerObject = how => ({ b, doc, copy, text }) => {
+    b.elements[4] = { ...b.elements[4], required: true, type: { ref: { definition: 'def_c' } } };
+    doc.definitions.push({ id: 'def_c', type: { object: { elements: [{ id: 'c_name', name: 'name', role: 'property', required: true, nullable: false, type: { builtin: 'string' } }] } } });
+    return [copy('kind'), text('card'), { id: 'op_c', transform: { ...how, target: ['b_note'] } }];
+  };
+  const vague = /^info: op_c: b_note: described, not verifiable$/;
+  gives('an object described in words', customerObject({ instruction: 'Transform the customer.' }), vague);
+  gives('an object from an expression', customerObject({ language: 'x', expression: 'y' }), vague);
+  gives('an object from a custom function', customerObject({ function: 'acme' }), vague, /custom function "acme"/);
+  const counts = (what, edit, wanted) => {
+    assert.deepEqual(small(edit).progress.get('map_small'), { mapped: 0, some: 0, described: 0, missing: 0, skipped: 0, ...wanted }, what);
+    console.log(`ok  progress: ${what}`);
+  };
+  counts('an object described in words', customerObject({ instruction: 'x' }), { mapped: 2, described: 1 });
+  counts('everything copied', () => {}, { mapped: 5 });
+  counts('nothing mapped', () => [], { missing: 2 });
+  counts('one option in each branch', ({ copy, text, isCard }) => [copy('kind'), { id: 'op_if', if: isCard, then: [text('card')], else: [text('iban'), text('bic')] }], { mapped: 4 });
+  counts('in some cases, and left out', ({ m, copy, text, isCard }) => { m.notMapped = [{ target: ['b_note'], reason: 'x' }]; return [copy('kind'), { id: 'op_if', if: isCard, then: [text('card')] }]; }, { mapped: 1, some: 1, skipped: 1 });
+
+  // Accepting a warning on one pair of a field copy.
+  const pairs = (accepted, more) => ({ a, b }) => {
+    delete a.composition; delete b.composition;
+    for (const e of a.elements.slice(1)) e.required = false;
+    return [{ id: 'op_copy', accepted, map: { source: { from: 'in' }, fields: ['kind', 'card', 'iban', 'bic', 'note'].map(n => ({ source: [`a_${n}`], target: [`b_${n}`] })) } }, ...more ?? []];
+  };
+  const [left, right] = ['b_iban', 'b_bic'].map(n => new RegExp(`^warning: op_copy: ${n}: optional source`)), taken = /^accepted: op_copy: b_card: optional source.*: always sent$/;
+  const entry = { check: 'optionalToRequired', target: ['b_card'], reason: 'always sent' };
+  gives('accepted for one field of a copy', pairs([entry]), taken, left, right);
+  gives('accepted on a copy without a field', pairs([{ ...entry, target: undefined }]), /^error: op_copy: accepted "optionalToRequired" on a field copy has no "target"/, /b_card: optional source/, left, right);
+  gives('accepted for a field that is not in the copy', pairs([entry, { ...entry, target: ['b_gone'] }]), taken, left, right, /^info: .*accepted "optionalToRequired" for b_gone no longer applies/);
+  gives('a field named outside a copy', ({ copy, text }) => [{ ...copy('kind'), accepted: [entry] }, copy('note'), text('card')], /^error: op_kind: accepted "optionalToRequired" has a "target", which only a field copy needs/);
+
+  // A whole object of the same type can be copied without listing its fields.
+  gives('the short form of an object copy', ({ m }) => { m.output = { ...m.inputs[0].type }; return [{ id: 'op_all', map: { source: { from: 'in' } } }]; });
 }
