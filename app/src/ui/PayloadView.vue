@@ -16,7 +16,7 @@ const broken = computed(() => session.project.value?.broken.includes(doc.path));
 </template>
 <style scoped>
 .payload { display: flex; flex-direction: column; height: 100%; }
-pre { flex: 1; min-height: 0; margin: 0; padding: 10px 14px; overflow: auto; font: 12px/1.5 ui-monospace, Consolas, monospace; }
+pre { flex: 1; min-height: 0; margin: 0; padding: 10px 14px; overflow: auto; font: var(--text-small)/1.5 var(--code); }
 .broken { padding: 8px 14px; color: var(--error); border-bottom: 1px solid var(--line); }
 .note { padding: 14px; }
 </style>

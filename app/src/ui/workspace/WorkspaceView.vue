@@ -1,14 +1,22 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowReactive, useTemplateRef, watch } from 'vue';
+import { branchesOf, mappingCells, mappingText, signOf, type Cell } from '../../domain/cells';
+import { linesOf, linesOfRow, locate, markers, relationsOfRow, route, within, type Point, type Relation } from '../../domain/connections';
+import { describe } from '../../domain/describe';
+import { mappingsOf } from '../../domain/project';
 import { columns, firstExpanded, type Column } from '../../domain/workspace';
 import type { TreeNode } from '../../domain/tree';
-import { useSession, type Doc } from '../session';
+import { useSession, type Doc, type Mode } from '../session';
+import Icon from '../Icon.vue';
 import SplitHandle from '../SplitHandle.vue';
-import LayerColumn from './LayerColumn.vue';
+import ConnectionLines, { type DrawnLine } from './ConnectionLines.vue';
+import LayerColumn, { type RowState } from './LayerColumn.vue';
+import OperationCard, { type FieldName } from './OperationCard.vue';
 
 const { doc } = defineProps<{ doc: Doc }>();
-const session = useSession(), view = session.view(doc.id), box = ref<HTMLElement>();
-const WIDTH = 300, MIN = 220;
+const session = useSession(), { layout } = session, view = session.view(doc.id);
+const root = useTemplateRef('root'), box = useTemplateRef('box'), card = useTemplateRef('card');
+const WIDTH = { min: 300, max: 420 }, MIN = 220, GAP = 56, MIN_GAP = 44, MAPPING = { start: 280, max: 520, min: 120 };
 
 const workspace = computed(() => session.workspaceOf(doc) ?? { layers: [] });
 const shown = computed(() => columns(workspace.value, view.opened, view.hidden));
@@ -18,53 +26,380 @@ const heading = computed(() => {
   const m = session.mappingOf(doc);
   return m ? { kind: 'Mapping definition', version: m.doc.version, about: m.mapping.description } : { kind: 'Integration', version: session.unitOf(doc)?.integration?.doc.version, about: session.unitOf(doc)?.integration?.doc.description };
 });
-const select = (c: Column, n: TreeNode) => { view.selected = { column: c.id, key: n.key }; };
-async function toggle(key: string) {
-  const open = !view.opened.includes(key), layer = shown.value.find(c => c.view === key)?.layer;
-  view.opened = open ? [...view.opened, key] : view.opened.filter(k => k !== key);
-  // Focus would be lost with a closed column, so it goes to the layer that the column came from.
+
+// ---- what is related to what ----
+const relations = computed(() => session.relationsOfDoc(doc)), names = computed(() => session.namesOf(doc));
+const every = computed(() => columns(workspace.value, []));
+const parts = computed(() => every.value.flatMap(c => Object.keys(c.parts)));
+const marks = computed(() => markers(session.resultOf(doc)?.findings ?? [], relations.value, parts.value));
+/** A condition is one operation, however many branches it has. */
+const conditionOf = (list: Relation[]) => list.length > 1 ? branchesOf(list, find.value, names.value) : undefined;
+const counts = computed(() => {
+  const filled = new Map<string, number>(), read = new Map<string, number>(), add = (m: Map<string, number>, k: string) => m.set(k, (m.get(k) ?? 0) + 1);
+  for (const [target, list] of Map.groupBy(relations.value, r => r.target)) filled.set(target, conditionOf(list) ? 1 : list.length);
+  for (const r of relations.value) for (const k of new Set(r.sources.map(s => s.key))) add(read, k);
+  return { filled, read };
+});
+const row = computed(() => view.selected && 'key' in view.selected ? view.selected : undefined);
+const chosen = computed(() => view.selected && 'relation' in view.selected ? view.selected.relation : undefined);
+const ofRow = (columnId: string, key: string) => { const c = shown.value.find(x => x.id === columnId); return c ? relationsOfRow(relations.value, c, key) : []; };
+const related = computed(() => chosen.value ? relations.value.filter(r => r.id === chosen.value) : row.value ? ofRow(row.value.column, row.value.key) : undefined);
+const relatedLines = computed(() => {
+  const c = row.value && shown.value.find(x => x.id === row.value!.column);
+  return c ? linesOfRow(relations.value, c, row.value!.key) : related.value && linesOf(related.value);
+});
+const relatedIds = computed(() => relatedLines.value && new Set(relatedLines.value.map(l => l.id)));
+const relatedKeys = computed(() => new Set([...chosen.value ? related.value!.map(r => r.target) : [], ...relatedLines.value?.flatMap(l => [l.from, l.to]) ?? []]));
+const state = (key: string): RowState => ({ filled: counts.value.filled.get(key) ?? 0, read: counts.value.read.get(key) ?? 0, level: marks.value.levels.get(key), related: relatedKeys.value.has(key) });
+
+const filled = computed(() => session.filledOf(doc, relations.value, names.value)), find = computed(() => filled.value.find);
+const cell = computed(() => mappingCells(filled.value));
+
+const partNames = computed(() => new Map(workspace.value.layers.flatMap(l => l.contexts.flatMap(c => c.sections.flatMap(s => s.parts.map(p => [p.id, { label: p.label, place: [l.title, s.label, p.label].filter(Boolean).join(' · ') }] as const))))));
+function fieldName(key: string): FieldName {
+  const part = parts.value.find(p => within(key, p)) ?? key, p = partNames.value.get(part);
+  const path = key.slice(part.length + 1).split('/').filter(Boolean).map(id => names.value.get(id) ?? id).join(' / ');
+  return path ? { field: path, place: p?.place ?? part } : { field: p?.label ?? part, place: p?.place ?? '' };
+}
+
+// ---- drawing ----
+type Layer = InstanceType<typeof LayerColumn>;
+const layers = shallowReactive(new Map<string, Layer>());
+const keep = (id: string, el: unknown) => { if (el) { if (layers.get(id) !== el) layers.set(id, el as Layer); } else layers.delete(id); };
+const area = ref({ top: 0, height: 0, width: 0 });
+const measure = () => {
+  const tree = layers.get(shown.value[0]?.id)?.box(), width = box.value?.clientWidth ?? 0;
+  area.value = tree && box.value ? { top: tree.getBoundingClientRect().top - box.value.getBoundingClientRect().top, height: tree.clientHeight, width } : { ...area.value, width };
+};
+const observer = new ResizeObserver(measure);
+onMounted(() => { observer.observe(box.value!); measure(); });
+onBeforeUnmount(() => observer.disconnect());
+watch(() => layers.size, () => nextTick(measure));
+
+// The Mapping column belongs to the layers that something fills. At first it is shown where a mapping does that; a part
+// that is only passed on already says so.
+const receives = (c: Column) => relations.value.some(r => c.parts[r.part]);
+const standard = (c: Column) => relations.value.some(r => c.parts[r.part] && r.kind !== 'unchanged');
+const mappingOf = (c: Column) => receives(c) ? { shown: view.mapping[c.id]?.shown ?? standard(c), width: view.mapping[c.id]?.width ?? automatic.value.mapping } : undefined;
+const cellWidth = (c: Column) => { const m = mappingOf(c); return m?.shown ? m.width : 0; };
+const fieldsWidth = (c: Column) => view.widths[c.id] ?? automatic.value.fields;
+/** The outer edge moves the Mapping column first; the fields keep their width as long as possible. */
+function resize(c: Column, total: number) {
+  const m = cellWidth(c) ? Math.max(MAPPING.min, total - fieldsWidth(c)) : 0;
+  if (m) view.mapping[c.id] = { ...view.mapping[c.id], width: m };
+  if (!m || total - m !== fieldsWidth(c)) view.widths[c.id] = total - m;
+}
+function divide(c: Column, fields: number) {
+  const total = widthOf(c);
+  view.widths[c.id] = fields;
+  view.mapping[c.id] = { ...view.mapping[c.id], width: total - fields };
+}
+// Columns that nobody resized share the free width of the window. It depends only on the number of layers, so that
+// opening, hiding or resizing one column does not change the others.
+const automatic = computed(() => {
+  const n = workspace.value.layers.length || 1;
+  const free = area.value.width - GAP * (n - 1) - 10, filled = every.value.filter(standard).length, limit = (x: number, min: number, max: number) => Math.max(min, Math.min(max, Math.floor(x)));
+  // Descriptions need the width more than fields do.
+  const mapping = limit((free - n * (WIDTH.min + 40)) / (filled || 1), MAPPING.start, MAPPING.max);
+  return { mapping, fields: limit((free - filled * mapping) / n, WIDTH.min, WIDTH.max) };
+});
+const widthOf = (c: Column) => fieldsWidth(c) + cellWidth(c);
+const gapAfter = (c: Column) => c === shown.value.at(-1) ? tail.value : Math.max(MIN_GAP, view.gaps[c.id] ?? GAP);
+const edges = computed(() => {
+  let left = 0;
+  return shown.value.map(c => { const e = { left, right: left + widthOf(c) }; left = e.right + gapAfter(c); return e; });
+});
+/** The column of a field. A part that is open in its own column is connected there. */
+function columnOf(key: string) {
+  const part = parts.value.find(p => within(key, p));
+  if (!part) return undefined;
+  const all = shown.value.map((c, column) => ({ c, column, part })).filter(x => x.c.parts[part]);
+  return all.find(x => x.c.view) ?? all[0];
+}
+function point(key: string): Point | undefined {
+  const found = columnOf(key);
+  if (!found) return undefined;
+  const { c, column, part } = found;
+  // From the field itself outwards, to the first row that is visible.
+  const chain: string[] = [];
+  for (let k = key; k.length > part.length; k = k.slice(0, k.lastIndexOf('/'))) chain.push(k);
+  const at = layers.get(c.id)?.place([...chain, ...c.parts[part]]) ?? (c.view && key === part ? { y: 3 } : undefined);
+  return at && { column, ...at };
+}
+const allLines = computed(() => linesOf(relations.value));
+/** After the last column, space is needed only for lines that come back to it. */
+const tail = computed(() => allLines.value.some(l => { const at = columnOf(l.from)?.column; return at === shown.value.length - 1 && at === columnOf(l.to)?.column; }) ? 48 : 10);
+/** Lines go behind a column between two rows. Those to different targets keep a small distance. */
+const targets = computed(() => new Map([...new Set(allLines.value.map(l => l.to))].map((t, i) => [t, (i % 3 - 1) * 3])));
+const passAt = (target: string) => (column: number, y: number) => Math.max(3, Math.min(area.value.height - 3, (layers.get(shown.value[column].id)?.border(y) ?? y) + (targets.value.get(target) ?? 0)));
+const lines = computed((): DrawnLine[] => {
+  const mode = layout.connections;
+  if (mode === 'hide') return [];
+  const drawn = allLines.value.flatMap(l => {
+    const mine = relatedIds.value?.has(l.id);
+    if (mode === 'focus' && !mine) return [];
+    const from = point(l.from), to = point(l.to);
+    // A line between two fields that are both scrolled away says nothing, unless it was asked for.
+    if (!from || !to || (from.edge && to.edge && !mine)) return [];
+    const left = to.column < from.column, a = edges.value[from.column], b = edges.value[to.column];
+    const ends = [{ ...from, x: left ? a.left - 4 : a.right + 4 }, { ...to, x: from.column === to.column || left ? b.right + 4 : b.left - 4 }];
+    return [{ ...l, path: route(from, to, edges.value, passAt(l.to)), ends }];
+  });
+  // Related lines are drawn last, on top of the others.
+  return drawn.sort((x, y) => Number(relatedIds.value?.has(x.id) ?? 0) - Number(relatedIds.value?.has(y.id) ?? 0));
+});
+
+// ---- which operation is selected ----
+function titleOf(r: Relation) {
+  const unit = session.unitOf(doc), m = unit && mappingsOf(unit).find(x => x.mapping.id === r.mapping);
+  return r.kind === 'unchanged' ? 'Passed on unchanged' : m && describe(r.operations, m.mapping, m.doc.mappings, names.value)?.title || r.operations.at(-1)!;
+}
+const shortName = (key: string) => fieldName(key).field.split(' / ').at(-1);
+function sentence(r: Relation) {
+  const [first, ...more] = r.sources.filter(s => s.role === 'value');
+  return `${titleOf(r)}${first ? `: ${shortName(first.key)}${more.length ? ` and ${more.length} more` : ''}` : ''} → ${shortName(r.target)}`;
+}
+const describeList = (list: Relation[], key: string) => list.length === 1 ? sentence(list[0]) : conditionOf(list) ? `Condition → ${shortName(list[0].target)}` : `${fieldName(key).field}: ${list.length} mappings`;
+const selection = computed(() => {
+  const list = related.value;
+  if (!list?.length) return undefined;
+  return describeList(list, row.value?.key ?? list[0].target);
+});
+/** A small button where the lines of a selected operation meet its target. A selection with many operations has none. */
+const nodes = computed(() => {
+  if (layout.connections === 'hide') return [];
+  const groups = Map.groupBy(related.value ?? [], r => r.target);
+  if (groups.size > 8) return [];
+  return [...groups].flatMap(([target, list]) => {
+    const p = point(target), source = list[0].sources[0], from = source && columnOf(source.key)?.column;
+    if (!p || (p.edge && !chosen.value)) return [];
+    const e = edges.value[p.column], before = from === undefined ? p.column > 0 : from < p.column;
+    const text = describeList(list, target);
+    return [{ target, list, text, icon: list.length === 1 ? signOf(list[0], find.value, names.value) : undefined, sign: list.length === 1 ? '' : conditionOf(list) ? 'if' : String(list.length), x: before ? e.left - 34 : e.right + 10, y: Math.max(12, Math.min(area.value.height - 12, p.y)) }];
+  });
+});
+
+// ---- selection and the card ----
+const open = ref<{ at: { x: number; y: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string } }>(), large = ref(false);
+const cardRelations = computed(() => open.value?.list ?? (open.value?.from ? ofRow(open.value.from.column, open.value.from.key) : relations.value));
+/** To the right of a place or, without room there, to the left of it, so that the card does not cover it. */
+function beside(left: number, right: number, y: number) {
+  const r = root.value!.getBoundingClientRect(), x = right - r.left + 12;
+  return { x: Math.max(8, x + 408 <= r.width ? x : left - r.left - 412), y: Math.max(42, Math.min(y - r.top, r.height * 0.45)) };
+}
+function select(c: Column, n: TreeNode) {
+  view.selected = { column: c.id, key: n.key };
+  if (open.value && !large.value) open.value = undefined;
+}
+function showOf(c: Column, n: TreeNode, el: HTMLElement) {
+  const r = el.closest('[data-column]')!.getBoundingClientRect(), y = el.getBoundingClientRect().top, found = ofRow(c.id, n.key);
+  view.selected = found.length === 1 ? { relation: found[0].id } : { column: c.id, key: n.key };
+  open.value = { at: beside(r.left, r.right, y), subject: n.label, from: { column: c.id, key: n.key } };
+  nextTick(() => card.value?.focus());
+}
+/** Selects the operation of a line. Its card opens from the button on the line. */
+async function choose(id: string) {
+  view.selected = { relation: id };
+  if (!large.value) open.value = undefined;
   await nextTick();
-  const column = [...box.value!.querySelectorAll<HTMLElement>('[data-column]')].find(e => e.dataset.column === (open ? `view:${key}` : layer));
-  if (open) column?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  root.value!.querySelector<HTMLElement>('.node')?.focus({ preventScroll: true });
+}
+/** A cell of the Mapping column: its operation, a choice between several, or the full text. */
+function showCell(c: Column, n: TreeNode, { relations: list, text, title }: Cell, el: HTMLElement) {
+  const r = el.closest('[data-column]')!.getBoundingClientRect(), y = el.getBoundingClientRect().top;
+  if (list.length === 1) return showRelation(list[0].id, r.left, r.right, y, el);
+  view.selected = { column: c.id, key: n.key };
+  open.value = { at: beside(r.left, r.right, y), subject: n.label, from: view.selected, list, back: el, ...!list.length && { note: { title: `${title}: ${n.label}`, text } } };
+  nextTick(() => card.value?.focus());
+}
+const textOf = (r: Relation) => mappingText([r], find.value, names.value, '…');
+function showList(list: Relation[], el: HTMLElement) {
+  const r = el.getBoundingClientRect(), at = whereIs(list[0].target);
+  // Beside the column of the target, so that the field stays visible.
+  const column = at && el.classList.contains('node') ? box.value!.querySelector(`[data-column="${CSS.escape(at.column)}"]`)!.getBoundingClientRect() : r;
+  const left = Math.min(r.left, column.left), right = Math.max(r.right, column.right);
+  if (list.length === 1) return showRelation(list[0].id, left, right, r.top, el);
+  if (!at) return;
+  view.selected = at;
+  open.value = { at: beside(left, right, r.top), subject: fieldName(at.key).field, from: at };
+  nextTick(() => card.value?.focus());
+}
+function showSelected(el: HTMLElement) {
+  if (related.value!.length === 1) return showList(related.value!, el);
+  const r = el.getBoundingClientRect();
+  open.value = { at: beside(r.left, r.left, r.bottom + 6), subject: fieldName(row.value!.key).field, from: row.value };
+  nextTick(() => card.value?.focus());
+}
+function showRelation(id: string, left: number, right: number, y: number, back?: HTMLElement) {
+  view.selected = { relation: id };
+  open.value = { at: beside(left, right, y), back };
+  nextTick(() => card.value?.focus());
+}
+const chooseInCard = (id?: string) => { view.selected = id ? { relation: id } : open.value?.from; };
+function closeCard() {
+  const back = open.value?.back;
+  if (back) {
+    // The operation stays selected.
+    open.value = undefined;
+    large.value = false;
+    nextTick(() => (back.isConnected ? back : root.value!.querySelector<HTMLElement>('.node, .selection'))?.focus({ preventScroll: true }));
+    return;
+  }
+  const from = open.value?.from ?? (chosen.value && whereIs(relations.value.find(r => r.id === chosen.value)?.target ?? ''));
+  open.value = undefined;
+  large.value = false;
+  // Back to where the card was opened, or to the field that the operation fills.
+  if (from) { view.selected = from; layers.get(from.column)?.reveal(from.key, []); }
+}
+watch(relations, all => { if (chosen.value && !all.some(r => r.id === chosen.value)) { view.selected = undefined; open.value = undefined; } });
+
+function whereIs(key: string) {
+  const part = parts.value.find(p => within(key, p)), all = shown.value.filter(c => part && c.parts[part]);
+  const c = all.find(x => x.view && key !== part) ?? all.find(x => !x.view);
+  return c && { column: c.id, key };
+}
+/** The rows that have to be open to show a field. */
+function aroundOf(key: string, c: Column) {
+  const part = parts.value.find(p => within(key, p))!, around = [...c.parts[part]];
+  for (let k = key; k.length > part.length; k = k.slice(0, k.lastIndexOf('/'))) around.push(k.slice(0, k.lastIndexOf('/')));
+  return around.filter(k => k !== key);
+}
+const said = ref('');
+watch(chosen, () => { said.value = chosen.value ? selection.value ?? '' : ''; });
+/** Scrolls the columns so that the fields of the selection are side by side. Only this action does that. */
+async function together() {
+  const start = row.value?.key ?? related.value?.[0]?.target;
+  if (!start) return;
+  const byColumn = Map.groupBy([...new Set([start, ...relatedKeys.value])].filter(k => columnOf(k)), k => columnOf(k)!.column), first = columnOf(start)!.column;
+  for (const [i, keys] of byColumn) await layers.get(shown.value[i].id)?.open(keys.flatMap(k => aroundOf(k, shown.value[i])));
+  const values = new Set(relatedLines.value?.filter(l => l.role === 'value').flatMap(l => [l.from, l.to]));
+  const at = point(start), anchor = layers.get(shown.value[first].id)!;
+  const y = at && !at.edge ? at.y : anchor.bring([start], area.value.height / 2);
+  for (const [i, keys] of byColumn) if (i !== first) layers.get(shown.value[i].id)?.bring(keys, y, keys.filter(k => values.has(k)));
+  const used = [...byColumn.keys()], left = edges.value[Math.min(...used)].left, right = edges.value[Math.max(...used)].right, el = box.value!;
+  if (left < el.scrollLeft) el.scrollLeft = left;
+  else if (right > el.scrollLeft + el.clientWidth) el.scrollLeft = Math.min(left, right - el.clientWidth);
+  said.value = `Related fields shown in ${byColumn.size} ${byColumn.size === 1 ? 'column' : 'columns'}`;
+}
+/** Shows a field wherever it is: in a hidden layer, a closed object or a part of the workspace that is scrolled away. */
+async function goTo(key: string, choose = true) {
+  const part = parts.value.find(p => within(key, p)), layer = every.value.find(c => part && c.parts[part]);
+  if (!part || !layer) return;
+  view.hidden = view.hidden.filter(id => id !== layer.id);
+  await nextTick();
+  const at = whereIs(key);
+  if (!at) return;
+  if (choose) view.selected = at;
+  box.value!.querySelector(`[data-column="${CSS.escape(at.column)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  await layers.get(at.column)?.reveal(key, aroundOf(key, shown.value.find(c => c.id === at.column)!));
+}
+async function goToField(key: string) {
+  large.value = false;
+  open.value = undefined;
+  await goTo(key);
+}
+watch(session.wanted, async w => {
+  if (w?.doc !== doc.id) return;
+  session.wanted.value = undefined;
+  const at = locate(w.finding, relations.value, parts.value);
+  if (!at?.key) return;
+  open.value = undefined;
+  await goTo(at.key);
+  const r = document.activeElement?.getBoundingClientRect();
+  if (at.relation && r) showRelation(at.relation, r.left, r.right, r.top);
+}, { immediate: true });
+
+async function toggle(key: string) {
+  const opening = !view.opened.includes(key), layer = shown.value.find(c => c.view === key)?.layer;
+  view.opened = opening ? [...view.opened, key] : view.opened.filter(k => k !== key);
+  await nextTick();
+  const column = [...box.value!.querySelectorAll<HTMLElement>('[data-column]')].find(e => e.dataset.column === (opening ? `view:${key}` : layer));
+  if (opening) column?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  // Focus would be lost with a closed column, so it goes to the layer that the column came from.
   else if (document.activeElement === document.body) (column ?? box.value!).querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus();
 }
 const toggleLayer = (id: string) => { view.hidden = view.hidden.includes(id) ? view.hidden.filter(x => x !== id) : [...view.hidden, id]; };
+const modes: { mode: Mode; label: string; title: string }[] = [
+  { mode: 'all', label: 'All', title: 'Show all connections' },
+  { mode: 'focus', label: 'Focus', title: 'Show only the connections of what is selected' },
+  { mode: 'hide', label: 'Hide', title: 'Show no connections' },
+];
 </script>
 <template>
-  <div class="workspace">
-    <div class="bar">
+  <div ref="root" class="workspace">
+    <div class="bar" :inert="large">
       <h1 class="cut">{{ session.titleOf(doc) }}</h1>
       <span class="muted">{{ heading.kind }} {{ heading.version }}</span>
-      <span class="muted cut about" :title="heading.about">{{ heading.about }}</span>
+      <span v-if="!selection" class="muted cut about" :title="heading.about">{{ heading.about }}</span>
+      <span v-else class="about">
+        <button class="selection cut" :title="`Show the mapping. ${selection}`" @click="showSelected($event.currentTarget as HTMLElement)">{{ selection }}</button>
+        <button class="bordered" title="Scroll the columns so that the connected fields are visible together" @click="together">Reveal related fields</button>
+      </span>
+      <span class="hidden" role="status">{{ said }}</span>
+      <fieldset class="modes">
+        <legend class="hidden">Connections</legend>
+        <span aria-hidden="true" class="muted">Connections</span>
+        <label v-for="m in modes" :key="m.mode" :title="m.title" :class="{ on: layout.connections === m.mode }"><input v-model="layout.connections" class="hidden" type="radio" :name="`connections-${doc.id}`" :value="m.mode" />{{ m.label }}</label>
+      </fieldset>
       <details @keydown.esc="($event.currentTarget as HTMLDetailsElement).open = false">
-        <summary>Layers<template v-if="view.hidden.length"> ({{ view.hidden.length }} hidden)</template></summary>
-        <fieldset>
+        <summary><Icon name="chevron" />Layers<template v-if="view.hidden.length"> ({{ view.hidden.length }} hidden)</template></summary>
+        <fieldset class="layers">
           <legend class="hidden">Visible layers</legend>
           <label v-for="l in workspace.layers" :key="l.id"><input type="checkbox" :checked="!view.hidden.includes(l.id)" @change="toggleLayer(l.id)" /> {{ l.title }} <span class="muted">{{ l.contexts[0]?.title }}</span></label>
         </fieldset>
       </details>
     </div>
-    <div ref="box" class="columns">
+    <div ref="box" class="columns" :inert="large">
+      <ConnectionLines v-if="lines.length" :style="{ top: `${area.top}px` }" :lines :width="(edges.at(-1)?.right ?? 0) + 48" :height="area.height" :related="relatedIds" :chosen @choose="choose" />
       <template v-for="c in shown" :key="c.id">
-        <div class="column" :data-column="c.id" :style="{ width: `${view.widths[c.id] ?? WIDTH}px` }">
-          <LayerColumn v-model:expanded="view.expanded[c.id]" :column="c" :opened="view.opened" :selected="view.selected?.column === c.id ? view.selected.key : undefined" @select="select(c, $event)" @toggle="toggle" />
+        <div class="column" :data-column="c.id" :style="{ width: `${widthOf(c)}px` }">
+          <LayerColumn
+            :ref="el => keep(c.id, el)" v-model:expanded="view.expanded[c.id]" :column="c" :opened="view.opened" :state :cell :mapping="mappingOf(c)" :width="fieldsWidth(c)" :selected="row?.column === c.id ? row.key : undefined"
+            @select="select(c, $event)" @toggle="toggle" @card="(n, el) => showOf(c, n, el)" @cell="(n, x, el) => showCell(c, n, x, el)" @mapping="view.mapping[c.id] = { ...view.mapping[c.id], shown: $event }" @divide="divide(c, $event)"
+          />
         </div>
-        <div class="gutter"><SplitHandle :model-value="view.widths[c.id] ?? WIDTH" :label="`Width of ${c.title}${c.subtitle ? `, ${c.subtitle}` : ''}`" :min="MIN" @update:model-value="view.widths[c.id] = $event" /></div>
+        <div class="gutter" :style="{ width: `${gapAfter(c)}px` }">
+          <SplitHandle :model-value="widthOf(c)" :label="`Width of ${c.title}${c.subtitle ? `, ${c.subtitle}` : ''}`" :min="cellWidth(c) ? MIN + MAPPING.min : MIN" :max="cellWidth(c) ? 1800 : 900" @update:model-value="resize(c, $event)" />
+          <SplitHandle v-if="c !== shown.at(-1)" class="gap" :model-value="gapAfter(c)" :label="`Space for connections after ${c.title}${c.subtitle ? `, ${c.subtitle}` : ''}`" :min="MIN_GAP" :max="800" @update:model-value="view.gaps[c.id] = $event" />
+        </div>
       </template>
+      <button v-for="n in nodes" :key="n.target" class="node" :style="{ left: `${n.x}px`, top: `${area.top + n.y - 12}px` }" :aria-label="`Show the ${n.sign === 'if' ? 'if and else branches' : 'mapping'}. ${n.text}`" :title="n.text" @click="showList(n.list, $event.currentTarget as HTMLElement)"><Icon v-if="n.icon" :name="n.icon" /><span v-else aria-hidden="true">{{ n.sign }}</span></button>
     </div>
+    <OperationCard v-if="open" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :subject="open.subject" :at="open.at" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
   </div>
 </template>
 <style scoped>
-.workspace { display: flex; flex-direction: column; height: 100%; }
-.bar { display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 34px; flex: none; border-bottom: 1px solid var(--line); }
+.workspace { position: relative; display: flex; flex-direction: column; height: 100%; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); height: var(--bar-height); flex: none; border-bottom: 1px solid var(--line); }
 .bar > * { white-space: nowrap; }
-.about { flex: 1; }
+.about { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
+.muted.about { display: block; }
+.selection { color: var(--accent); }
+.about .bordered { flex: none; }
+.node { position: absolute; z-index: 2; width: 24px; height: 24px; padding: 0; border: 1px solid var(--accent); border-radius: 50%; background: var(--raised); color: var(--accent); font-weight: var(--strong); line-height: 1; }
+.node:hover:not(:disabled) { background: var(--selected); }
+.node svg { display: block; margin: auto; }
 details { position: relative; }
-summary { cursor: pointer; padding: 3px 6px; border-radius: 4px; }
+summary { display: flex; align-items: center; gap: 2px; height: var(--control-height); padding: 0 8px 0 4px; border-radius: var(--radius); cursor: pointer; list-style: none; }
+summary::-webkit-details-marker { display: none; }
+summary svg { width: 14px; height: 14px; color: var(--muted); }
+[open] > summary svg { transform: rotate(90deg); }
 summary:hover { background: var(--hover); }
-fieldset { position: absolute; right: 0; top: 100%; z-index: 5; display: grid; gap: 2px; margin: 4px 0 0; padding: 8px 12px; background: var(--raised); border: 1px solid var(--control); border-radius: 6px; box-shadow: 0 4px 16px #0003; }
+fieldset { margin: 0; padding: 0; border: 0; }
+.layers { position: absolute; right: 0; top: 100%; z-index: 5; display: grid; gap: 2px; margin: 4px 0 0; padding: 8px 12px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
 label { display: flex; align-items: center; gap: 6px; min-height: 26px; }
-.columns { display: flex; flex: 1; min-height: 0; overflow: auto hidden; background: var(--panel); }
-.column { flex: none; height: 100%; }
-.gutter { flex: none; width: 48px; display: flex; }
+.modes { display: flex; align-items: center; }
+.modes span { margin-right: 6px; }
+.modes label { position: relative; padding: 0 9px; min-height: var(--control-height); border: 1px solid var(--control); margin-left: -1px; cursor: pointer; }
+.modes label:first-of-type { border-radius: var(--radius) 0 0 var(--radius); }
+.modes label:last-of-type { border-radius: 0 var(--radius) var(--radius) 0; }
+.modes label:not(.on):hover { background: var(--hover); }
+.modes .on { background: var(--selected); font-weight: var(--strong); }
+.modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
+.columns { position: relative; display: flex; flex: 1; min-height: 0; overflow: auto hidden; background: var(--canvas); }
+/* Solid and above the lines, so that nothing is drawn over a field or takes a click from it. */
+.column { background: var(--bg); position: relative; z-index: 1; flex: none; height: 100%; }
+.gutter { position: relative; z-index: 1; flex: none; display: flex; pointer-events: none; }
+.gap { margin-left: auto; border-left: 0; border-right: 1px solid var(--line); }
+.gutter > * { pointer-events: auto; }
 </style>

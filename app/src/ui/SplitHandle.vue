@@ -24,5 +24,5 @@ function key(e: KeyboardEvent) {
 </template>
 <style scoped>
 .handle { width: 7px; flex: none; cursor: col-resize; touch-action: none; border-left: 1px solid var(--line); }
-.handle:hover, .handle:focus-visible { background: var(--selected); border-left-color: var(--accent); }
+.handle:hover, .handle:focus-visible { background: var(--selected); border-color: var(--accent); }
 </style>

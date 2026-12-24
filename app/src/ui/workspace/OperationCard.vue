@@ -1,0 +1,115 @@
+<script setup lang="ts">
+// The card of one operation, or a choice between the operations of a field. It grows and shrinks as the same element,
+// so its state, its scroll position and the architect's place in the workspace stay.
+import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
+import type { Branch } from '../../domain/cells';
+import type { Relation } from '../../domain/connections';
+import { describe, findingText } from '../../domain/describe';
+import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { mappingsOf } from '../../domain/project';
+import Icon from '../Icon.vue';
+import { useSession, type Doc } from '../session';
+
+export interface FieldName { field: string; place: string }
+const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, subject, at } = defineProps<{
+  doc: Doc; relations: Relation[]; chosen?: string; names: Map<string, string>; findings: Map<string, Finding[]>;
+  fieldName: (key: string) => FieldName; titleOf: (r: Relation) => string; textOf: (r: Relation) => string; note?: { title: string; text: string }; branches?: Branch[]; subject?: string; at: { x: number; y: number };
+}>();
+const large = defineModel<boolean>('large', { required: true });
+const emit = defineEmits<{ close: []; choose: [relation: string | undefined]; field: [key: string]; together: [] }>();
+const session = useSession(), box = useTemplateRef('box');
+
+const relation = computed(() => relations.find(r => r.id === chosen));
+const unit = computed(() => session.unitOf(doc));
+const found = computed(() => unit.value && mappingsOf(unit.value).find(m => m.mapping.id === relation.value?.mapping));
+const about = computed(() => relation.value && found.value && describe(relation.value.operations, found.value.mapping, found.value.doc.mappings, names));
+const uses = computed(() => found.value && doc.kind === 'integration' ? session.usesOf(found.value.path, found.value.mapping.id) : 0);
+const heading = computed(() => relation.value ? titleOf(relation.value) : note?.title ?? (branches ? `Condition for ${fieldName(branches[0].relation.target).field.split(' / ').at(-1)}` : `Mappings of ${subject}`));
+// The other fields of the same copy.
+const others = computed(() => relation.value ? relations.filter(r => r.part === relation.value!.part && r.operations.join() === relation.value!.operations.join() && r !== relation.value && r.operations.length) : []);
+const byRole = (role: string) => relation.value?.sources.filter(s => s.role === role) ?? [];
+const notes = computed(() => findings.get(relation.value?.id ?? '') ?? []);
+
+const focus = async () => { await nextTick(); box.value?.focus({ preventScroll: true }); };
+watch(() => [chosen, subject], () => { box.value?.scrollTo(0, 0); });
+defineExpose({ focus });
+const pick = (id?: string) => { emit('choose', id); focus(); };
+const escape = () => { if (large.value) large.value = false; else emit('close'); };
+const fields = ref(false);
+</script>
+<template>
+  <div class="card" :class="{ large }" role="dialog" :aria-label="heading" :style="large ? {} : { left: `${at.x}px`, top: `${at.y}px`, maxHeight: `calc(100% - ${at.y + 8}px)` }" @keydown.esc.stop="escape">
+    <header>
+      <button v-if="relation && subject && relations.length > 1" class="icon" aria-label="Back to the list" title="Back to the list" @click="pick()"><Icon name="chevron" class="back" /></button>
+      <h2 class="cut">{{ heading }}</h2>
+      <button v-if="relation && !large" class="icon" aria-label="Reveal related fields" title="Reveal related fields" @click="emit('together')"><Icon name="together" /></button>
+      <button class="icon" :aria-expanded="large" :aria-label="large ? 'Collapse the card' : 'Expand the card'" :title="large ? 'Collapse' : 'Expand'" @click="large = !large"><Icon :name="large ? 'smaller' : 'larger'" /></button>
+      <button class="icon" aria-label="Close the card" title="Close" @click="emit('close')"><Icon name="close" /></button>
+    </header>
+    <div ref="box" class="content" tabindex="-1">
+      <p v-if="!relation && note">{{ note.text }}</p>
+      <ol v-else-if="!relation && branches" class="choice" aria-label="Branches, of which one is used">
+        <li v-for="b in branches" :key="b.relation.id"><button @click="pick(b.relation.id)"><strong class="word">{{ b.word }}</strong> {{ b.test }} → {{ b.text }}</button></li>
+      </ol>
+      <ul v-else-if="!relation" class="choice">
+        <li v-for="r in relations" :key="r.id"><button @click="pick(r.id)"><strong>{{ titleOf(r) }}</strong> <span class="muted">{{ fieldName(r.target).field.split(' / ').at(-1) }}</span> {{ textOf(r) }}</button></li>
+      </ul>
+      <template v-else>
+        <p v-if="about?.about">{{ about.about }}</p>
+        <dl>
+          <dt>Fills</dt>
+          <dd><button class="field" @click="emit('field', relation.target)">{{ fieldName(relation.target).field }}</button> <span class="muted">{{ fieldName(relation.target).place }}</span></dd>
+          <template v-if="byRole('value').length">
+            <dt>From</dt>
+            <dd v-for="s in byRole('value')" :key="s.key"><button class="field" @click="emit('field', s.key)">{{ fieldName(s.key).field }}</button> <span class="muted">{{ fieldName(s.key).place }}</span></dd>
+          </template>
+          <template v-if="byRole('condition').length">
+            <dt>Depends on</dt>
+            <dd v-for="s in byRole('condition')" :key="s.key"><button class="field" @click="emit('field', s.key)">{{ fieldName(s.key).field }}</button> <span class="muted">{{ fieldName(s.key).place }}</span></dd>
+          </template>
+          <template v-if="about?.when.length"><dt>Only when</dt><dd v-for="w in about.when" :key="w">{{ w }}</dd></template>
+          <template v-for="f in about?.facts" :key="f.label"><dt>{{ f.label }}</dt><dd>{{ f.text }}</dd></template>
+          <template v-if="relation.via.length"><dt>Read through</dt><dd>{{ relation.via.join(', ') }}</dd></template>
+          <template v-if="found"><dt>Mapping</dt><dd>{{ found.mapping.name ?? found.mapping.id }}<span v-if="uses > 1" class="muted"> · used in {{ uses }} places</span></dd></template>
+        </dl>
+        <p v-if="relation.kind === 'unchanged'">The whole part is passed on as it is. No rule is written for its fields.</p>
+        <ul v-if="notes.length" class="notes"><li v-for="n in notes" :key="n.message" :class="n.severity"><strong>{{ { error: 'Error', warning: 'Warning', accepted: 'Accepted', info: 'Note' }[n.severity] }}:</strong> {{ findingText(n, names) }}</li></ul>
+        <details v-if="others.length" :open="fields" @toggle="fields = ($event.currentTarget as HTMLDetailsElement).open">
+          <summary>{{ others.length }} more {{ others.length === 1 ? 'field' : 'fields' }} in this copy</summary>
+          <ul class="choice"><li v-for="r in others" :key="r.id"><button @click="pick(r.id)">{{ r.sources[0] && `${fieldName(r.sources[0].key).field} → ` }}{{ fieldName(r.target).field }}</button></li></ul>
+        </details>
+        <template v-if="large && about">
+          <template v-if="about.around.length"><h3>Inside</h3><p v-for="a in about.around" :key="a">{{ a }}</p></template>
+          <template v-if="about.values.length"><h3>Named values</h3><dl><template v-for="v in about.values" :key="v.label"><dt>{{ v.label }}</dt><dd>{{ v.text }}</dd></template></dl></template>
+          <h3>In the file</h3>
+          <pre tabindex="0" role="region" aria-label="The operation in the file">{{ JSON.stringify(about.source, null, 2) }}</pre>
+        </template>
+      </template>
+    </div>
+  </div>
+</template>
+<style scoped>
+.card { position: absolute; z-index: 4; display: flex; flex-direction: column; width: 400px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
+.card.large { inset: 10px; width: auto; }
+header { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--line); flex: none; }
+h2 { flex: 1; font-size: var(--text-title); }
+h3 { margin: 14px 0 4px; font-size: var(--text-body); font-weight: var(--strong); }
+.back { transform: rotate(180deg); }
+.content { padding: 10px 12px; overflow: auto; min-height: 0; overflow-wrap: anywhere; }
+.large .content { flex: 1; }
+.large .content > * { max-width: 900px; }
+dl { display: grid; grid-template-columns: minmax(70px, max-content) 1fr; gap: 4px 12px; margin: 6px 0; align-items: baseline; }
+dt { color: var(--muted); grid-column: 1; max-width: 130px; }
+dd { margin: 0; grid-column: 2; }
+.field { padding: 0 3px; margin-left: -3px; color: var(--accent); text-align: left; text-decoration: underline; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+.word { display: inline-block; }
+.word::first-letter { text-transform: uppercase; }
+.choice button { width: 100%; padding: 4px 8px; text-align: left; }
+.choice { margin: 0 -8px; }
+.notes { margin: 8px 0; display: grid; gap: 4px; }
+.error strong { color: var(--error); }
+.warning strong { color: var(--warning); }
+summary { cursor: pointer; padding: 4px 0; }
+pre { margin: 0; padding: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); font: var(--text-small)/1.5 var(--code); overflow: auto; }
+</style>

@@ -51,12 +51,15 @@ export interface LetValue extends Calculation { name: string }
 
 export type Condition = { [test: string]: unknown };
 
+/** A target that stays empty on purpose. */
+export interface Omission { target: string[]; reason: string }
+
 export interface Operation {
   id: string;
   description?: string;
   map?: { source: Operand; target?: string[]; fields?: { source: string[]; target: string[] }[] };
   transform?: Calculation & { target: string[] };
-  forEach?: { source: Operand; as: string; target: string[]; let?: LetValue[]; operations: Operation[] };
+  forEach?: { source: Operand; as: string; target: string[]; let?: LetValue[]; operations: Operation[]; notMapped?: Omission[] };
   use?: { mapping: string; inputs: Record<string, Operand>; target?: string[] };
   if?: Condition;
   then?: Operation[];
@@ -73,6 +76,7 @@ export interface Mapping {
   output: DefinitionRef;
   let?: LetValue[];
   operations: Operation[];
+  notMapped?: Omission[];
 }
 
 export interface BmdlDocument { id: string; version: string; name?: string; mappings: Mapping[] }

@@ -7,5 +7,6 @@ export default defineConfig({
   testDir: 'tests/ui',
   fullyParallel: true,
   use: { baseURL: 'http://localhost:4179', viewport: { width: 1440, height: 860 }, launchOptions: { ...existsSync(chromium) && { executablePath: chromium } } },
-  webServer: { command: 'npx vite --port 4179 --strictPort', url: 'http://localhost:4179', reuseExistingServer: true },
+  // The built application, so that a running development server is not in the way.
+  webServer: { command: 'npx vite build && npx vite preview --port 4179 --strictPort', url: 'http://localhost:4179', reuseExistingServer: true },
 });

@@ -45,6 +45,6 @@ function choose(node: TreeNode) {
   </section>
 </template>
 <style scoped>
-.explorer { display: flex; flex-direction: column; height: 100%; background: var(--panel); }
-h2 { padding: 8px 10px 4px; }
+.explorer { display: flex; flex-direction: column; height: 100%; background: var(--chrome); }
+h2 { display: flex; align-items: center; height: var(--bar-height); padding: 0 var(--edge); flex: none; }
 </style>

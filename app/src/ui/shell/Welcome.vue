@@ -23,5 +23,5 @@ onMounted(async () => { last.value = await platform.lastFolder(); });
 main { padding: 40px; max-width: 640px; display: grid; gap: 14px; align-content: start; }
 h1 { font-size: 18px; }
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.actions button { padding: 5px 12px; }
+.actions button { min-height: 30px; padding: 0 12px; }
 </style>

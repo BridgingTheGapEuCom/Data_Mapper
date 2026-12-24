@@ -15,8 +15,8 @@ function choose(k: Kind) {
   </nav>
 </template>
 <style scoped>
-nav { display: flex; flex-direction: column; gap: 4px; padding: 6px; width: 46px; flex: none; border-right: 1px solid var(--line); background: var(--panel); }
-button.icon { width: 34px; height: 34px; color: var(--muted); }
-.on { color: var(--text) !important; background: var(--selected); box-shadow: inset 2px 0 var(--accent); }
+nav { display: flex; flex-direction: column; gap: 4px; padding: 6px; width: 46px; flex: none; border-right: 1px solid var(--line); background: var(--chrome); }
+button.icon { width: 34px; height: 34px; }
+button.on:not(:disabled) { color: var(--text); background: var(--active); box-shadow: inset 2px 0 var(--accent); }
 svg { width: 20px; height: 20px; }
 </style>

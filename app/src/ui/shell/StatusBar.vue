@@ -10,20 +10,21 @@ const progress = computed(() => (Object.keys(states) as State[]).filter(s => res
 </script>
 <template>
   <footer>
-    <template v-if="result">
+    <button v-if="result" :aria-expanded="session.layout.problems" title="Show or hide the problems" @click="session.layout.problems = !session.layout.problems">
       <span :class="{ error: count('error') }">{{ many(count('error'), 'error') }}</span>
       <span :class="{ warning: count('warning') }">{{ many(count('warning'), 'warning') }}</span>
       <span v-if="count('accepted')">{{ count('accepted') }} accepted</span>
       <span>{{ many(count('info'), 'note') }}</span>
-      <span class="cut">{{ progress }}</span>
-    </template>
+    </button>
+    <span v-if="result" class="cut">{{ progress }}</span>
     <span class="path cut">{{ session.active.value?.path }}</span>
     <span v-if="session.folder.value">Read-only</span>
   </footer>
 </template>
 <style scoped>
-footer { display: flex; align-items: center; gap: 14px; padding: 0 10px; height: 24px; flex: none; font-size: 12px; color: var(--muted); background: var(--panel); border-top: 1px solid var(--line); white-space: nowrap; }
-.error { color: var(--error); font-weight: 600; }
-.warning { color: var(--warning); font-weight: 600; }
+footer { display: flex; align-items: center; gap: 14px; padding: 0 var(--edge); height: 24px; flex: none; font-size: var(--text-small); color: var(--muted); background: var(--chrome); border-top: 1px solid var(--line); white-space: nowrap; }
+button { display: flex; gap: 14px; min-height: 22px; color: inherit; padding: 0 6px; margin-left: -6px; }
+.error { color: var(--error); font-weight: var(--strong); }
+.warning { color: var(--warning); font-weight: var(--strong); }
 .path { margin-left: auto; }
 </style>

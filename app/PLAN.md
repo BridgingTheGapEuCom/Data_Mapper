@@ -30,10 +30,26 @@ Updated after the review of the first plan. Phases 0 and 1 are built; the GUI is
 | --- | --- | --- |
 | 0. Foundation | Shared checker, project loading, view model, lineage | Built |
 | 1. Workspace | Shell, explorer, tabs, layers, messages, schema trees, own columns, resizing, themes | Built, to be reviewed |
-| 2a. Understand | Connections, All / Focus / Hide, selection, read-only operation card, diagnostics | After the review |
+| 2a. Understand | Connections, All / Focus / Hide, selection, read-only operation card, diagnostics | Built, waiting for review |
 | 2b. Edit | Mapping by dragging, by selection and by keyboard, undo and redo, saving | Later |
 
-Lineage is built and tested, but nothing on the screen uses it before phase 2a.
+How phase 2a works, to be judged with the examples:
+
+- A line takes the direct way and is drawn only between the columns. Columns are solid and above the lines, so that no line covers a field or takes a click from it, however many there are. A line goes behind a column at the border between two rows and comes out at the same height. Only a dot is an end.
+- Lines across the columns, a lane below them, and continuation arrows were tried on `complex_example` and rejected: they cover fields, make long detours, or look like ends.
+- Columns that nobody resized share the free width of the window, from 300 to 420 px. The space between them starts at 56 px.
+- A selected operation has a small button where its lines meet the target, and is named in the bar. Both open its card. A selection that fills more than 8 fields has no such buttons.
+- "Reveal related fields" is the only thing that scrolls several columns. When not all fields of a column fit, those that carry the value come first.
+- The space between two columns can be widened with the handle at its right edge.
+- A selected field shows the lines that start or end at it. What else an operation reads is shown when the operation is selected.
+- Solid lines carry a value; dashed lines are fields that a condition or a lookup reads.
+- A closed object stands for its fields. A triangle marks an end that is scrolled away. Without a selection, a line is not drawn when both ends are scrolled away.
+- A part that is passed on unchanged is one line for the whole part.
+- Lines explain relationships; the Mapping column explains the logic. `cells.ts` makes its text from the operations, with the names that the mapping uses, and evaluates nothing. It is shown where a mapping fills a layer, can be shown where data is only passed on, and is not there for pure inputs.
+- An operation is described once, at its own target: a loop or a reused mapping at its list or object. Fields inside a whole copy say only `↑ filled with …`. All branches of a condition are in one text. Named values follow after `where`.
+- The boundary between fields and mapping changes only their shares; the edge of the layer changes the Mapping column. Tab goes from a row to its cell.
+- All colours, text sizes and bar heights are tokens in `style.css`, with values of their own for each theme. Surfaces go from the canvas behind the columns to the cards. An icon before a mapping text shows the sort of operation; it never says more than the text.
+- Lines are not for assistive technology. Every row says what fills and reads it, and its button (also in the column header) opens the same card.
 
 ## For phase 2b
 

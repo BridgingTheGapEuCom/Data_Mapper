@@ -131,6 +131,8 @@ export interface Column {
   subtitle?: string;
   detail?: string;
   roots: TreeNode[];
+  /** For every part in this column: the rows that stand for it when a field is not visible, from the part outwards. */
+  parts: Record<string, string[]>;
   /** Set for a temporary column: the node it was opened from. */
   view?: string;
 }
@@ -146,16 +148,18 @@ export function columns(workspace: Workspace, opened: string[], hidden: string[]
   return workspace.layers.filter(l => !hidden.includes(l.id)).flatMap(layer => {
     const [first, ...more] = layer.contexts;
     const inside = (c: Context) => c.sections.flatMap(sectionNode);
+    const rowsOf = (s: Section, around: string[]) => s.parts.map(p => [p.id, [p.id, ...s.label === undefined ? [] : [s.id], ...around]] as [string, string[]]);
     const main: Column = {
       id: layer.id, layer: layer.id, title: layer.title,
       ...!more.length && { subtitle: first?.title, detail: first?.detail },
       roots: more.length ? layer.contexts.map(c => ({ key: c.id, kind: 'group', label: c.title, detail: c.detail, children: () => inside(c) })) : first ? inside(first) : [],
+      parts: Object.fromEntries(layer.contexts.flatMap(c => c.sections.flatMap(s => rowsOf(s, more.length ? [c.id] : [])))),
     };
     const views = layer.contexts.flatMap(c => c.sections.flatMap(s => [
-      { key: s.id, title: s.label, roots: s.parts.map(partNode) },
-      ...s.parts.map(p => ({ key: p.id, title: s.label ? `${s.label} · ${p.label}` : p.label, roots: partNode(p).children!() })),
+      { key: s.id, title: s.label, roots: s.parts.map(partNode), parts: s.parts.map(p => p.id) },
+      ...s.parts.map(p => ({ key: p.id, title: s.label ? `${s.label} · ${p.label}` : p.label, roots: partNode(p).children!(), parts: [p.id] })),
     ])).filter(v => opened.includes(v.key) && v.roots.length)
-      .map((v): Column => ({ id: `view:${v.key}`, layer: layer.id, title: layer.title, subtitle: v.title, detail: 'Opened in its own column', roots: v.roots, view: v.key }));
+      .map((v): Column => ({ id: `view:${v.key}`, layer: layer.id, title: layer.title, subtitle: v.title, detail: 'Opened in its own column', roots: v.roots, parts: Object.fromEntries(v.parts.map(p => [p, [p]])), view: v.key }));
     return [main, ...views];
   });
 }

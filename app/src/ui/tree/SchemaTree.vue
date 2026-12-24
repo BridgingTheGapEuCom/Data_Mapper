@@ -5,12 +5,14 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { rows, type Row, type TreeNode } from '../../domain/tree';
 import Icon from '../Icon.vue';
 
-const { roots, label, filter = '', selected } = defineProps<{ roots: TreeNode[]; label: string; filter?: string; selected?: string }>();
+/** "info" adds what the tree itself does not know about a row, for screen readers. */
+/** With a "cellWidth", every row has one more column of that width, in the slot "cell". */
+const { roots, label, filter = '', selected, info, cellWidth } = defineProps<{ roots: TreeNode[]; label: string; filter?: string; selected?: string; info?: (node: TreeNode) => { notes: string[]; tone?: string; cell?: string }; cellWidth?: number }>();
 const expanded = defineModel<string[]>('expanded', { required: true });
-const emit = defineEmits<{ select: [node: TreeNode]; matches: [count: number] }>();
+const emit = defineEmits<{ select: [node: TreeNode]; menu: [node: TreeNode, row: HTMLElement]; matches: [count: number] }>();
 
 const ROW = 28, SPARE = 8;
-const box = ref<HTMLElement>(), top = ref(0), height = ref(600), current = ref(selected);
+const box = ref<HTMLElement>(), top = ref(0), height = ref(600), bar = ref(0), current = ref(selected);
 const open = computed(() => new Set(expanded.value));
 const found = computed(() => rows(roots, open.value, filter));
 const list = computed(() => found.value.rows);
@@ -30,7 +32,7 @@ const shown = computed(() => {
   return list.value.map((row, i) => ({ row, i })).filter(({ i }) => (i >= from && i < to) || i === active.value);
 });
 
-const observer = new ResizeObserver(([e]) => { height.value = e.contentRect.height; });
+const observer = new ResizeObserver(([e]) => { height.value = e.contentRect.height; bar.value = box.value!.offsetWidth - box.value!.clientWidth; });
 onMounted(() => observer.observe(box.value!));
 onBeforeUnmount(() => observer.disconnect());
 
@@ -54,6 +56,30 @@ function click(row: Row) {
   emit('select', row.node);
 }
 
+const places = computed(() => new Map(list.value.map((r, i) => [r.node.key, i])));
+/** Where the first visible one of these rows is, from the top of the tree. A row that is scrolled away is at the edge. */
+function place(keys: string[]): { y: number; edge?: 'above' | 'below' } | undefined {
+  const i = keys.map(k => places.value.get(k)).find(n => n !== undefined);
+  if (i === undefined) return undefined;
+  const y = i * ROW + ROW / 2 - top.value;
+  return y < 0 ? { y: 3, edge: 'above' } : y > height.value ? { y: height.value - 3, edge: 'below' } : { y };
+}
+/** The border between two rows that is nearest to a height. */
+const border = (y: number) => Math.round((y + top.value) / ROW) * ROW - top.value;
+/**
+ * Scrolls so that these rows are visible, the first of them near a height. When they do not all fit, the "main" ones
+ * are shown, or as many of them as possible. Returns where the first one is then.
+ */
+function bring(keys: string[], y: number, main = keys): number {
+  const at = keys.map(k => places.value.get(k)).filter(i => i !== undefined), el = box.value!;
+  if (!at.length) return y;
+  const first = Math.min(...at) * ROW, end = (Math.max(...at) + 1) * ROW, h = el.clientHeight;
+  if (end - first > h && main.length && main.length < keys.length) return bring(main, y);
+  el.scrollTop = end - first > h ? first : Math.min(first, Math.max(end - h, first + ROW / 2 - y));
+  return first + ROW / 2 - el.scrollTop;
+}
+defineExpose({ bar, place, border, bring, box, focusRow: (key: string) => go(places.value.get(key) ?? -1) });
+
 let typed = '', timer = 0;
 function find(letter: string) {
   clearTimeout(timer);
@@ -63,6 +89,8 @@ function find(letter: string) {
   for (let k = 0; k < n; k++) if (list.value[(start + k) % n].node.label.toLowerCase().startsWith(typed)) return go((start + k) % n);
 }
 function key(e: KeyboardEvent) {
+  // A button in the row handles these itself.
+  if ((e.key === 'Enter' || e.key === ' ') && (e.target as HTMLElement).closest('button')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const i = active.value, row = list.value[i];
   if (!row) return;
@@ -84,25 +112,26 @@ function key(e: KeyboardEvent) {
   e.preventDefault();
   action();
 }
-const spoken = ({ node }: Row) => [node.label, node.detail, ...node.notes ?? []].filter(Boolean).join(', ');
+const spoken = ({ node }: Row) => [node.label, cellWidth && node.kind === 'part' ? undefined : node.detail, info?.(node).cell, ...node.notes ?? [], ...info?.(node).notes ?? []].filter(Boolean).join(', ');
 const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', text: '', required: '' };
 </script>
 
 <template>
-  <div ref="box" class="tree" role="tree" :aria-label="label" @scroll="top = box!.scrollTop" @keydown="key">
+  <div ref="box" class="tree" :class="{ cells: cellWidth }" :style="{ '--cell': `${cellWidth}px` }" role="tree" :aria-label="label" @scroll="top = box!.scrollTop" @keydown="key">
     <div class="space" role="none" :style="{ height: `${list.length * ROW}px` }">
       <div
-        v-for="{ row, i } in shown" :key="row.node.key" class="row" :class="row.node.kind" role="treeitem"
+        v-for="{ row, i } in shown" :key="row.node.key" class="row" :class="[row.node.kind, info?.(row.node).tone, { inner: row.expanded !== undefined }]" role="treeitem"
         :data-key="row.node.key" :tabindex="i === active ? 0 : -1" :aria-level="row.level" :aria-posinset="row.position" :aria-setsize="row.siblings"
         :aria-expanded="row.expanded" :aria-selected="row.node.key === selected" :aria-label="spoken(row)" :title="spoken(row)"
-        :style="{ top: `${i * ROW}px`, height: `${ROW}px`, paddingLeft: `${4 + (row.level - 1) * 14}px` }"
-        @click="click(row)" @dblclick="toggle(row)"
+        :style="{ '--level': row.level - 1, top: `${i * ROW}px`, height: `${ROW}px`, paddingLeft: `${4 + (row.level - 1) * 14}px` }"
+        @focusin="current = row.node.key" @click="click(row)" @dblclick="toggle(row)" @contextmenu="info && ($event.preventDefault(), click(row), emit('menu', row.node, $event.currentTarget as HTMLElement))"
       >
         <span class="twist" :class="{ open: row.expanded }" @click.stop="toggle(row)" @dblclick.stop><Icon v-if="row.expanded !== undefined" name="chevron" /></span>
         <span class="name cut">{{ row.node.label }}</span>{{ ' ' }}
         <span v-if="row.node.badges?.includes('required')" class="must" aria-hidden="true">*</span>
         <template v-for="b in row.node.badges" :key="b"><span v-if="marks[b]" class="mark" aria-hidden="true">{{ marks[b] }}</span></template>
-        <span v-if="row.node.detail" class="detail cut">{{ row.node.detail }}</span>
+        <span v-if="row.node.detail && !(cellWidth && row.node.kind === 'part')" class="detail cut">{{ row.node.detail }}</span>{{ ' ' }}
+        <span v-if="cellWidth" class="cell"><slot name="cell" :node="row.node" :active="i === active" /></span>
         <span class="action"><slot name="action" :node="row.node" /></span>
       </div>
     </div>
@@ -113,18 +142,30 @@ const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', text: '', required
 <style scoped>
 .tree { position: relative; overflow: hidden auto; flex: 1; min-height: 0; }
 .space { position: relative; }
+/* What fills a field has its own surface beside the schema, down to the end of the tree. */
+.cells { background: linear-gradient(to left, var(--logic) calc(var(--cell) + 59px), var(--line) 0 calc(var(--cell) + 60px), transparent 0); }
 .row { position: absolute; left: 0; right: 0; display: flex; align-items: center; gap: 4px; padding-right: 8px; cursor: default; user-select: none; }
+/* A line for each level that the row is inside of. */
+.row::before { content: ''; position: absolute; left: 13px; width: calc(var(--level) * 14px); height: 100%; background: repeating-linear-gradient(to right, var(--guide) 0 1px, transparent 1px 14px); pointer-events: none; }
 .row:hover { background: var(--hover); }
+.section:hover { background: linear-gradient(var(--hover), var(--hover)) var(--panel); }
 .row[aria-selected='true'] { background: var(--selected); box-shadow: inset 3px 0 var(--accent); }
-.section, .group { font-weight: 600; background: var(--panel); border-top: 1px solid var(--line); }
-.part .name { font-weight: 600; }
+.section { background: var(--panel); border-top: 1px solid var(--line); }
+.section .name, .group .name, .part .name { font-weight: var(--strong); }
+.field.inner .name { font-weight: var(--medium); }
+.related { box-shadow: inset 3px 0 var(--control); }
 .twist { width: 18px; height: 100%; display: inline-flex; align-items: center; justify-content: center; flex: none; color: var(--muted); }
+.twist svg { width: 14px; height: 14px; }
+.twist:hover { color: var(--text); }
 .twist.open svg { transform: rotate(90deg); }
 .name { flex: 0 1 auto; }
 .action { display: inline-flex; flex: none; margin-left: auto; }
 .detail + .action { margin-left: 0; }
+.cells .action { width: 48px; justify-content: flex-end; margin-left: 0; }
+.cell { display: flex; align-items: center; flex: 0 0 var(--cell); height: 100%; min-width: 0; margin-left: auto; }
+.detail + .cell { margin-left: 4px; }
 .must { color: var(--muted); flex: none; }
-.mark { font-size: 10px; line-height: 14px; padding: 0 3px; border: 1px solid var(--control); border-radius: 3px; color: var(--muted); flex: none; }
-.detail { color: var(--muted); font-size: 12px; font-weight: 400; margin-left: auto; flex: 0 1000 auto; padding-left: 6px; }
-.none { padding: 10px; }
+.mark { font-size: var(--text-mark); line-height: 14px; padding: 0 4px; border-radius: 3px; background: var(--active); color: var(--muted); flex: none; }
+.detail { color: var(--muted); font-size: var(--text-small); margin-left: auto; flex: 0 1000 auto; padding-left: 6px; }
+.none { padding: var(--edge); }
 </style>

@@ -8,6 +8,7 @@ import SplitHandle from './SplitHandle.vue';
 import { createSession, provideSession } from './session';
 import ActivityBar from './shell/ActivityBar.vue';
 import Explorer from './shell/Explorer.vue';
+import Problems from './shell/Problems.vue';
 import StatusBar from './shell/StatusBar.vue';
 import TabBar from './shell/TabBar.vue';
 import Welcome from './shell/Welcome.vue';
@@ -66,6 +67,7 @@ const views = { integration: WorkspaceView, mapping: WorkspaceView, schema: Sche
             <p class="muted">Choose an integration, mapping or schema in the project explorer.</p>
           </div>
         </div>
+        <Problems v-if="layout.problems && docs.active" />
       </main>
     </div>
     <StatusBar />
@@ -73,12 +75,18 @@ const views = { integration: WorkspaceView, mapping: WorkspaceView, schema: Sche
 </template>
 <style scoped>
 .app { display: flex; flex-direction: column; height: 100%; }
-header { display: flex; align-items: center; gap: 12px; height: 34px; flex: none; padding: 0 10px; border-bottom: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+header { display: flex; align-items: center; gap: 12px; height: var(--bar-height); flex: none; padding: 0 var(--edge); border-bottom: 1px solid var(--line); background: var(--chrome); white-space: nowrap; }
+header > .cut { padding-left: 12px; border-left: 1px solid var(--line); }
+header button, header label { color: var(--muted); }
+header button:hover { color: var(--text); }
+header select { color: var(--text); }
 header label { margin-left: auto; display: flex; align-items: center; gap: 6px; }
-.problem { display: flex; align-items: center; justify-content: space-between; padding: 4px 10px; color: var(--error); border-bottom: 1px solid var(--line); }
+.problem { display: flex; align-items: center; justify-content: space-between; padding: 4px var(--edge); color: var(--error); border-bottom: 1px solid var(--line); }
 .fill { flex: 1; min-height: 0; overflow: auto; }
 .body { display: flex; flex: 1; min-height: 0; }
-aside { display: flex; flex: none; }
+aside { display: flex; flex: none; background: var(--chrome); }
+/* The line is beside the editor, so that the handle does not look like a gap. */
+aside :deep(.handle) { border-left: 0; border-right: 1px solid var(--line); }
 .sidebar { flex: none; min-width: 0; }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .documents { position: relative; flex: 1; min-height: 0; }

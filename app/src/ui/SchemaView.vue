@@ -22,11 +22,11 @@ view.expanded.schema ??= roots.value.length === 1 ? [roots.value[0].key] : [];
 <template>
   <div class="schema">
     <div class="bar"><h1 class="cut">{{ session.titleOf(doc) }}</h1><span class="muted">Schema {{ schema?.version }}</span></div>
-    <TreePanel v-model:expanded="view.expanded.schema" class="tree-area" :roots :label="session.titleOf(doc)" :selected="view.selected?.key" @select="view.selected = { column: 'schema', key: $event.key }" />
+    <TreePanel v-model:expanded="view.expanded.schema" class="tree-area" :roots :label="session.titleOf(doc)" :selected="view.selected && 'key' in view.selected ? view.selected.key : undefined" @select="view.selected = { column: 'schema', key: $event.key }" />
   </div>
 </template>
 <style scoped>
 .schema { display: flex; flex-direction: column; height: 100%; }
-.bar { display: flex; align-items: center; gap: 10px; padding: 0 10px; height: 34px; flex: none; border-bottom: 1px solid var(--line); }
+.bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); height: var(--bar-height); flex: none; border-bottom: 1px solid var(--line); }
 .tree-area { max-width: 720px; width: 100%; border-right: 1px solid var(--line); }
 </style>

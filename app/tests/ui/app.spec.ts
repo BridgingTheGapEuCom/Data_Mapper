@@ -139,7 +139,8 @@ test.describe('schema trees', () => {
   test('everything works with the keyboard alone', async ({ page }) => {
     await invoice(page);
     await column(page, 'call_papi').getByRole('searchbox').focus();
-    for (let i = 0; i < 3; i++) await page.keyboard.press('Tab');
+    // Expand all, collapse all, the Mapping column and the tree; the other buttons need a selection.
+    for (let i = 0; i < 4; i++) await page.keyboard.press('Tab');
     const focused = page.locator(':focus');
     await expect(focused).toHaveAttribute('aria-label', /^Request/);
     await page.keyboard.press('ArrowDown');
@@ -155,9 +156,11 @@ test.describe('schema trees', () => {
     await page.keyboard.press('ArrowLeft');
     await page.keyboard.press('ArrowLeft');
     await expect(focused).toHaveAttribute('aria-expanded', 'false');
-    // One Tab leaves the tree: first its width, then the next layer.
+    // One Tab leaves the tree: first its width and the space after it, then the next layer.
     await page.keyboard.press('Tab');
-    await expect(focused).toHaveAttribute('role', 'separator');
+    await expect(focused).toHaveAttribute('aria-label', /^Width of Process API/);
+    await page.keyboard.press('Tab');
+    await expect(focused).toHaveAttribute('aria-label', /^Space for connections after Process API/);
     await page.keyboard.press('Tab');
     await expect(focused).toHaveAttribute('aria-label', /^Filter fields of CRM System API/);
   });

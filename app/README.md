@@ -14,7 +14,7 @@ Chrome and Edge can open a project folder. Other browsers can import a read-only
 
 | Folder | Content | May use |
 | --- | --- | --- |
-| `src/domain/` | Project files, checker, workspace layers, schema trees, lineage | Only itself and the checker |
+| `src/domain/` | Project files, checker, workspace layers, schema trees, lineage, connections, descriptions of operations, the Mapping column | Only itself and the checker |
 | `src/platform/` | Opening folders. `platform.ts` is the interface; `browser.ts` implements it | Domain types |
 | `src/ui/` | Vue components, and `session.ts` with the open documents and how they are shown | All of the above |
 

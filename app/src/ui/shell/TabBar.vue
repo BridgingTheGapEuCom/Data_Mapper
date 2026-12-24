@@ -36,11 +36,13 @@ async function key(e: KeyboardEvent, i: number) {
   </div>
 </template>
 <style scoped>
-.tabs { display: flex; align-items: center; height: 34px; flex: none; background: var(--panel); border-bottom: 1px solid var(--line); padding-right: 4px; }
+.tabs { display: flex; align-items: center; height: var(--bar-height); flex: none; background: var(--chrome); border-bottom: 1px solid var(--line); padding-right: 4px; }
 [role='tablist'] { display: flex; flex: 1; min-width: 0; height: 100%; overflow: auto hidden; scrollbar-width: none; }
 [role='tab'] { display: flex; align-items: center; gap: 6px; padding: 0 4px 0 10px; max-width: 240px; flex: none; border-right: 1px solid var(--line); cursor: default; color: var(--muted); }
-[role='tab'][aria-selected='true'] { background: var(--bg); color: var(--text); box-shadow: inset 0 2px var(--accent); }
-.close { display: inline-flex; padding: 4px; border-radius: 4px; }
-.close:hover { background: var(--hover); }
+[role='tab']:hover { background: var(--hover); }
+[role='tab'][aria-selected='true'] { background: var(--bg); color: var(--text); font-weight: var(--medium); box-shadow: inset 0 2px var(--accent), 0 1px var(--bg); }
+[aria-selected='true'] > svg { color: var(--accent); }
+.close { display: inline-flex; padding: 4px; border-radius: var(--radius); }
+.close:hover { background: var(--active); }
 svg { flex: none; }
 </style>

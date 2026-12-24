@@ -113,6 +113,10 @@ export class Schemas {
   }
 
   definition(id: string) { return this.definitions.get(id); }
+  /** The names of all elements and definitions, by ID. */
+  names() {
+    return new Map(this.docs.flatMap(d => d.definitions.flatMap(x => [[x.id, x.name ?? x.id] as const, ...('object' in x.type ? x.type.object.elements : []).map(e => [e.id, e.role === 'text' ? '(text)' : e.name] as const)])));
+  }
   document(id: string) { return this.docs.find(d => d.id === id); }
 }
 
