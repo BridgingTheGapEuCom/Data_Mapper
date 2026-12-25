@@ -1,6 +1,5 @@
 import { fileName } from '../project';
-import type { Definition } from '../formats';
-import type { Adapter, Choice, Decisions } from './adapter';
+import type { Adapter, Choice, Decisions, Found } from './adapter';
 import { areas, draftOf, drafts, LISTS, references, REMARKS, sameInAll, says } from './jsonDrafts';
 import { nameAt, Reader } from './jsonRead';
 import { write } from './jsonWrite';
@@ -26,7 +25,7 @@ function versions(sources: Sources): Choice[] | undefined {
   return draftOf(sources.placed.get(sources.main)!.parsed.value) || silent.every(p => sameInAll(p.parsed.value)) ? undefined : drafts.map(d => ({ key: d.value, label: d.label }));
 }
 
-function read(sources: Sources, chosen: Set<string>, report: Report, { picked }: Decisions): Definition[] {
+function read(sources: Sources, chosen: Set<string>, report: Report, { picked }: Decisions): Found {
   const main = sources.main, root = sources.placed.get(main)!.parsed.value;
   for (const [place, { parsed }] of sources.placed) {
     const own = draftOf(parsed.value);
@@ -42,7 +41,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
     for (const k of ['description', ...REMARKS]) look.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false);
   }
   reader.run();
-  return reader.definitions;
+  return { definitions: reader.definitions };
 }
 
 export const jsonSchema: Adapter = {

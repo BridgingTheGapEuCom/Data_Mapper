@@ -2,7 +2,7 @@
 // A schema in another format, as a copy for somebody else. The project does not change.
 import { computed, ref, useTemplateRef, onMounted, watch } from 'vue';
 import { pathName } from '../../domain/create';
-import { adapters } from '../../domain/convert/convert';
+import { adapters as all } from '../../domain/convert/convert';
 import type { FormatId } from '../../domain/convert/adapter';
 import { isBlocked, type Conversion } from '../../domain/convert/report';
 import { fileName, originalsOf } from '../../domain/project';
@@ -13,6 +13,8 @@ import { useWork } from './work';
 const { doc } = defineProps<{ doc: Doc }>();
 const session = useSession(), { platform } = session, first = useTemplateRef('first');
 const schema = computed(() => session.project.value?.schemas.find(s => s.path === doc.path)), named = computed(() => schema.value?.doc.definitions.filter(d => d.name) ?? []);
+/** The formats that can be written. */
+const adapters = all.filter(a => a.write);
 const format = ref<FormatId>(adapters[0].id), start = ref(''), seen = ref(false);
 const work = useWork<Conversion<string>>(first), { answer, busy, problem } = work;
 onMounted(() => first.value?.focus());

@@ -1,0 +1,84 @@
+openapi: 3.1.0
+info: { title: Shop API, version: 2.4.0 }
+servers: [{ url: 'https://shop.example.test/v2' }]
+security: [{ key: [] }]
+paths:
+  /orders:
+    parameters:
+      - $ref: '#/components/parameters/Trace'
+    get:
+      operationId: listOrders
+      summary: List orders
+      parameters:
+        - { name: status, in: query, description: Only orders with this status, schema: { $ref: '#/components/schemas/Status' } }
+        - { name: tags, in: query, style: form, explode: false, schema: { type: array, items: { type: string } } }
+      responses:
+        '200':
+          description: The orders
+          headers:
+            X-Total: { required: true, schema: { type: integer, minimum: 0 } }
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/Order' } }
+        default: { $ref: '#/components/responses/Problem' }
+    post:
+      operationId: createOrder
+      summary: Create an order
+      requestBody:
+        required: true
+        content:
+          application/json: { schema: { $ref: '#/components/schemas/Order' } }
+          application/xml: { schema: { $ref: '#/components/schemas/Order' } }
+      responses:
+        '201':
+          description: Created
+          content:
+            application/json:
+              schema: { type: object, required: [id], properties: { id: { type: string } } }
+        '422': { $ref: '#/components/responses/Problem' }
+      callbacks:
+        done: { '{$request.body#/url}': { post: { responses: { '200': { description: OK } } } } }
+  /orders/{orderId}:
+    get:
+      summary: Get an order
+      parameters:
+        - { name: orderId, in: path, required: true, schema: { type: string, pattern: '^[A-Z]{2}[0-9]+$' } }
+      responses:
+        '200': { description: The order, content: { application/json: { schema: { $ref: '#/components/schemas/Order' } } } }
+        '404': { description: Not found }
+  /orders/{orderId}/invoice:
+    get:
+      summary: Get the invoice as a document
+      parameters:
+        - { name: orderId, in: path, required: true, schema: { type: string } }
+      responses:
+        '200': { description: The document, content: { application/pdf: {} } }
+components:
+  securitySchemes: { key: { type: apiKey, in: header, name: X-Key } }
+  parameters:
+    Trace: { name: X-Trace, in: header, description: The same in all calls, schema: { type: string, maxLength: 36 } }
+  responses:
+    Problem:
+      description: It did not work
+      content:
+        application/problem+json: { schema: { $ref: 'common/problem.yaml#/$defs/Problem' } }
+  schemas:
+    Status: { $anchor: status, type: string, enum: [open, paid, sent] }
+    Order:
+      type: object
+      required: [number, lines]
+      properties:
+        number: { type: string, maxLength: 20 }
+        status: { $ref: '#status' }
+        total: { type: number, format: double, minimum: 0 }
+        note: { type: [string, 'null'], description: For the customer }
+        replaces: { $ref: '#/components/schemas/Order' }
+        lines: { type: array, minItems: 1, items: { $ref: '#/components/schemas/Line' } }
+        payment: { $ref: '#/components/schemas/Payment' }
+    Line:
+      type: object
+      properties: { sku: { type: string }, quantity: { type: integer, format: int32, minimum: 1 } }
+    Payment:
+      type: object
+      properties: { card: { type: string }, iban: { type: string } }
+      oneOf: [{ required: [card] }, { required: [iban] }]

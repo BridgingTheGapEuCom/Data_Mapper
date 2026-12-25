@@ -7,6 +7,7 @@ import { importedSchema, nextVersion, pathName, usedIds, versionPath } from '../
 import type { ImportAnswer } from '../../domain/convert/convert';
 import { isBlocked, type Conversion, type Note } from '../../domain/convert/report';
 import { checkFiles, type SourceFile } from '../../domain/convert/sources';
+import { offers, withInterfaces } from '../../domain/integrationEdit';
 import { compareVersions } from '../../domain/convert/versions';
 import { contentOf, fileName, originalsOf } from '../../domain/project';
 import { SchemaModel } from '../../domain/schema';
@@ -118,6 +119,13 @@ async function go(n: Note) {
   await tree.value?.reveal(key, key.split('/').slice(1).map((_, i) => key.split('/').slice(0, i + 1).join('/')));
 }
 
+// ---- interfaces from the operations ----
+const integrations = computed(() => session.project.value?.units.flatMap(u => u.integration ?? []) ?? []);
+/** Where the interfaces go: the place of an integration, and the key of a system in it or nothing for a new one. */
+const system = ref(''), newSystem = ref<string>(), systemName = computed({ get: () => newSystem.value ?? name.value, set: v => { newSystem.value = v; } });
+const into = computed(() => { if (!system.value) return undefined; const [at, id] = JSON.parse(system.value) as [string, string?], doc = integrations.value.find(i => i.path === at)?.doc; return doc && { path: at, id, system: doc.systems.find(s => s.id === id) }; });
+const operations = computed(() => base.value ? [] : answer.value?.operations ?? []), there = computed(() => operations.value.filter(o => offers(into.value?.system, o)).length);
+
 // ---- adding it to the project ----
 /** Why it cannot be imported yet. It is beside the button. */
 const reason = computed(() => {
@@ -129,8 +137,9 @@ async function submit() {
   if (reason.value || !a?.conversion.result) return;
   const bytes = new Map(files.value.map(f => [f.path, f.bytes]));
   const c = importedSchema(session.project.value!, { name: name.value, file: path.value.trim(), format: a.format!.id, definitions: comparison.value?.definitions ?? a.conversion.result, originals: a.originals.map(o => ({ path: o.path, bytes: bytes.get(o.file)! })), newer: base.value && { path: doc.path, version: version.value } });
-  refused.value = 'refused' in c ? c.refused : '';
-  if (!('refused' in c) && await session.create('schema', c.edit)) { session.closeDoc(doc.id); await nextTick(); document.getElementById(`tab-${session.docs.active}`)?.focus(); }
+  const to = into.value, all = 'refused' in c || !to || !operations.value.length ? c : withInterfaces(session.project.value!, c.edit, to.path, to.id ? { system: to.id } : { name: systemName.value }, operations.value);
+  refused.value = 'refused' in all ? all.refused : '';
+  if (!('refused' in all) && await session.create('schema', all.edit)) { session.closeDoc(doc.id); await nextTick(); document.getElementById(`tab-${session.docs.active}`)?.focus(); }
 }
 </script>
 <template>
@@ -180,6 +189,12 @@ async function submit() {
         <template v-if="base"><label for="import-version">New version</label><input id="import-version" v-model="version" class="number" type="text" autocomplete="off" spellcheck="false" /></template>
         <template v-else><label for="import-name">Name</label><input id="import-name" v-model="name" type="text" autocomplete="off" spellcheck="false" /></template>
         <label for="import-path">New file</label><input id="import-path" v-model="path" class="path" type="text" autocomplete="off" spellcheck="false" />
+        <div v-if="operations.length && integrations.length" class="line interfaces">
+          <label for="import-system">{{ operations.length === 1 ? 'Add the operation' : `Add the ${operations.length} operations` }} as {{ operations.length === 1 ? 'an interface' : 'interfaces' }} of</label>
+          <select id="import-system" v-model="system"><option value="">No system</option><optgroup v-for="i in integrations" :key="i.path" :label="i.doc.name ?? i.path"><option v-for="s in i.doc.systems" :key="s.id" :value="JSON.stringify([i.path, s.id])">{{ s.name }}</option><option :value="JSON.stringify([i.path])">A new system</option></optgroup></select>
+          <template v-if="into && !into.id"><label for="import-system-name">Name of the system</label><input id="import-system-name" v-model="systemName" type="text" autocomplete="off" spellcheck="false" /></template>
+          <span v-if="there" class="muted" role="status">{{ there === operations.length ? 'It has all of them already.' : `It has ${there} of them already. ${there === 1 ? 'It stays' : 'They stay'} as ${there === 1 ? 'it is' : 'they are'}.` }}</span>
+        </div>
         <button class="bordered" type="submit" :disabled="Boolean(reason)" :aria-describedby="reason ? 'import-reason' : undefined">Import</button>
         <button class="bordered" type="button" @click="session.closeDoc(doc.id)">Cancel</button>
         <span v-if="reason" id="import-reason" class="muted">{{ reason }}</span>
@@ -204,6 +219,7 @@ async function submit() {
 .mark::before { content: attr(data-mark); }
 .mark { font-size: var(--text-small); color: var(--warning); padding-left: 8px; }
 .number { width: 80px; }
+.interfaces { flex-basis: 100%; }
 .path { width: min(420px, 40vw); }
 .note { flex-basis: 100%; font-size: var(--text-small); }
 </style>

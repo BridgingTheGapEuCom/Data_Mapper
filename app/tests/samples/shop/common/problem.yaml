@@ -1,0 +1,9 @@
+$schema: https://json-schema.org/draft/2020-12/schema
+$defs:
+  Problem:
+    type: object
+    required: [title]
+    properties:
+      title: { type: string }
+      status: { type: integer }
+      causes: { type: array, items: { $ref: '#/$defs/Problem' } }

@@ -1,15 +1,15 @@
 import { words } from '../change';
 import type { Definition, UdmDocument } from '../formats';
-import type { Adapter, Choice, FormatId } from './adapter';
+import type { Adapter, Choice, FormatId, Operation } from './adapter';
 import { jsonSchema } from './jsonSchema';
-import { isObject } from './read';
+import { openapi } from './openapi';
 import { blocked, Blocked, isBlocked, LIMITS, Report, Stop, type Conversion, type Note } from './report';
 import { Sources, type Need, type SourceFile } from './sources';
 import { withIds } from './versions';
 
 // The two conversions. They need nothing from the browser or from the project, so they can run in the background.
 
-export const adapters: Adapter[] = [jsonSchema];
+export const adapters: Adapter[] = [openapi, jsonSchema];
 
 /** "used" are the IDs that the project has. Without "chosen", everything is taken over. */
 export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[]; /** Which version of its format a file has that does not say it. */ version?: string; /** What was chosen from the alternatives in a note. */ picked?: Record<string, number> }
@@ -24,20 +24,21 @@ export interface ImportAnswer {
   /** The files to keep, the main one first. "file" is the path in the request. */
   originals: { path: string; file: string }[];
   conversion: Conversion<Definition[]>;
+  /** What could become an interface. */
+  operations?: Operation[];
 }
 
 function recognise(value: unknown): Adapter {
   const found = adapters.find(a => a.recognises(value));
   if (found) return found;
-  if (isObject(value) && ('openapi' in value || 'swagger' in value)) throw new Stop('format', 'OpenAPI files cannot be imported yet');
   throw new Stop('format', 'This is not a schema in a known format');
 }
 
 /** Final IDs, which are free in the project. Their names say what they belong to. */
-function identify(definitions: Definition[], notes: Note[], used: string[]) {
+function identify(definitions: Definition[], notes: Note[], used: string[], operations: Operation[] = []) {
   const taken = new Set(used), next = new Map<string, number>(), ids = new Map<string, string>();
   const free = (old: string) => {
-    const [, kind, name] = /^(\w+) ([^]*)$/.exec(old)!, base = `${kind}_${words(name).slice(-60).replace(/^_+/, '') || 'new'}`;
+    const [, kind, name] = /^(\w+) ([^]*)$/.exec(old)!, base = `${kind}_${words(name.replaceAll('~1', '/').replaceAll('~0', '~')).slice(-60).replace(/^_+/, '') || 'new'}`;
     let n = next.get(base) ?? 1, id = base;
     for (; taken.has(id = n > 1 ? `${base}_${n}` : base); n++);
     next.set(base, n + 1); taken.add(id); ids.set(old, id);
@@ -45,6 +46,7 @@ function identify(definitions: Definition[], notes: Note[], used: string[]) {
   for (const d of definitions) { free(d.id); if ('object' in d.type) d.type.object.elements.forEach(e => free(e.id)); }
   const at = (id: string) => ids.get(id) ?? id;
   for (const n of notes) if (n.udm) n.udm = { definition: at(n.udm.definition), ...n.udm.element !== undefined && { element: at(n.udm.element) } };
+  for (const o of operations) for (const m of o.messages) for (const p of m.parts) p.definition = at(p.definition);
   return withIds(definitions, at);
 }
 
@@ -60,17 +62,18 @@ export async function importSchema({ files, main, chosen, used, version, picked 
     let first: unknown;
     await sources.open({ references: v => known(v).references(v), areas: v => { first ??= v; return known(first).areas(v, first, version); } });
     adapter = known(sources.placed.get(main)!.parsed.value);
-    answer.format = { id: adapter.id, label: adapter.label };
+    answer.format = { id: adapter.id, label: adapter.called?.(sources.placed.get(main)!.parsed.value) ?? adapter.label };
     answer.needs = [...sources.needs.values()];
     answer.unused = sources.unused();
     answer.choices = adapter.choices(sources);
     answer.originals = sources.originals();
     answer.versions = adapter.versions(sources);
     if (answer.versions && !version) throw new Stop('no-version', `The file does not say which version of ${adapter.label} it uses, and it uses something that is not the same in all of them. Choose the version.`);
-    const definitions = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked });
+    const { definitions, operations } = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked });
     if (!definitions.length) throw new Stop('nothing', answer.choices.length ? 'Choose what to take over' : 'There is nothing in this file that can be taken over');
     const conversion = report.finish(definitions);
-    answer.conversion = { ...conversion, ...conversion.result && { result: identify(conversion.result, conversion.notes, used) } };
+    answer.conversion = { ...conversion, ...conversion.result && { result: identify(conversion.result, conversion.notes, used, operations) } };
+    if (conversion.result && operations?.length) answer.operations = operations;
   } catch (e) {
     const stopped = blocked<Definition[]>(e, { at: main });
     answer.conversion = { preserved: report.preserved, notes: [...stopped.notes, ...report.notes] };
@@ -84,7 +87,9 @@ export interface ExportRequest { format: FormatId; doc: UdmDocument; start?: str
 export function exportSchema({ format, doc, start }: ExportRequest): Conversion<string> {
   const report = new Report(key => `"${key}" cannot be exported yet`);
   try {
-    const text = adapters.find(a => a.id === format)!.write(doc, start, report);
+    const { write, label } = adapters.find(a => a.id === format)!;
+    if (!write) throw new Stop('format', `${label} cannot be exported yet`);
+    const text = write(doc, start, report);
     if (text.length > LIMITS.output) throw new Stop('too-large', `The file would have more than ${LIMITS.output / 1e6} MB. Start with one definition.`);
     return report.finish(text);
   } catch (e) {

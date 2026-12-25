@@ -34,7 +34,7 @@ function against(base: string, path: string): string {
   if (REMOTE.test(path) || REMOTE.test(base)) { try { return new URL(path, REMOTE.test(base) ? base : undefined).href; } catch { return path; } }
   return path.startsWith('/') ? path : `${base.startsWith('/') ? '/' : ''}${join(folderOf(base), decode(path, path))}`;
 }
-const NAMING: Record<Draft, string> = { 4: '"id": "#', 6: '"$id": "#', 7: '"$id": "#', 2019: '"$anchor": "', 2020: '"$anchor": "' };
+const NAMING: Partial<Record<Draft, string>> = { 4: '"id": "#', 6: '"$id": "#', 7: '"$id": "#', 2019: '"$anchor": "', 2020: '"$anchor": "' };
 
 export function checkFiles(files: { path: string; size: number }[]) {
   const mb = (n: number) => `${Math.ceil(n / 1e6)} MB`, large = files.find(f => f.size > LIMITS.file);
@@ -139,7 +139,7 @@ export class Sources {
     if (part && !part.startsWith('/')) {
       const area = file.areas.get(start)!, all = area.names.get(part) ?? [];
       if (all.length > 1) throw new Blocked('same-name', `"${reference}" is not certain: ${all.length} things have the name "${part}"`);
-      if (!all.length) throw new Blocked('missing-definition', `"${reference}" leads to nothing. Nothing has the name "${part}"${start ? ' in this part of the file, which has an address of its own' : ''}.${area.draft ? ` Here, a name is written as ${NAMING[area.draft]}${part}".` : ''}`);
+      if (!all.length) throw new Blocked('missing-definition', `"${reference}" leads to nothing. Nothing has the name "${part}"${start ? ' in this part of the file, which has an address of its own' : ''}.${area.draft && NAMING[area.draft] ? ` Here, a name is written as ${NAMING[area.draft]}${part}".` : ''}`);
       pointer = all[0];
     }
     const value = valueAt(file.parsed.value, pointer);

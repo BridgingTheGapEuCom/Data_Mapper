@@ -8,12 +8,21 @@ export type FormatId = 'json-schema' | 'openapi' | 'xsd';
 /** Something of a file that can be taken over. */
 export interface Choice { key: string; label: string }
 
+/** Something that a system offers, as an interface of an integration can describe it. "definition" is an ID in the result. */
+export interface Operation {
+  key: string; name: string; method: string; address: string;
+  messages: { kind: 'request' | 'response' | 'error'; status?: string; description?: string; parts: { kind: string; definition: string }[] }[];
+}
+export interface Found { definitions: Definition[]; /** The ones that were chosen. */ operations?: Operation[] }
+
 /** What the architect has decided for a file. */
 export interface Decisions { version?: string; picked: Record<string, number> }
 
 export interface Adapter {
   id: FormatId;
   label: string;
+  /** The label with the version, if a file says it. */
+  called?: (value: unknown) => string;
   /** The end of the name of an exported file. */
   ending: string;
   recognises: (value: unknown) => boolean;
@@ -25,7 +34,7 @@ export interface Adapter {
   versions: (sources: Sources) => Choice[] | undefined;
   choices: (sources: Sources) => Choice[];
   /** The IDs in the result are only different from each other. They get their final form afterwards. */
-  read: (sources: Sources, chosen: Set<string>, report: Report, decided: Decisions) => Definition[];
+  read: (sources: Sources, chosen: Set<string>, report: Report, decided: Decisions) => Found;
   /** The start is the ID of a definition. Without it, all are written. */
-  write: (doc: UdmDocument, start: string | undefined, report: Report) => string;
+  write?: (doc: UdmDocument, start: string | undefined, report: Report) => string;
 }

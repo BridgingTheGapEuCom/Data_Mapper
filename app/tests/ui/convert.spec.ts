@@ -229,6 +229,53 @@ test('a newer version keeps the IDs of what is the same; for the rest the archit
   expect(fs.readFileSync(examples, 'utf8')).toContain(doc.id); expect(JSON.stringify(doc)).toBe(before);
 });
 
+test('an OpenAPI file is imported, and its operations become interfaces in the same step', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open the examples' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Schemas' }).click();
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await choose(page, 'Choose a folder', path.join(samples, 'shop'));
+  await page.getByLabel('Main file').selectOption('shop.yaml');
+  await expect(form(page).getByText('OpenAPI 3.1')).toBeVisible();
+  const take = page.getByRole('region', { name: 'Take over' });
+  await expect(take.getByRole('checkbox')).toHaveCount(8);
+  await expect(inReport(page)).toContainText('Only JSON and XML can be mapped');
+  await take.getByRole('checkbox', { name: 'GET /orders/{orderId}/invoice' }).press('Space');
+  await expect(page.getByText('Add the 3 operations as interfaces of')).toBeVisible();
+  await expect(inReport(page)).not.toContainText('Only JSON and XML can be mapped');
+  const system = page.getByLabel('Add the 3 operations as interfaces of');
+  await expect(system).toHaveValue('');
+  await system.selectOption({ label: 'Billing System API' });
+  await expect(page.getByLabel('Name of the system')).toHaveCount(0);
+  await system.selectOption({ index: await system.locator('option').evaluateAll(all => all.findIndex(o => o.textContent === 'A new system')) });
+  await page.getByLabel('Name of the system').fill('Shop');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  // The buttons stay in sight in a low window.
+  await page.setViewportSize({ width: 1000, height: 640 });
+  await expect(go(page)).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 720 });
+  await page.getByLabel('New file').fill('bmdl-draft/customer-integration/schemas/shop.udm.json');
+  await go(page).press('Enter');
+  await expect(page.getByRole('tab', { name: /^shop ?, not saved/ })).toBeVisible();
+  await expect(page.locator('footer')).toContainText('0 errors');
+  await page.getByRole('navigation').getByRole('button', { name: 'Integrations' }).click();
+  await page.getByRole('treeitem', { name: /CRM customer to Billing/ }).first().click();
+  await expect(page.locator('footer')).toContainText('0 errors');
+  // No call uses the new interfaces yet, so they are in the list of all systems.
+  await page.getByRole('button', { name: /^Systems \(/ }).click();
+  const shop = page.getByRole('treeitem', { name: /^Shop, not used/ });
+  await shop.click();
+  await shop.press('ArrowRight');
+  await expect(page.getByRole('treeitem', { name: /^Create an order, REST/ })).toBeVisible();
+  // One step made both files, so one undo takes both back.
+  await page.getByRole('tab', { name: /^shop/ }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.getByRole('tab', { name: /^shop/ })).toHaveCount(0);
+  await page.getByRole('tab', { name: /^CRM customer/ }).click();
+  await expect(page.getByRole('treeitem', { name: /^Shop, not used/ })).toHaveCount(0);
+  await expect(page.getByRole('treeitem', { name: /^Billing System API/ })).toBeVisible();
+});
+
 test('a schema can be compared with its original', async ({ page }) => {
   await start(page);
   await choose(page, 'Choose files', path.join(samples, 'simple.json'));

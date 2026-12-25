@@ -22,7 +22,9 @@ interface Fields { properties: Map<string, Part[]>; required: Set<string>; compo
 
 const KINDS: Record<string, Kind> = { string: 'string', integer: 'integer', number: 'decimal', boolean: 'boolean', object: 'object', array: 'array' };
 const SIMPLE: Kind[] = ['string', 'integer', 'decimal', 'boolean'], ALL: Kind[] = ['string', 'decimal', 'boolean', 'object', 'array'];
-const FORMATS: Record<string, string> = { date: 'date', time: 'time', 'date-time': 'dateTime' };
+const FORMATS: Record<string, string> = { date: 'date', time: 'time', 'date-time': 'dateTime' }, OPENAPI_FORMATS: Record<string, string> = { ...FORMATS, byte: 'binary', binary: 'binary' };
+/** Says nothing about a message, or only how it is written. */
+const OPENAPI_REMARKS = ['xml', 'externalDocs', 'collectionFormat', 'allowEmptyValue'];
 const same = (a: unknown, b: unknown): boolean => a === b || (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null && Array.isArray(a) === Array.isArray(b)
   && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && same(v, (b as Record<string, unknown>)[k])));
 const kindOfValue = (v: unknown): Kind | undefined => v === null ? undefined : Array.isArray(v) ? 'array' : typeof v === 'number' ? Number.isInteger(v) ? 'integer' : 'decimal' : KINDS[typeof v];
@@ -52,21 +54,20 @@ export class Reader {
   private readonly known = new Map<string, string>();
   private readonly names = new Set<string>();
   private readonly working = new Map<string, Working>();
-  private readonly open: { target: Target; definition: Definition }[] = [];
+  private readonly open: { target: Target; definition: Definition; /** For an object that no schema describes as a whole. */ make?: (where: Where) => Type }[] = [];
   private readonly closed = new Map<string, number>();
   private readonly defaults: { element: Element; value: unknown; place: Place }[] = [];
   private readonly effective = new WeakMap<object, Record<string, unknown>>();
-  constructor(private readonly sources: Sources, private readonly report: Report, private readonly picked: Record<string, number>, private readonly tops: Set<string>) {}
+  constructor(private readonly sources: Sources, private readonly report: Report, private readonly picked: Record<string, number>, private readonly tops: Set<string>, private readonly openapi = false) {}
 
   private draft(p: Part): Draft { const a = this.sources.areaOf(p.place, p.pointer); if (a.unknown) throw a.unknown; return a.draft ?? 2020; }
 
   // ---- definitions ----
 
   /** The definition for a target, which is converted once however often it is used. */
-  definition(target: Target): string {
+  definition(target: Target, wanted = nameAt(target)): string {
     const key = `${target.place}#${target.pointer}`, there = this.known.get(key);
     if (there !== undefined) return there;
-    const wanted = nameAt(target);
     const name = this.free(wanted), definition: Definition = { id: `def ${step(name)}`, name, type: { builtin: 'any' } };
     this.known.set(key, definition.id);
     if (name !== wanted) this.report.note({ outcome: 'approximated', code: 'renamed', text: `Two things are called "${wanted}". This one becomes "${name}".`, significant: false, ...this.at(target, name, { definition: definition.id }) });
@@ -74,13 +75,26 @@ export class Reader {
     this.open.push({ target, definition });
     return definition.id;
   }
+  /** What a message contains as a whole. Nothing around it can say that it can be null. */
+  message(target: Target, wanted?: string) { this.tops.add(`${target.place}#${target.pointer}`); return this.definition(target, wanted); }
+  /** One object with parameters or headers, which the format describes one by one. */
+  parameters(target: Target, wanted: string, all: { name: string; required: boolean; description?: string; schema: unknown; place: string; pointer: string }[]): string {
+    const id = this.definition(target, wanted), waiting = this.open.at(-1)!;
+    if (waiting.definition.id === id) waiting.make = w => {
+      const object = this.object({ properties: new Map(all.map(p => [p.name, [{ schema: p.schema, place: p.place, pointer: p.pointer }]])), required: new Set(all.filter(p => p.required).map(p => p.name)), composition: [], must: new Set() }, w);
+      for (const e of object.elements) { const said = all.find(p => p.name === e.name)?.description; if (said !== undefined) e.description = said; }
+      return { object };
+    };
+    return id;
+  }
   private at(t: { place: string; pointer: string }, label: string, udm?: Place['udm']): Place { return { at: label, external: { file: t.place, pointer: t.pointer }, udm }; }
 
   run() {
     // Definitions wait in a list, so a long chain of references needs no depth.
     for (let x = this.open.shift(); x; x = this.open.shift()) {
-      const { target, definition: d } = x, name = d.name!, place = this.at(target, name, { definition: d.id });
+      const { target, definition: d, make } = x, name = d.name!, place = this.at(target, name, { definition: d.id });
       this.report.attempt(place, () => {
+        if (make) { d.type = make({ label: name, path: step(name), holder: d.id, udm: place.udm, depth: 0, inside: new Map() }); return; }
         const part: Part = { schema: target.value, place: target.place, pointer: target.pointer };
         const s = this.solve([part], { label: name, path: step(name), holder: d.id, udm: place.udm, depth: 0, inside: new Map(), name });
         d.type = s.type;
@@ -119,6 +133,8 @@ export class Reader {
     if (!e) {
       const draft = this.draft(p), old = draft <= 7 && typeof p.schema.$ref === 'string';
       e = Object.fromEntries(Object.entries(p.schema).filter(([k]) => means(k, draft) && (!old || k === '$ref' || !RULES.has(k))));
+      // Only OpenAPI 3.0 has "nullable". It adds null to the type beside it, and has no effect without one.
+      if (draft === 3 && e.nullable === true && typeof e.type === 'string') e.type = [e.type, 'null'];
       this.effective.set(p.schema, e);
     }
     return e;
@@ -228,8 +244,17 @@ export class Reader {
         else look.note(k, 'lost', 'address', 'UDM does not keep the address of a schema', false);
       }
       for (const k of Object.keys(p.schema)) if (!Object.hasOwn(schema, k)) {
-        if (!means(k, draft)) look.note(k, 'lost', 'other-draft', `"${k}" means nothing in this draft`, false);
+        if (!means(k, draft)) look.note(k, 'lost', 'other-draft', `"${k}" means nothing in ${draft < 4 ? 'this version of OpenAPI' : 'this draft'}`, false);
         else look.note(k, 'lost', 'beside-ref', `"${k}" beside "$ref" does not count in this draft`, false);
+      }
+      if (draft === 3 && 'nullable' in schema) {
+        const without = schema.nullable !== true ? undefined : !Array.isArray(schema.type) ? 'there is no type beside it' : Array.isArray(schema.enum) && !schema.enum.includes(null) ? 'null is not among the allowed values' : undefined;
+        if (without) look.note('nullable', 'lost', 'nullable', `"nullable" has no effect in the source, because ${without}. So the result does not allow null because of it.`, true); else look.take('nullable');
+      }
+      if (this.openapi) {
+        const by = isObject(schema.discriminator) ? schema.discriminator.propertyName : schema.discriminator, inside = 'oneOf' in schema || 'anyOf' in schema;
+        look.note('discriminator', 'lost', 'discriminator', inside ? `UDM cannot say which value of "${by}" belongs to which alternative` : `Its value of "${by}" says which other definition describes the rest of it. Here it only has its own fields.`, !inside);
+        for (const k of OPENAPI_REMARKS) look.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false);
       }
       for (const k of REMARKS) look.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false);
       for (const k of Object.keys(schema).filter(k => k.startsWith('x-'))) look.note(k, 'lost', 'extension', `"${k}" is an addition to the standard`, false);
@@ -325,6 +350,11 @@ export class Reader {
 
   private byKind(kinds: Set<Kind> | undefined, flat: Flat, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void): { type: Type; limits: Limits } {
     const only = kinds?.size === 1 ? [...kinds][0] : undefined;
+    // OpenAPI has formats for numbers too.
+    let float = false;
+    if (this.openapi && (only === 'integer' || only === 'decimal')) for (const { look, schema } of flat.looks) {
+      if (only === 'decimal' && (schema.format === 'float' || schema.format === 'double')) { float = true; look.take('format'); } else if (typeof schema.format === 'string') look.note('format', 'lost', 'format', `UDM has no format "${schema.format}"`, false);
+    }
     if (only) this.withoutEffect(flat, only);
     if (only === 'object') {
       const f = this.fields(flat, w, note);
@@ -336,7 +366,7 @@ export class Reader {
     if (kinds && [...kinds].some(k => !SIMPLE.includes(k)) && !ALL.every(k => kinds.has(k))) this.refuse(flat, `It can be ${[...kinds].join(' or ')}. A mapping could not say which of them it fills.`);
     if (mixed && !ALL.every(k => kinds.has(k)) && !flat.alternatives.length && !flat.looks.some(l => 'enum' in l.schema)) note('approximated', 'several-types', `It can be ${[...kinds].join(' or ')}. UDM has only "any" for this.`);
     if (kinds && ALL.every(k => kinds.has(k)) && flat.alternatives.length) this.refuse(flat, 'Its alternatives allow different kinds of values');
-    let r: { type: Type; limits: Limits } = { type: { builtin: only ?? 'any' }, limits: this.limits(flat, only, note) };
+    let r: { type: Type; limits: Limits } = { type: { builtin: float ? 'float' : only ?? 'any' }, limits: this.limits(flat, only, note) };
     if (only === 'string') r.type = this.text(flat);
     for (const a of flat.alternatives) r = this.together(r, this.oneOfSimple(a, { ...w, base: kinds }));
     this.unsupported(flat);
@@ -362,8 +392,9 @@ export class Reader {
 
   private text(flat: Flat): Type {
     let type = 'string';
+    const formats = this.openapi ? OPENAPI_FORMATS : FORMATS;
     for (const { look, schema } of flat.looks) {
-      if (typeof schema.format === 'string') { if (Object.hasOwn(FORMATS, schema.format) && (type === 'string' || type === FORMATS[schema.format])) { type = FORMATS[schema.format]; look.take('format'); } else look.note('format', 'lost', 'format', `UDM has no format "${schema.format}"`, false); }
+      if (typeof schema.format === 'string') { if (Object.hasOwn(formats, schema.format) && (type === 'string' || type === formats[schema.format])) { type = formats[schema.format]; look.take('format'); } else look.note('format', 'lost', 'format', `UDM has no format "${schema.format}"`, false); }
       if (schema.contentEncoding === 'base64' && type === 'string') { type = 'binary'; look.take('contentEncoding'); } else look.note('contentEncoding', 'lost', 'encoding', 'UDM has only base64 for this', false);
     }
     return { builtin: type };
@@ -397,7 +428,7 @@ export class Reader {
         }
       }
       if (only === 'integer' || only === 'decimal') for (const [k, x, low] of [['minimum', 'exclusiveMinimum', true], ['maximum', 'exclusiveMaximum', false]] as const) {
-        const draft4 = this.draft(part) === 4, limit = number(k, isNumber), without = draft4 ? schema[x] === true ? limit : undefined : number(x, isNumber);
+        const draft4 = this.draft(part) <= 4, limit = number(k, isNumber), without = draft4 ? schema[x] === true ? limit : undefined : number(x, isNumber);
         if (draft4 && typeof schema[x] === 'boolean' && (limit !== undefined || !schema[x])) look.skip(x);
         if (limit !== undefined && !(draft4 && without !== undefined)) { stricter(k, only === 'integer' ? low ? Math.ceil(limit) : Math.floor(limit) : limit, low); look.take(k); }
         if (without === undefined) continue;

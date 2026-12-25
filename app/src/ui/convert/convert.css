@@ -1,11 +1,12 @@
 /* What the import and the export tab have in common. */
-.convert { display: flex; flex-direction: column; height: 100%; }
+.convert { display: flex; flex-direction: column; height: 100%; overflow: auto; }
 .convert .bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); min-height: var(--bar-height); flex: none; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
 .convert .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
 .convert .line select { max-width: 420px; }
 .convert .area { display: flex; flex: 1; min-height: 120px; }
-.convert > .report { max-height: 34%; flex: none; }
-.convert .results { max-height: 45%; flex: none; overflow: auto; border-top: 1px solid var(--line); background: var(--panel); }
+/* These give way in a low window, so that the buttons below stay in sight. */
+.convert > .report { max-height: 34%; min-height: 80px; flex: 0 1 auto; }
+.convert .results { max-height: 45%; min-height: 80px; flex: 0 1 auto; overflow: auto; border-top: 1px solid var(--line); background: var(--panel); }
 .convert .results .report { overflow: visible; border-top: 0; }
 .convert .results .changes { border-bottom: 1px solid var(--line); }
 .convert .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; flex: none; padding: 8px var(--edge); border-top: 1px solid var(--line); }

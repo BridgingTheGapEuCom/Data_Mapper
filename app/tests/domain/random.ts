@@ -4,6 +4,8 @@ import '@hyperjump/json-schema/draft-2019-09';
 import '@hyperjump/json-schema/draft-07';
 import '@hyperjump/json-schema/draft-06';
 import '@hyperjump/json-schema/draft-04';
+import '@hyperjump/json-schema/openapi-3-0';
+import '@hyperjump/json-schema/openapi-3-1';
 
 // Random schemas and messages, the same ones in every run, and a validator that shares no code with the application.
 
@@ -20,7 +22,8 @@ let count = 0;
 /** Says of each message if a schema allows it. */
 export async function judge(schema: unknown, messages: unknown[], ref = ''): Promise<boolean[]> {
   const own = schema as { $id?: string; id?: string }, id = own?.$id ?? own?.id ?? `https://random.test/${++count}.json`;
-  registerSchema(schema as SchemaObject, id);
+  const api = (schema as { openapi?: string })?.openapi;
+  registerSchema(schema as SchemaObject, id, api && (api.startsWith('3.0') ? 'https://spec.openapis.org/oas/3.0/schema' : 'https://spec.openapis.org/oas/3.1/schema-base'));
   try { const check = await validate(`${id}${ref}`); return messages.map(m => check(m as never).valid); } finally { unregisterSchema(id); }
 }
 

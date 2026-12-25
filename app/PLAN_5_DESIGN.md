@@ -1,6 +1,6 @@
 # Import and export of schemas: design
 
-**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phases 1, 2 and 2.1 are built, see [what phase 2 has](#what-phase-2-has) and [what phase 2.1 has](#what-phase-21-has).
+**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phases 1, 2, 2.1 and 3 are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has) and [what phase 3 has](#what-phase-3-has).
 
 **Contents:** [1 Agreed](#1-what-is-agreed) · [2 Conversion result](#2-the-result-of-a-conversion) · [3 Import](#3-the-import-step-by-step) · [4 Approximations](#4-rules-for-approximations) · [5 Origin](#5-where-a-schema-came-from) · [6 Originals](#6-keeping-the-originals) · [7 Newer versions](#7-newer-versions-and-stable-ids) · [8 Import tables](#8-what-each-format-becomes) · [9 Export](#9-export) · [10 Tests](#10-tests) · [11 References and safety](#11-references-and-safety) · [12 Large files](#12-large-files) · [13 Phases](#13-phases) · [14 Decisions](#14-decisions)
 
@@ -353,8 +353,10 @@ Its schemas follow the tables above.
 | `readOnly`, `writeOnly` | | Lost, M |
 | Discriminator | [Section 4](#4-rules-for-approximations) | |
 | Ways to write a list in an address (`style`, `explode`) | | Lost |
-| Content other than JSON and XML | Not offered | Lost |
-| Callbacks, webhooks, links, security | Not offered | Lost |
+| Content in JSON and in XML | The one in JSON. If the others say something else, this is lost, M | |
+| Content other than JSON and XML | Not offered | Lost, M if there is no other |
+| Cookies | Not offered | Lost, M |
+| Callbacks, webhooks, links, servers, security | Not offered | Lost |
 
 | Version | What differs |
 | --- | --- |
@@ -364,13 +366,13 @@ Its schemas follow the tables above.
 
 A later version is refused, with its number.
 
-**Interfaces.** After the import, each chosen operation can be added to a system of an integration. This step can be skipped.
+**Interfaces.** The import tab can add the chosen operations to a system of an integration, or to a new system. It is part of the same step, so one undo takes back both. Without a choice, no integration changes.
 
 | OpenAPI | Integration |
 | --- | --- |
 | Summary, or `operationId` | Name of the interface |
 | Method and path | Protocol REST, method, address |
-| Request, response 2xx | Request, response with its status |
+| Request, response 1xx, 2xx or 3xx | Request, response with its status |
 | Responses 4xx, 5xx, `default` | Error with its status |
 
 ### XSD
@@ -628,6 +630,32 @@ References inside a file, with one resolver for all formats (`sources.ts`). A fo
 Refused, with a reason: a reference that leads nowhere, a name or address that is there twice, an address that no chosen file has, a circle without an end, and `$dynamicRef` or `$recursiveRef` if several parts of the files define its name.
 
 How it was tested: random schemas are written with pointers, names and addresses. All have to give exactly the same result, and the validator has to agree. A longer run had 6,000 schemas. For 1,500 schemas, the result was compared with the one before this phase: everything that could be converted before is the same.
+
+### What phase 3 has
+
+| Part | State |
+| --- | --- |
+| Versions | 2.0, 3.0 and 3.1, as JSON or YAML. Another version is refused with its number |
+| Schemas | Read by the reader of JSON Schema, with the rules of the version. References use the resolver of phase 2.1, also between files |
+| Operations | Offered before the schemas. Each gives one definition for path, query and headers, and one for each content. Something that is shared, such as a common error, is there once |
+| Interfaces | Added in the same step, to a system that is there or to a new one. An interface with the same method and address stays as it is, and is not added again |
+| Newer versions | As for JSON Schema. Only the schema changes, not the interfaces |
+
+A definition that has no name in the file is called after its operation, such as "createOrder request", or "GET /orders query" if there is no `operationId`. If the next version of the file adds an `operationId`, the name is another one, and **Is now…** connects them.
+
+How it was tested:
+
+- One interface of the example integration was written as an OpenAPI file and imported. The result has the same name, method, address, messages, statuses and kinds of parts, and the fields of its request are the same. The checker finds no errors in the new schema.
+- 300 random schemas each are read as 3.0 and as 3.1. The independent validator judges the same messages before and after. As 3.1, the result is also the same as from plain JSON Schema.
+- The validator does not know 2.0. This version only has tests of single cases.
+- A file with 1,000 operations and 1,000 schemas takes about half a second.
+
+What it cannot do, and says so:
+
+- Take over forms, uploaded files, cookies and other content that is not JSON or XML.
+- Say that the content of a request can be left out.
+- Say which value of a discriminator belongs to which alternative.
+- Use the names and rules for XML (`xml`), also if the content is XML.
 
 Phases 2 and 3 should also be tried with real files. The project has no real JSON Schema or OpenAPI file. A few without confidential content would help.
 

@@ -1,10 +1,11 @@
 import type { JSONPath } from 'jsonc-parser';
 import type { Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import { listed, many, Refusal, Text, type Change, type FileEdit } from './change';
+import { listed, many, Refusal, Text, words, type Change, type FileEdit } from './change';
 import { findingText } from './describe';
-import { freeId, newMapping, refTo, type Typed } from './create';
+import type { Operation } from './convert/adapter';
+import { freeId, newMapping, refTo, usedIds, type Typed } from './create';
 import { added, withText } from './edit';
-import type { BmdlDocument, DefinitionRef, FileRef, Fill, IntegrationDocument, Interface, Mapping, Message, PartRef, UdmDocument } from './formats';
+import type { BmdlDocument, DefinitionRef, FileRef, Fill, IntegrationDocument, Interface, Mapping, Message, PartRef, System, UdmDocument } from './formats';
 import { assignmentKey, callKey, IntegrationModel, partsOf, type Entity, type Of } from './integration';
 import { find, folderOf, mappingsOf, Schemas, type Project, type Unit } from './project';
 import { calledBy, callsOf, callTitle, family, messageLabel, partLabel, partNames, type CallUse } from './workspace';
@@ -39,6 +40,15 @@ export const partKinds = (face: Interface, message: Message) => Object.keys(part
   .map(kind => ({ kind, label: partLabel(kind, family(face.protocol)) }));
 
 export const describe = (c: CallUse) => `"${callTitle(c)}" of ${c.systemName}, ${calledBy(c)}`;
+
+/** The system has an interface with this method and address. */
+export const offers = (system: System | undefined, o: Operation) => Boolean(system?.interfaces?.some(i => i.method?.toUpperCase() === o.method && i.address === o.address));
+/** Adds interfaces for the operations of a new schema, in the same step. */
+export function withInterfaces(project: Project, edit: FileEdit, integration: string, to: { system: string } | { name: string }, operations: Operation[]): Change {
+  if (!project.units.some(u => u.integration?.path === integration)) return { refused: 'This integration is not there any more' };
+  const c = new IntegrationEditor(project, integration).addInterfaces(to, { path: edit.path, doc: JSON.parse(edit.text) as UdmDocument }, operations);
+  return 'refused' in c ? c : { edit: { ...edit, also: [...edit.also ?? [], { path: c.edit.path, text: c.edit.text }] } };
+}
 
 export class IntegrationEditor {
   readonly model: IntegrationModel;
@@ -330,6 +340,25 @@ export class IntegrationEditor {
       const id = this.freeId('if', `${e.system.name} ${name}`);
       this.into(d, e.at, 'interfaces', e.system.interfaces, { id, name: name.trim(), ...protocol.trim() && { protocol: protocol.trim() }, messages: [] }, ORDER.system);
       return `${e.key}/${id}`;
+    });
+  }
+  /** An interface for each operation of an imported file, in a system that is there or in a new one. What the system offers already stays as it is. */
+  addInterfaces(to: { system: string } | { name: string }, schema: { path: string; doc: UdmDocument }, operations: Operation[]): Change {
+    const e = 'system' in to ? this.model.entity(to.system) : undefined, name = 'name' in to ? to.name.trim() : '';
+    if ('system' in to && e?.kind !== 'system') return { refused: 'This system is not there any more' };
+    if ('name' in to && !name) return { refused: 'Give the system a name' };
+    const system = e?.kind === 'system' ? e.system : undefined, left = operations.filter(o => !offers(system, o)), used = usedIds(this.project);
+    if (!left.length) return { refused: `${system?.name} has all of these interfaces already` };
+    const free = (kind: string, from: string) => { const base = `${kind}_${words(from) || 'new'}`; let id = base; for (let n = 2; used.has(id); n++) id = `${base}_${n}`; used.add(id); return id; };
+    return this.make(`new interfaces of ${system?.name ?? name}`, d => {
+      const made = left.map((o): Interface => {
+        const id = free('if', `${system?.name ?? name} ${o.name}`), face = idWords(id);
+        return { id, name: o.name, protocol: 'REST', method: o.method, address: o.address, messages: o.messages.map(({ parts, ...m }) => ({ ...m, ...parts.length && { parts: parts.map(p => ({ id: free('part', `${face} ${m.kind} ${m.status ?? ''} ${p.kind}`), kind: p.kind, schema: { document: schema.doc.id, definition: p.definition } })) } })) };
+      });
+      if (!d.doc.schemas.some(s => s.document === schema.doc.id)) d.add(['schemas'], this.refTo(schema));
+      if (e && !Array.isArray(system!.interfaces)) d.put(e.at, 'interfaces', made, ORDER.system);
+      else if (e) for (const i of made) d.add([...e.at, 'interfaces'], i);
+      else d.add(['systems'], { id: free('sys', name), name, interfaces: made });
     });
   }
   setInterface(e: Of<'interface'>, key: InterfaceKey, value: string): Change {

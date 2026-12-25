@@ -4,7 +4,8 @@ import type { Area, Reference } from './sources';
 
 // What the drafts of JSON Schema have in common, and where they differ.
 
-export type Draft = 4 | 6 | 7 | 2019 | 2020;
+/** 2 and 3 are OpenAPI 2.0 and 3.0, which have a JSON Schema of their own, close to draft 4. OpenAPI 3.1 uses draft 2020-12. */
+export type Draft = 2 | 3 | 4 | 6 | 7 | 2019 | 2020;
 export const drafts: { value: string; label: string; draft: Draft }[] = [
   { value: '2020', label: 'Draft 2020-12', draft: 2020 }, { value: '2019', label: 'Draft 2019-09', draft: 2019 },
   { value: '7', label: 'Draft 7', draft: 7 }, { value: '6', label: 'Draft 6', draft: 6 }, { value: '4', label: 'Draft 4', draft: 4 },
@@ -13,6 +14,7 @@ export const drafts: { value: string; label: string; draft: Draft }[] = [
 export function draftOf(value: unknown): Draft | undefined {
   const uri = isObject(value) ? value.$schema : undefined;
   if (uri === undefined) return undefined;
+  if (typeof uri === 'string' && /^https:\/\/spec\.openapis\.org\/oas\/3\.1\/dialect\//.test(uri)) return 2020;
   const found = typeof uri === 'string' && /^https?:\/\/json-schema\.org\/(?:draft-0([467])|draft\/(2019-09|2020-12))\/schema#?$/.exec(uri);
   if (!found) throw new Blocked('draft', `"$schema" is ${JSON.stringify(uri)}. Drafts 4, 6, 7, 2019-09 and 2020-12 can be read.`);
   return Number(found[1] ?? found[2].slice(0, 4)) as Draft;
@@ -31,10 +33,14 @@ const KNOWN: Record<string, [Draft, Draft?]> = {
   dependentRequired: [2019], dependentSchemas: [2019], minContains: [2019], maxContains: [2019], unevaluatedProperties: [2019], unevaluatedItems: [2019], deprecated: [2019], $anchor: [2019], $recursiveAnchor: [2019, 2019], $recursiveRef: [2019, 2019],
   prefixItems: [2020], $dynamicRef: [2020], $dynamicAnchor: [2020], additionalItems: [4, 2019], dependencies: [4, 7],
 };
-export const means = (key: string, draft: Draft) => { const k = Object.hasOwn(KNOWN, key) ? KNOWN[key] : undefined; return !k || (draft >= k[0] && draft <= (k[1] ?? 2020)); };
+/** What OpenAPI 2.0 and 3.0 have and draft 4 has not, and the other way round. */
+const OPENAPI: Record<string, Draft[]> = { readOnly: [2, 3], writeOnly: [3], deprecated: [3], nullable: [3], oneOf: [3], anyOf: [3], not: [3], patternProperties: [], additionalItems: [], dependencies: [] };
+export const means = (key: string, draft: Draft) => { if (draft < 4 && Object.hasOwn(OPENAPI, key)) return OPENAPI[key].includes(draft); const k = Object.hasOwn(KNOWN, key) ? KNOWN[key] : undefined; return !k || (draft >= k[0] && draft <= (k[1] ?? 2020)); };
 
 /** Properties whose names are free, and values that are no schemas. */
 const MAPS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies'], DATA = ['enum', 'const', 'default', 'examples', 'example'];
+/** In an OpenAPI file, these have free names too. A response can be called "default". */
+export const OPENAPI_MAPS = [...MAPS, 'schemas', 'responses', 'parameters', 'requestBodies', 'headers', 'paths', 'pathItems', 'content', 'callbacks', 'links', 'webhooks', 'securitySchemes', 'securityDefinitions', 'encoding'];
 export type Kind = 'string' | 'integer' | 'decimal' | 'boolean' | 'object' | 'array';
 /** The keywords that only say something about one kind of value. */
 export const ABOUT: Record<string, Kind> = {
@@ -60,23 +66,23 @@ export function sameInAll(value: unknown): boolean {
   return same && !(addresses && refers);
 }
 /** Visits every object that can be a schema, also in files that have another structure around them. */
-export function visit(value: unknown, see: (schema: Record<string, unknown>, pointer: string[]) => void) {
+export function visit(value: unknown, see: (schema: Record<string, unknown>, pointer: string[]) => void, maps = MAPS) {
   const open: { x: unknown; named: boolean; at: string[] }[] = [{ x: value, named: false, at: [] }];
   for (let o = open.pop(); o; o = open.pop()) {
     if (typeof o.x !== 'object' || o.x === null) continue;
     if (isObject(o.x) && !o.named) see(o.x, o.at);
-    for (const [k, v] of Object.entries(o.x)) if (typeof v === 'object' && v !== null && (o.named || !DATA.includes(k))) open.push({ x: v, named: !o.named && isObject(v) && MAPS.includes(k), at: [...o.at, k] });
+    for (const [k, v] of Object.entries(o.x)) if (typeof v === 'object' && v !== null && (o.named || !DATA.includes(k))) open.push({ x: v, named: !o.named && isObject(v) && maps.includes(k), at: [...o.at, k] });
   }
 }
 
-export function references(value: unknown): Reference[] {
+export function references(value: unknown, maps = MAPS): Reference[] {
   const all: Reference[] = [];
-  visit(value, (s, at) => { for (const k of REFERENCES) { const reference = s[k]; if (typeof reference === 'string') all.push({ reference, at: at.map(step).join('') }); } });
+  visit(value, (s, at) => { for (const k of REFERENCES) { const reference = s[k]; if (typeof reference === 'string') all.push({ reference, at: at.map(step).join('') }); } }, maps);
   return all;
 }
 
 /** The parts of a file that have an address of their own, and the names in them. How both are written depends on the draft. Without one, every way counts. */
-export function areas(value: unknown, fallback?: Draft): Area[] {
+export function areas(value: unknown, fallback?: Draft, maps = MAPS): Area[] {
   const all = new Map<string, Area>();
   visit(value, (s, at) => {
     const root = !at.length, text = (k: string) => typeof s[k] === 'string' ? s[k] as string : undefined;
@@ -87,7 +93,7 @@ export function areas(value: unknown, fallback?: Draft): Area[] {
     let draft = around?.draft ?? fallback;
     if (root || text('$id') || text('id')) try { draft = draftOf(s) ?? draft; } catch (e) { if (!(e instanceof Blocked)) throw e; unknown = e; }
     // Beside a reference, the older drafts ignore everything. For the file itself, its address is still the only one that it has.
-    const id = root ? text('$id') ?? text('id') : draft && draft <= 7 && '$ref' in s ? undefined : draft === 4 ? text('id') : draft ? text('$id') : text('$id') ?? text('id'), [address, ...rest] = (id ?? '').split('#'), name = rest.join('#');
+    const id = root ? text('$id') ?? text('id') : draft && (draft < 4 || (draft <= 7 && '$ref' in s)) ? undefined : draft === 4 ? text('id') : draft ? text('$id') : text('$id') ?? text('id'), [address, ...rest] = (id ?? '').split('#'), name = rest.join('#');
     const area = root || address || !around ? { pointer, ...address && { id: address }, names: new Map<string, string[]>(), moving: new Set<string>(), draft, unknown } : around;
     all.set(area.pointer, area);
     const called = (n: string | undefined) => { if (n && !area.names.get(n)?.includes(pointer)) area.names.set(n, [...area.names.get(n) ?? [], pointer]); };
@@ -95,6 +101,6 @@ export function areas(value: unknown, fallback?: Draft): Area[] {
     if (!draft || draft >= 2019) called(text('$anchor'));
     if (!draft || draft === 2020) { const n = text('$dynamicAnchor'); called(n); if (n) area.moving.add(n); }
     if (draft === 2019 && s.$recursiveAnchor === true && pointer === area.pointer) area.moving.add('');
-  });
+  }, maps);
   return all.size ? [...all.values()] : [{ pointer: '', names: new Map(), moving: new Set(), draft: fallback }];
 }

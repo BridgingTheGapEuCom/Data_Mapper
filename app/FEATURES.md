@@ -243,7 +243,13 @@ A text is applied with Enter or when you leave it, and Escape takes it back.
 
 ## Importing and exporting schemas
 
-These are the first two of five steps, see the [design](./PLAN_5_DESIGN.md). For now, it works with JSON Schema: drafts 4, 6, 7, 2019-09 and 2020-12 can be imported, as JSON or YAML, and 2020-12 is exported.
+These are the first three of five steps, see the [design](./PLAN_5_DESIGN.md).
+
+| Format | Import, as JSON or YAML | Export |
+| --- | --- | --- |
+| JSON Schema | Drafts 4, 6, 7, 2019-09 and 2020-12 | Draft 2020-12 |
+| OpenAPI | 2.0, 3.0 and 3.1 | Not yet |
+| XSD | Not yet | Not yet |
 
 **Import**, beside **New schema**, opens a tab.
 
@@ -264,6 +270,14 @@ If a difference changes which messages are valid, one box has to be ticked befor
 The originals are kept unchanged, byte by byte, in the folder `originals` beside the schema. **About this schema** names and opens them. **Compare with the original** makes the report again, and shows what was changed since.
 
 **Export this schema**, in **About this schema**, shows the schema in the other format with the same kind of report. **Save a copy** gives it to the browser as a download. The project does not change.
+
+### OpenAPI and interfaces
+
+The operations are listed before the schemas, such as "POST /orders". An operation brings its parameters, headers and contents.
+
+**Add the operations as interfaces of** also puts the chosen operations into a system of an integration, or into a new system. Each becomes an interface with its method, address, request, responses and errors, linked with the new schema. What the system has already stays as it is. Without a choice, no integration changes.
+
+Only JSON and XML can be mapped. Forms, uploaded files, cookies, callbacks and security are not taken over, and the report says so.
 
 ### A newer version of a schema
 
@@ -311,6 +325,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** OpenAPI and XSD.
+- **Import and export:** exporting OpenAPI, and everything with XSD.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.
