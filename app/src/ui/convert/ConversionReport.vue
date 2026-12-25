@@ -5,8 +5,8 @@ import { computed, useId, watch } from 'vue';
 import { grouped, significant, type Conversion, type Note } from '../../domain/convert/report';
 import Icon from '../Icon.vue';
 
-const { conversion, linked } = defineProps<{ conversion: Conversion<unknown>; /** If the place of a note can be shown. */ linked: (n: Note) => boolean }>();
-defineEmits<{ go: [note: Note] }>();
+const { conversion, linked, fixed } = defineProps<{ conversion: Conversion<unknown>; /** If the place of a note can be shown. */ linked: (n: Note) => boolean; /** Only to look at: nothing has to be confirmed or chosen. */ fixed?: boolean }>();
+defineEmits<{ go: [note: Note]; /** The key of the alternatives, and the chosen place or nothing. */ pick: [key: string, value: string] }>();
 /** If the significant differences are confirmed, or there are none. */
 const seen = defineModel<boolean>('seen', { required: true });
 
@@ -28,32 +28,26 @@ const where = (n: Note) => n.external?.file !== undefined ? [n.external.file, ..
         <li v-for="r in g.rules" :key="r.code + r.text">
           <template v-if="r.list.length === 1">
             <button v-if="linked(r.list[0])" class="link" @click="$emit('go', r.list[0])">{{ r.list[0].at }}</button><span v-else>{{ r.list[0].at }}</span>: {{ r.text }}
-            <span v-if="r.significant && g.outcome !== 'blocking'" class="tag">– changes the meaning</span> <span class="muted">{{ where(r.list[0]) }}</span>
+            <span v-if="r.significant && g.outcome !== 'blocking'" class="tag">– changes the meaning</span> <span class="muted">{{ where(r.list[0]) }}</span> <select v-if="!fixed && r.list[0].alternatives" :aria-label="`What to take over for ${r.list[0].at}`" @change="$emit('pick', r.list[0].alternatives.key, ($event.target as HTMLSelectElement).value)"><option value="" :selected="r.list[0].alternatives.picked === undefined">{{ r.list[0].alternatives.picked === undefined ? 'Choose one' : 'All of them' }}</option><option v-for="(o, k) in r.list[0].alternatives.options" :key="k" :value="k" :selected="k === r.list[0].alternatives.picked">{{ o }}</option></select>
           </template>
           <details v-else>
             <summary><Icon name="chevron" /><span>{{ r.text }}</span> <span class="muted">{{ r.list.length.toLocaleString('en') }} places</span> <span v-if="r.significant && g.outcome !== 'blocking'" class="tag">– changes the meaning</span></summary>
             <ul>
-              <li v-for="(n, i) in r.list.slice(0, MANY)" :key="i"><button v-if="linked(n)" class="link" @click="$emit('go', n)">{{ n.at }}</button><span v-else>{{ n.at }}</span> <span class="muted">{{ where(n) }}</span></li>
+              <li v-for="(n, i) in r.list.slice(0, MANY)" :key="i"><button v-if="linked(n)" class="link" @click="$emit('go', n)">{{ n.at }}</button><span v-else>{{ n.at }}</span> <span class="muted">{{ where(n) }}</span> <select v-if="!fixed && n.alternatives" :aria-label="`What to take over for ${n.at}`" @change="$emit('pick', n.alternatives.key, ($event.target as HTMLSelectElement).value)"><option value="" :selected="n.alternatives.picked === undefined">{{ n.alternatives.picked === undefined ? 'Choose one' : 'All of them' }}</option><option v-for="(o, k) in n.alternatives.options" :key="k" :value="k" :selected="k === n.alternatives.picked">{{ o }}</option></select></li>
               <li v-if="r.list.length > MANY" class="muted">and {{ (r.list.length - MANY).toLocaleString('en') }} more</li>
             </ul>
           </details>
         </li>
       </ul>
     </details>
-    <label v-if="heavy.length && !groups.some(g => g.outcome === 'blocking')" :for="id" class="seen"><input :id="id" v-model="seen" type="checkbox" /> I have seen the {{ heavy.length === 1 ? 'difference that changes' : `${heavy.length.toLocaleString('en')} differences that change` }} the meaning</label>
+    <label v-if="!fixed && heavy.length && !groups.some(g => g.outcome === 'blocking')" :for="id" class="seen"><input :id="id" v-model="seen" type="checkbox" /> I have seen the {{ heavy.length === 1 ? 'difference that changes' : `${heavy.length.toLocaleString('en')} differences that change` }} the meaning</label>
   </section>
 </template>
 <style scoped>
+@import './report.css';
 .report { overflow: auto; padding: 8px var(--edge); border-top: 1px solid var(--line); background: var(--panel); }
-summary { display: flex; align-items: center; gap: 6px; min-height: var(--control-height); cursor: pointer; list-style: none; border-radius: var(--radius); }
-summary::-webkit-details-marker { display: none; }
-summary svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
-[open] > summary > svg { transform: rotate(90deg); }
-ul { list-style: none; }
-li { padding: 2px 0 2px 20px; overflow-wrap: anywhere; }
 .blocking { color: var(--error); }
 .approximated, .lost { color: var(--warning); }
-.link { padding: 0; min-height: 0; text-align: left; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .tag { color: var(--warning); white-space: nowrap; }
 .seen { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-height); margin-top: 4px; }
 </style>

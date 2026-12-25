@@ -1,6 +1,6 @@
 # Import and export of schemas: design
 
-**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phase 1 is built and waits for its review, see [what phase 1 has](#what-phase-1-has).
+**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phases 1 and 2 are built. Phase 2 waits for its review, see [what phase 2 has](#what-phase-2-has).
 
 **Contents:** [1 Agreed](#1-what-is-agreed) · [2 Conversion result](#2-the-result-of-a-conversion) · [3 Import](#3-the-import-step-by-step) · [4 Approximations](#4-rules-for-approximations) · [5 Origin](#5-where-a-schema-came-from) · [6 Originals](#6-keeping-the-originals) · [7 Newer versions](#7-newer-versions-and-stable-ids) · [8 Import tables](#8-what-each-format-becomes) · [9 Export](#9-export) · [10 Tests](#10-tests) · [11 References and safety](#11-references-and-safety) · [12 Large files](#12-large-files) · [13 Phases](#13-phases) · [14 Decisions](#14-decisions)
 
@@ -108,7 +108,7 @@ It is a box in the tab, not a dialog. It covers all significant notes together. 
 
 Significant differences need [one confirmation](#one-confirmation). The original stays the authority for everything in the report.
 
-The report is not stored. It can be made again from the originals with **Compare with the original** in **About this schema**, which is the same tab, read-only. It comes with phase 2.
+The report is not stored. It can be made again from the originals with **Compare with the original** in **About this schema**, which is the same tab, read-only. An original of more than 5 MB cannot be compared.
 
 ## 4. Rules for approximations
 
@@ -229,13 +229,15 @@ The new version is a new UDM file with the same document ID. Existing mappings s
 │     Party / id is there twice         [Which one is it?     ▾]   │
 │ ▾ 2 gone                                                         │
 │     Order / currency   used by 2 mappings   [Is now…        ▾]   │
-│     Order / note       not used             [Is now…        ▾]   │
+│     Order / note       no mapping names it  [Is now…        ▾]   │
 │ ▾ 1 new                                                          │
 │     Order / currencyCode                                         │
 │ ▾ 1 different                                                    │
 │     Order / quantity   used by 1 mapping    was integer, is text │
 │ Version  [1.1]                                                   │
 ```
+
+"No mapping names it" is not the same as "not used": a rule can copy the whole object around a field.
 
 **Is now…** offers everything that is new and of the same kind, in the order of the schema. It offers no favourite. A new thing that was chosen once is no longer offered, so an ID cannot be given twice. "Used by" opens the list of mappings.
 
@@ -338,7 +340,7 @@ The drafts differ, so each has its own reader for these points. The rest is shar
 | `const`, and `true` or `false` as a schema | From draft 6 | Yes |
 | `$dynamicRef`, `$recursiveRef` | | Blocking |
 
-A file without `$schema` does not say which draft it is. The architect chooses, and nothing is assumed.
+A file without `$schema` does not say which draft it is. The architect chooses, and nothing is assumed. The question comes only if the file uses something that is not the same in all drafts. A file that another one refers to is read like the main file, unless it says something else. The report says so, if it matters.
 
 ### OpenAPI
 
@@ -581,12 +583,30 @@ Each phase ends with tests, a check in both themes and with the keyboard, and a 
 | Background and limits | Built, with **Stop**. A YAML file with 4,000 types can be imported and opened |
 | JSON Schema | Only objects, simple types, dates, descriptions and references, in both directions. Everything else is "not understood" or blocking. Both tabs say so |
 
-Not there yet, although this design describes it:
+Reading XSD in the window, and `yaml` as a format to write, come with their formats.
 
-- **Compare with the original** and **Import a newer version** need the matching of phase 2.
-- The question for the draft of a file without `$schema`. The small part means the same in every draft that is supported, so the answer would change nothing yet.
-- Numbers that are too long for JavaScript. No limit with a number is read yet.
-- Reading XSD in the window, and `yaml` as a format to write. They come with their formats.
+### What phase 2 has
+
+| Part | State |
+| --- | --- |
+| Import of JSON Schema | Drafts 4, 6, 7, 2019-09 and 2020-12, with all lines of the tables and of section 4. One of several kinds can be chosen in the report |
+| Export of JSON Schema | Everything in the table, as draft 2020-12 |
+| Patterns | Both questions are kept apart. A pattern that is not certain is left out and reported |
+| Newer versions | Matching of IDs, **Is now…**, the mappings that use something, one confirmation. Mappings stay on their version |
+| **Compare with the original** | Built, read-only |
+
+How it was tested:
+
+- Every line of the tables, and every row of "The difficult cases", has a test.
+- Random schemas are converted there and back, and an independent validator judges the same messages before and after. Where it disagrees, a significant note has to exist. The test suite has 600 schemas in each direction. A longer run had 10,000 in each direction.
+- All example schemas go out and come back. The only differences are the ones that the reports name.
+
+What it cannot do, and says so:
+
+- Follow references to a name inside a file (`#address`), or inside a part of a file that has an address of its own. Both are blocking.
+- Keep a definition that can be null itself. In UDM only a field can be null, so the fields that use it say it instead.
+- Say that the entries of a list can be null. This is lost, M.
+- Tell a pattern with `^` and `$` from the same one without them. After an export and an import, the pattern is shown as different, although it means the same.
 
 Phases 2 and 3 should also be tried with real files. The project has no real JSON Schema or OpenAPI file. A few without confidential content would help.
 

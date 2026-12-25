@@ -1,0 +1,247 @@
+import { describe, expect, test } from 'vitest';
+import type { FormatId } from '../../src/domain/convert/adapter';
+import { exportSchema, importSchema, type ImportRequest } from '../../src/domain/convert/convert';
+import { drafts } from '../../src/domain/convert/jsonDrafts';
+import { fromJson, toJson } from '../../src/domain/convert/pattern';
+import { significant, type Conversion } from '../../src/domain/convert/report';
+import { withFiles } from '../../src/domain/edit';
+import type { Definition, Type, UdmDocument } from '../../src/domain/formats';
+import { openProject } from '../../src/domain/project';
+import { checkSchema } from '../../src/domain/schema';
+import { exampleFiles } from './examples';
+import { judge, message, near, Random, randomSchema, randomUdm } from './random';
+
+const NOW = 'https://json-schema.org/draft/2020-12/schema', bytes = (v: unknown) => new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v));
+const read = (schema: unknown, more: Partial<ImportRequest> = {}, name = 'root.json') => importSchema({ files: [{ path: name, bytes: bytes(schema) }], main: name, used: [], ...more });
+const write = (definitions: Definition[], more: Partial<UdmDocument> = {}, start?: string) => exportSchema({ format: 'json-schema' as FormatId, doc: { id: 'udm_x', version: '1', name: 'X', definitions, source: { format: 'json-schema', main: 'x' }, ...more }, start });
+const obj = (properties: object, more: object = {}) => ({ type: 'object', properties, ...more });
+const codes = (c: Conversion<unknown>) => c.notes.map(n => `${n.outcome}${n.significant && n.outcome !== 'blocking' ? '!' : ''} ${n.code}`).sort();
+
+/** Each definition and field by its place, without IDs. */
+function places(definitions: Definition[]) {
+  const all = new Map(definitions.map(d => [d.id, d])), out = new Map<string, unknown>();
+  const type = (t: Type, at: string): unknown => {
+    if ('ref' in t) { const d = all.get(t.ref.definition)!; return d.name ? { uses: d.name } : one(d, at); }
+    if ('array' in t) return { ...t.array, items: type(t.array.items, at) };
+    if (!('object' in t)) return t.builtin;
+    // A field that is alone in its option is there when the option is used, whatever it says itself.
+    const name = new Map(t.object.elements.map(e => [e.id, e.name])), alone = new Set(t.object.composition?.flatMap(c => c.options.filter(o => o.length === 1).flat()));
+    for (const e of t.object.elements) { const p = `${at} / ${e.name}`; out.set(p, [e.role, alone.has(e.id) || e.required, e.nullable, e.description, e.default, e.sensitive, type(e.type, p)]); }
+    return { fields: [...name.values()].sort(), ...t.object.composition && { groups: t.object.composition.map(c => [c.required, c.options.map(o => o.map(i => name.get(i)).sort())]) } };
+  };
+  const one = (d: Definition, at: string): unknown => { const t = type(d.type, at), limits = Object.fromEntries([...d.constraints ?? []].sort((a, b) => a.kind.localeCompare(b.kind)).map(c => [c.kind, c.value])); return Object.keys(limits).length ? { is: t, ...limits } : t; };
+  for (const d of definitions) if (d.name) out.set(d.name, one(d, d.name));
+  return out;
+}
+/** What a field with this schema becomes: its type, and what the report says. */
+async function field(schema: unknown, more: object = {}, options: Partial<ImportRequest> = {}) {
+  const { conversion } = await read({ $schema: NOW, ...obj({ f: schema }), ...more }, { chosen: [''], ...options }), f = conversion.result && places(conversion.result).get('root / f') as unknown[];
+  return { type: f?.[6], nullable: f?.[2], default: f?.[4], notes: codes(conversion) };
+}
+
+describe('every line of the tables, in', () => {
+  test.each<[string, unknown, unknown, string[]]>([
+    ['text', { type: 'string' }, 'string', []], ['a whole number', { type: 'integer' }, 'integer', []], ['a number', { type: 'number' }, 'decimal', []], ['yes or no', { type: 'boolean' }, 'boolean', []],
+    ['a date', { type: 'string', format: 'date' }, 'date', []], ['a time', { type: 'string', format: 'time' }, 'time', []], ['both', { type: 'string', format: 'date-time' }, 'dateTime', []], ['another format', { type: 'string', format: 'email' }, 'string', ['lost format']],
+    ['base64', { type: 'string', contentEncoding: 'base64' }, 'binary', []], ['another encoding', { type: 'string', contentEncoding: 'quoted-printable' }, 'string', ['lost encoding']],
+    ['anything', {}, 'any', []], ['anything, in short', true, 'any', []], ['a list', { type: 'array', items: { type: 'string' }, minItems: 1, maxItems: 3 }, { items: 'string', minItems: 1, maxItems: 3 }, []], ['a list of anything', { type: 'array' }, { items: 'any' }, []],
+    ['a list in a list', { type: 'array', items: { type: 'array', items: { type: 'integer' } } }, { items: { items: 'integer' } }, []], ['a list with nothing', { type: 'array', items: false }, { items: 'any', maxItems: 0 }, []],
+    ['limits of text', { type: 'string', minLength: 1, maxLength: 5, pattern: '^[A-Z]+$' }, { is: 'string', minLength: 1, maxLength: 5, pattern: '[A-Z]+' }, []], ['limits of a number', { type: 'number', minimum: 0.5, maximum: 9 }, { is: 'decimal', minimum: 0.5, maximum: 9 }, []],
+    ['more than, for a whole number', { type: 'integer', exclusiveMinimum: 0, exclusiveMaximum: 10 }, { is: 'integer', minimum: 1, maximum: 9 }, []], ['a limit between whole numbers', { type: 'integer', minimum: 0.5, exclusiveMaximum: 2.5 }, { is: 'integer', minimum: 1, maximum: 2 }, []],
+    ['more than, for a number', { type: 'number', exclusiveMinimum: 0 }, { is: 'decimal', minimum: 0 }, ['approximated! exclusive']], ['more than, below a stricter limit', { type: 'number', exclusiveMinimum: 0, minimum: 1 }, { is: 'decimal', minimum: 1 }, []],
+    ['allowed values', { type: 'string', enum: ['a', 'b'] }, { is: 'string', enum: ['a', 'b'] }, []], ['one value', { const: 'a' }, { is: 'string', enum: ['a'] }, []], ['values without a type', { enum: [1, 2] }, { is: 'integer', enum: [1, 2] }, []], ['values of several types', { enum: [1, 'a'] }, { is: 'any', enum: [1, 'a'] }, []],
+    ['values with titles', { oneOf: [{ const: 'a', title: 'A' }, { const: 'b' }] }, { is: 'string', enum: ['a', 'b'] }, ['lost remark']], ['values that are objects', { enum: [{}] }, undefined, ['blocking not-yet']],
+    ['a number that is too long', '{"type":"integer","maximum":9223372036854775807}', { is: 'integer', maximum: 9223372036854775807 }, ['approximated! number']], ['a long number that is exact', '{"type":"number","maximum":1.50000000000000000}', { is: 'decimal', maximum: 1.5 }, []],
+    ['allOf of limits: the stricter one', { allOf: [{ type: 'string', maxLength: 5 }, { type: 'string', maxLength: 3, minLength: 1 }] }, { is: 'string', minLength: 1, maxLength: 3 }, []], ['allOf that contradicts itself', { allOf: [{ type: 'string' }, { type: 'integer' }] }, undefined, ['blocking contradiction']],
+    ['limits that contradict each other', { type: 'string', minLength: 3, maxLength: 1 }, undefined, ['blocking contradiction']], ['two patterns', { allOf: [{ type: 'string', pattern: '^a$' }, { pattern: '^b$' }] }, { is: 'string', pattern: 'a' }, ['lost! second-pattern']],
+    ['another type per position', { type: 'array', prefixItems: [{ type: 'string' }, { type: 'integer' }], items: false }, { items: 'any', maxItems: 2 }, ['approximated! by-position', 'approximated! anyOf'].sort()], ['objects per position', { type: 'array', prefixItems: [obj({})] }, undefined, ['blocking by-position']],
+    ['nothing', { allOf: [false] }, undefined, ['blocking nothing']], ['only null', { type: 'null' }, undefined, ['blocking only-null']], ['rules without a type', { minLength: 3 }, { is: 'string', minLength: 3 }, ['approximated! implied-type']], ['fields without a type', { properties: { a: {} } }, { fields: ['a'] }, ['approximated! implied-type']],
+    ['rules for two types', { minLength: 1, minimum: 1 }, undefined, ['blocking no-type']], ['a rule for another type', { type: 'string', minimum: 1 }, 'string', ['lost no-effect']],
+    ['only free keys', { type: 'object', additionalProperties: { type: 'string' } }, undefined, ['blocking free-keys']], ['also free keys', obj({ a: {} }, { additionalProperties: { type: 'string' } }), { fields: ['a'] }, ['lost! free-keys']], ['an object about which nothing is said', { type: 'object' }, { fields: [] }, []],
+    ['a field that must not be there', obj({ a: false, b: {} }), { fields: ['b'] }, ['lost! forbidden']], ['something required that is not described', obj({}, { required: ['z'] }), { fields: [] }, ['lost! required-unknown']],
+    ...['multipleOf', 'uniqueItems', 'not', 'contains', 'readOnly', 'writeOnly', 'minProperties'].map((k): [string, unknown, unknown, string[]] => {
+      const [base, value] = ({ multipleOf: [{ type: 'number' }, 2], uniqueItems: [{ type: 'array' }, true], contains: [{ type: 'array' }, {}], minProperties: [{ type: 'object' }, 1] } as Record<string, [object, unknown]>)[k] ?? [{ type: 'string' }, k === 'not' ? {} : true];
+      return [k, { ...base, [k]: value }, expect.anything(), [`lost! no-${k}`]];
+    }),
+    ['if, then and else', { type: 'string', if: {}, then: {}, else: {} }, 'string', ['lost! no-else', 'lost! no-if', 'lost! no-then']], ['a remark', { type: 'string', title: 'x', $comment: 'x', examples: ['x'], deprecated: true }, 'string', Array(4).fill('lost remark')],
+    ['a moving reference', { $dynamicRef: '#x' }, undefined, ['blocking dynamic']],
+  ])('%s', async (_, schema, type, notes) => {
+    const text = typeof schema === 'string' ? `{"$schema":"${NOW}","type":"object","properties":{"f":${schema}}}` : { $schema: NOW, ...obj({ f: schema }) }, { conversion: c } = await read(text);
+    expect(codes(c)).toEqual([...notes].sort());
+    expect(c.result && (places(c.result).get('root / f') as unknown[])[6]).toEqual(type);
+  });
+
+  test.each<[string, unknown, boolean, unknown]>([
+    ['in the type', { type: ['string', 'null'] }, true, 'string'], ['in the type and the values', { type: ['string', 'null'], enum: ['a', null] }, true, { is: 'string', enum: ['a'] }], ['only in the type', { type: ['string', 'null'], enum: ['a'] }, false, { is: 'string', enum: ['a'] }], ['only in the values', { enum: ['a', null] }, true, { is: 'string', enum: ['a'] }],
+    ['as an alternative', { oneOf: [{ type: 'integer' }, { type: 'null' }] }, true, 'integer'], ['as an alternative to a definition', { anyOf: [{ $ref: '#/$defs/M' }, { type: 'null' }] }, true, { uses: 'M' }], ['in the definition', { $ref: '#/$defs/N' }, true, { uses: 'N' }], ['an object', { type: ['object', 'null'], properties: {} }, true, { fields: [] }],
+  ])('null, %s', async (_, schema, nullable, type) => {
+    const f = await field(schema, { $defs: { M: obj({}), N: { type: ['string', 'null'] } } });
+    expect([f.nullable, f.type]).toEqual([nullable, type]);
+  });
+  test('null and required are independent', async () => {
+    const c = await read({ $schema: NOW, ...obj(Object.fromEntries(['rn', 'r', 'n', 'x'].map(k => [k, { type: k.includes('n') ? ['string', 'null'] : 'string' }])), { required: ['rn', 'r'] }) });
+    expect(['rn', 'r', 'n', 'x'].map(k => (places(c.conversion.result!).get(`root / ${k}`) as unknown[]).slice(1, 3))).toEqual([[true, true], [true, false], [false, true], [false, false]]);
+    expect(codes(c.conversion)).toEqual([]);
+  });
+  test('defaults have to fit', async () => {
+    const all: [object, unknown, string[]][] = [[{ type: 'string', default: 'x' }, 'x', []], [{ type: 'integer', default: 1.5 }, undefined, ['lost default']], [{ type: 'string', enum: ['a'], default: 'b' }, undefined, ['lost default']], [{ type: ['string', 'null'], default: null }, null, []], [{ type: 'string', default: null }, undefined, ['lost default']], [{ type: 'array', default: [] }, undefined, ['lost default']], [{ $ref: '#/$defs/E', default: 'a' }, 'a', []], [{ $ref: '#/$defs/E', default: 'z' }, undefined, ['lost default']]];
+    for (const [schema, value, notes] of all) { const f = await field(schema, { $defs: { E: { enum: ['a', 'b'] } } }); expect([f.default, f.notes]).toEqual([value, notes]); }
+  });
+});
+
+describe('alternatives', () => {
+  const need = (...n: string[]) => ({ required: n }), none = (...n: string[]) => ({ not: { anyOf: n.map(x => need(x)) } }), four = { iban: {}, bic: {}, card: {}, name: {} };
+  const root = async (more: object, picked?: Record<string, number>) => { const { conversion } = await read({ $schema: NOW, ...obj(four, more) }, { picked }); return { groups: (places(conversion.result ?? []).get('root') as { groups?: unknown } | undefined)?.groups, notes: codes(conversion) }; };
+  test.each<[string, object, unknown, string[]]>([
+    ['exactly one field', { oneOf: [need('iban'), need('card')] }, [[true, [['iban'], ['card']]]], []],
+    ['one or both', { anyOf: [need('iban'), need('card')] }, undefined, ['approximated! required-groups']],
+    ['one group or a field', { oneOf: [need('iban', 'bic'), need('card')] }, [[true, [['bic', 'iban'], ['card']]]], ['approximated! groups-overlap']],
+    ['the same, and nothing of the other', { oneOf: [{ ...need('iban', 'bic'), ...none('card') }, { ...need('card'), ...none('iban', 'bic') }] }, [[true, [['bic', 'iban'], ['card']]]], []],
+    ['a group with an optional field', { anyOf: [{ ...need('iban'), ...none('card') }, { ...need('card'), ...none('iban', 'bic') }] }, [[true, [['bic', 'iban'], ['card']]]], []],
+    ['at most one', { oneOf: [{ ...need('iban'), not: need('card') }, { ...need('card'), not: need('iban') }, none('iban', 'card')] }, [[false, [['iban'], ['card']]]], []],
+    ['a field that is always required', { ...need('iban'), oneOf: [need('iban'), need('card')] }, undefined, ['approximated! required-groups']],
+  ])('%s', async (_, more, groups, notes) => { expect(await root(more)).toEqual({ groups, notes }); });
+  test('objects become one, and only what all require is required', async () => {
+    const person = obj({ name: { type: 'string' }, kind: { const: 'p' }, birthDate: { type: 'string' } }, { title: 'Person', required: ['name', 'kind', 'birthDate'] }), company = obj({ name: { type: 'string' }, kind: { const: 'c' }, vatNumber: {} }, { title: 'Company', required: ['name', 'kind'] });
+    const { conversion: c } = await read({ $schema: NOW, oneOf: [person, company] }), p = places(c.result!), at = (n: string) => p.get(`root / ${n}`) as unknown[];
+    expect(p.get('root')).toEqual({ fields: ['birthDate', 'kind', 'name', 'vatNumber'] });
+    expect(['name', 'kind', 'birthDate', 'vatNumber'].map(n => at(n)[1])).toEqual([true, true, false, false]);
+    expect(at('kind')[6]).toEqual({ is: 'string', enum: ['p', 'c'] });
+    expect(c.notes.find(n => n.code === 'oneOf')!.text).toContain('Person; Company');
+  });
+  test('a restriction of only one alternative does not apply to all', async () => {
+    const { conversion: c } = await read({ $schema: NOW, ...obj({ a: { type: 'string' } }), anyOf: [obj({ a: { maxLength: 1 }, b: {} }), obj({ c: {} })] });
+    expect((places(c.result!).get('root / a') as unknown[])[6]).toBe('string');
+    expect(codes(c)).toContain('approximated! only-in-some');
+  });
+  test('several simple types are any; other kinds have to be chosen, and the choice is in the report', async () => {
+    expect(await field({ oneOf: [{ type: 'string' }, { type: 'number' }] })).toMatchObject({ type: 'any', notes: ['approximated! oneOf'] });
+    expect(await field({ type: ['string', 'number'] })).toMatchObject({ type: 'any', notes: ['approximated! several-types'] });
+    for (const schema of [{ oneOf: [{ type: 'string' }, obj({ a: {} })] }, { type: ['string', 'object'], properties: { a: {} } }, { anyOf: [{ type: 'array' }, obj({ a: {} })] }]) {
+      const a = await read({ $schema: NOW, ...obj({ f: schema }) }), [n] = a.conversion.notes;
+      expect([a.conversion.result, n.code, n.alternatives?.options.length]).toEqual([undefined, 'several-kinds', 2]);
+      const f = await field(schema, {}, { picked: { [n.alternatives!.key]: 1 } });
+      expect([f.type, f.notes], JSON.stringify([schema, n])).toEqual([{ fields: ['a'] }, ['approximated! one-alternative']]);
+    }
+  });
+  test('more than 20 without a common field are refused', async () => { expect((await field({ oneOf: Array.from({ length: 21 }, (_, i) => obj({ [`f${i}`]: {} })) })).notes).toEqual(['blocking too-many-alternatives']); });
+  test('fields that all of allOf describe have all limits', async () => {
+    const { conversion: c } = await read({ $schema: NOW, allOf: [{ $ref: '#/$defs/Base' }, obj({ a: { maxLength: 3 }, b: {} }, { required: ['b'] })], $defs: { Base: obj({ a: { type: 'string', minLength: 1 } }, { required: ['a'] }) } }, { chosen: [''] });
+    expect(places(c.result!)).toEqual(new Map<string, unknown>([['root', { fields: ['a', 'b'] }], ['root / a', ['property', true, false, undefined, undefined, undefined, { is: 'string', minLength: 1, maxLength: 3 }]], ['root / b', ['property', true, true, undefined, undefined, undefined, 'any']]]));
+    expect(codes(c)).toEqual(['lost copied']);
+  });
+  test('a reference stays a reference, also inside allOf and with a description', async () => {
+    for (const f of [{ $ref: '#/$defs/M', description: 'x' }, { allOf: [{ $ref: '#/$defs/M' }], default: 1, 'x-a': 1 }, { allOf: [{ $ref: '#/$defs/M' }], title: 'x' }]) expect((await field(f, { $defs: { M: obj({}) } })).type).toEqual({ uses: 'M' });
+  });
+});
+
+describe('drafts', () => {
+  const uri = (d: string) => ({ 2020: NOW, 2019: 'https://json-schema.org/draft/2019-09/schema' })[d] ?? `http://json-schema.org/draft-0${d}/schema#`;
+  test.each<[string, object, Record<string, unknown>]>([
+    ['exclusiveMinimum', { type: 'integer', minimum: 1, exclusiveMinimum: true }, { 4: { is: 'integer', minimum: 2 } }], ['exclusiveMinimum as a number', { type: 'integer', exclusiveMinimum: 1 }, { 6: { is: 'integer', minimum: 2 }, 7: { is: 'integer', minimum: 2 }, 2019: { is: 'integer', minimum: 2 }, 2020: { is: 'integer', minimum: 2 } }],
+    ['const', { type: 'string', const: 'a' }, { 4: 'string', 6: { is: 'string', enum: ['a'] }, 2020: { is: 'string', enum: ['a'] } }], ['a rule beside a reference', { $ref: '#/definitions/T', maxLength: 2 }, { 4: { uses: 'T' }, 6: { uses: 'T' }, 7: { uses: 'T' }, 2019: { is: 'string', maxLength: 2 }, 2020: { is: 'string', maxLength: 2 } }],
+    ['a type per position', { type: 'array', items: [{ type: 'string' }, { type: 'string' }], additionalItems: false }, { 4: { items: 'string', maxItems: 2 }, 7: { items: 'string', maxItems: 2 }, 2019: { items: 'string', maxItems: 2 } }],
+  ])('%s', async (_, schema, want) => {
+    for (const [d, type] of Object.entries(want)) {
+      const root = { $schema: uri(d), ...obj({ f: schema }), definitions: { T: { type: 'string' } } }, a = await read(root, { chosen: [''] });
+      expect((places(a.conversion.result!).get('root / f') as unknown[])[6], d).toEqual(type);
+      // The validator reads the source with the rules of its own draft.
+      const messages = [1, 2, 3, 'a', 'aaa', [], ['a'], ['a', 'a'], ['a', 'a', 'a'], [1]].map(f => ({ f })), out = write(a.conversion.result!, {}, a.conversion.result![0].id), [x, y] = [await judge(root, messages), await judge(JSON.parse(out.result!), messages)];
+      if (!significant(a.conversion).length) expect(y, `${d} ${JSON.stringify(schema)}`).toEqual(x);
+    }
+  });
+  test('a file that does not say its draft is asked about, but only if it matters', async () => {
+    const a = await read(obj({ f: { type: 'string', maxLength: 2 } }));
+    expect([a.versions, codes(a.conversion)]).toEqual([undefined, []]);
+    const schema = obj({ f: { type: 'string', const: 'a' } }), b = await read(schema);
+    expect([b.versions!.map(v => v.key), b.conversion.result, codes(b.conversion)]).toEqual([drafts.map(d => d.value), undefined, ['blocking no-version']]);
+    expect(codes((await read(schema, { version: '4' })).conversion)).toEqual(['lost other-draft']);
+    const c = await read(schema, { version: '7' });
+    expect([c.versions?.length, codes(c.conversion)]).toEqual([5, []]);
+    // A name of a field is no keyword.
+    expect((await read(obj({ const: { type: 'string' }, if: { type: 'string' }, $ref: { type: 'string' } }))).versions).toBeUndefined();
+  });
+  test('another file without a draft is read like the main one, and this is said', async () => {
+    const a = await read({ $schema: uri('7'), ...obj({ f: { $ref: 'b.json' } }) }, { files: [{ path: 'root.json', bytes: bytes({ $schema: uri('7'), ...obj({ f: { $ref: 'b.json' } }) }) }, { path: 'b.json', bytes: bytes({ type: 'string', const: 'a' }) }] });
+    expect(codes(a.conversion)).toEqual(['approximated same-draft']);
+  });
+  test('an unknown draft is refused', async () => { expect(codes((await read({ $schema: 'https://example.test/mine', type: 'string' })).conversion)).toEqual(['blocking draft']); });
+});
+
+describe('patterns', () => {
+  const texts = ['', 'A', 'AB', 'ABC', 'xABx', 'a', 'b', 'ab', 'AB\n', '1', '12', 'x\ny', '^', '$', '٣'];
+  test.each(['^[A-Z]{2}$', '[A-Z]{2}', '^A', 'B$', '^a|b$', '^(?:a|b)$', '^(a|b)$', 'a|b', '\\d', '^\\d+$', '(a)\\1|b', '^$', '', '[$^]', '^\\$$', '\\$', '^[^$]$', 'a\\\\$', '(^a)|(b$)', '^(?:a)(?:b)$', '.'])('"%s" is found in the same values, when it has to describe all of a value', p => {
+    const whole = new RegExp(`^(?:${fromJson(p)})$`, 'u'), back = new RegExp(toJson(fromJson(p)!, 'json')!.text, 'u');
+    for (const t of texts) expect([whole.test(t), back.test(t)], JSON.stringify(t)).toEqual([new RegExp(p, 'u').test(t), new RegExp(p, 'u').test(t)]);
+  });
+  test('the usual form is short, and goes back as it was', () => { expect([fromJson('^[A-Z]{3}$'), fromJson('[A-Z]{3}'), fromJson('('), toJson('[A-Z]{3}', 'json')]).toEqual(['[A-Z]{3}', '[\\s\\S]*([A-Z]{3})[\\s\\S]*', undefined, { text: '^(?:[A-Z]{3})$', differs: false }]); });
+  test.each<[string, 'xsd' | undefined, string | undefined, boolean?]>([
+    ['[A-Z]{2,4}-[0-9]{4}', 'xsd', '[A-Z]{2,4}-[0-9]{4}', false], ['\\d+', 'xsd', '\\d+', true], ['a.c', 'xsd', 'a.c', true], ['\\p{Lu}+', 'xsd', '\\p{Lu}+', false], ['^a$', 'xsd', '\\^a\\$', false], ['a\\-b', 'xsd', 'a-b', false], ['[a\\-b]', 'xsd', '[a\\-b]', false],
+    ['\\i\\c*', 'xsd', undefined], ['[a-z-[aeiou]]', 'xsd', undefined], ['\\p{IsBasicLatin}', 'xsd', undefined], ['(?=a)b', 'xsd', undefined], ['a+?', 'xsd', undefined], ['\\bA', 'xsd', undefined], ['[a', 'xsd', undefined], ['a\\', 'xsd', undefined],
+    ['[A-Z]{3}', undefined, '[A-Z]{3}', false], ['^[A-Z]{3}$', undefined, '[A-Z]{3}', false], ['^\\S+@\\S+\\.\\S+$', undefined, '\\S+@\\S+\\.\\S+', true], ['a^b', undefined, undefined], ['\\p{Lu}', undefined, undefined], ['(?<n>a)', undefined, undefined],
+  ])('"%s" from %s', (p, from, text, differs) => { expect(toJson(p, from)).toEqual(text === undefined ? undefined : { text: `^(?:${text})$`, differs }); });
+  test('one that is not certain is left out and reported, and never copied', () => {
+    const d = (p: string): Definition[] => [{ id: 'd', name: 'A', type: { builtin: 'string' }, constraints: [{ kind: 'pattern', value: p }] }];
+    const lost = write(d('\\i+'), { source: { format: 'xsd', main: 'x' } });
+    expect([codes(lost), lost.result!.includes('\\\\i')]).toEqual([['lost! pattern'], false]);
+    expect(codes(write(d('\\d'), { source: undefined }))).toEqual(['approximated! pattern-signs']);
+    expect(codes(write(d('\\d')))).toEqual([]);
+  });
+});
+
+describe('the export', () => {
+  const at = (t: Type, more: object = {}, extra: Definition[] = []) => write([{ id: 'd', name: 'A', type: { object: { elements: [{ id: 'e', name: 'f', role: 'property', required: false, nullable: false, type: t, ...more }] } } }, ...extra], {}, 'd'), of = (c: Conversion<string>) => JSON.parse(c.result!).$defs.A.properties.f;
+  test('null, limits, lists and defaults', () => {
+    const own = (type: Type, constraints: Definition['constraints'] = []): [Type, Definition[]] => [{ ref: { definition: 'x' } }, [{ id: 'x', type, constraints }]], [ref, values] = own({ builtin: 'string' }, [{ kind: 'enum', value: ['a'] }]);
+    expect(of(at({ builtin: 'string' }, { nullable: true, default: null }))).toEqual({ type: ['string', 'null'], default: null });
+    expect(of(at(ref, { nullable: true }, values))).toEqual({ type: ['string', 'null'], enum: ['a', null] });
+    expect(of(at(ref, { nullable: true }, [{ id: 'x', name: 'N', type: { builtin: 'string' } }]))).toEqual({ anyOf: [{ $ref: '#/$defs/N' }, { type: 'null' }] });
+    expect(of(at({ builtin: 'any' }, { nullable: true }))).toEqual({});
+    expect(of(at({ array: { items: { builtin: 'date' }, minItems: 1 } }))).toEqual({ type: 'array', items: { type: 'string', format: 'date' }, minItems: 1 });
+  });
+  test.each<[string, Definition['constraints'], string[]]>([['an unknown limit', [{ kind: 'step', value: 2 }], ['lost! unknown-limit']], ['a limit of another type', [{ kind: 'minimum', value: 2 }], ['lost! bad-limit']], ['one that is no number', [{ kind: 'maxLength', value: 'x' }], ['lost! bad-limit']], ['one that is there twice', [{ kind: 'maxLength', value: 2 }, { kind: 'maxLength', value: 3 }], ['lost! second-limit']]])('%s is reported', (_, constraints, notes) => {
+    expect(codes(write([{ id: 'd', name: 'A', type: { builtin: 'string' }, constraints }]))).toEqual(notes);
+  });
+  test('an unknown rule between fields is reported', () => { expect(codes(write([{ id: 'd', name: 'A', type: { object: { elements: [], composition: [{ kind: 'allOf', required: true, options: [] }] } } }]))).toEqual(['lost! composition']); });
+  test('every example schema can be exported, is a valid schema, and is the same when it is read again', async () => {
+    const schemas = openProject(exampleFiles()).schemas;
+    expect(schemas.length).toBeGreaterThan(5);
+    for (const { doc } of schemas) {
+      const out = exportSchema({ format: 'json-schema', doc });
+      // XML allows an attribute and an element with one name.
+      if (!out.result) { expect(codes(out).filter(c => c.startsWith('blocking')).every(c => c === 'blocking same-name'), doc.id).toBe(true); continue; }
+      const back = await read(out.result), a = places(doc.definitions), b = places(back.conversion.result!), said = new Set([...out.notes, ...back.conversion.notes].map(n => n.at.replaceAll(' / (items)', '')));
+      for (const d of doc.definitions) if ('object' in d.type) for (const e of d.type.object.elements) if (e.role === 'text') for (const x of [...said]) if (x.endsWith(' / (text)')) said.add(x.replace('(text)', e.name));
+      expect(significant(back.conversion)).toEqual([]);
+      for (const k of new Set([...a.keys(), ...b.keys()])) if (!said.has(k)) expect(b.get(k), `${doc.id} ${k}`).toEqual(a.get(k));
+    }
+  });
+});
+
+describe('random schemas', () => {
+  test('messages are judged in the same way before and after, unless a significant note says otherwise', async () => {
+    let exact = 0, converted = 0;
+    for (let i = 0; i < 600; i++) {
+      const r = new Random(i), schema = randomSchema(r), where = `${i} ${JSON.stringify(schema)}`, a = await read(schema, { chosen: [''] });
+      if (!a.conversion.result) { expect(a.conversion.notes.some(n => n.outcome === 'blocking')).toBe(true); continue; }
+      converted++;
+      expect(a.conversion.notes.filter(n => n.code === 'not-understood'), where).toEqual([]);
+      const definitions = a.conversion.result, udm = JSON.stringify({ udmVersion: '0.1', id: 'udm_x', version: '1', definitions });
+      expect(checkSchema(withFiles(openProject([]), new Map([['x.udm.json', udm]])), 'x.udm.json').filter(f => f.severity === 'error'), where).toEqual([]);
+      const out = write(definitions, {}, definitions[0].id), after = JSON.parse(out.result!);
+      // Everything is said in the first trip, so the second one has nothing more to lose.
+      expect(significant((await read(out.result!)).conversion), where).toEqual([]);
+      if (significant(a.conversion).length + significant(out).length) continue;
+      const messages = [...Array.from({ length: 20 }, () => near(r, schema, schema)), ...Array.from({ length: 10 }, () => near(r, after, after)), ...Array.from({ length: 5 }, () => message(r))];
+      expect(await judge(after, messages), where).toEqual(await judge(schema, messages));
+      exact++;
+    }
+    expect(converted).toBeGreaterThan(200); expect(exact).toBeGreaterThan(80);
+  }, 30_000);
+  test('UDM out and back: only the places that a report names are different', async () => {
+    for (let i = 0; i < 600; i++) {
+      const definitions = randomUdm(new Random(i)), out = write(definitions), back = await read(out.result!), a = places(definitions), b = places(back.conversion.result!), said = new Set([...out.notes, ...back.conversion.notes].map(n => n.at.replaceAll(' / (items)', '')));
+      for (const k of new Set([...a.keys(), ...b.keys()])) if (!said.has(k)) expect(b.get(k), `${i} ${k}`).toEqual(a.get(k));
+    }
+  }, 30_000);
+});

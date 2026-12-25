@@ -1,20 +1,23 @@
 import { words } from '../change';
-import type { Definition, Type, UdmDocument } from '../formats';
+import type { Definition, UdmDocument } from '../formats';
 import type { Adapter, Choice, FormatId } from './adapter';
 import { jsonSchema } from './jsonSchema';
 import { isObject } from './read';
 import { blocked, Blocked, isBlocked, LIMITS, Report, Stop, type Conversion, type Note } from './report';
 import { Sources, type Need, type SourceFile } from './sources';
+import { withIds } from './versions';
 
 // The two conversions. They need nothing from the browser or from the project, so they can run in the background.
 
 export const adapters: Adapter[] = [jsonSchema];
 
 /** "used" are the IDs that the project has. Without "chosen", everything is taken over. */
-export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[] }
+export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[]; /** Which version of its format a file has that does not say it. */ version?: string; /** What was chosen from the alternatives in a note. */ picked?: Record<string, number> }
 export interface ImportAnswer {
   format?: { id: FormatId; label: string };
   choices: Choice[];
+  /** Has to be asked: the file does not say it, and it matters. */
+  versions?: Choice[];
   needs: Need[];
   /** Chosen files that nothing refers to. */
   unused: string[];
@@ -41,13 +44,11 @@ function identify(definitions: Definition[], notes: Note[], used: string[]) {
   };
   for (const d of definitions) { free(d.id); if ('object' in d.type) d.type.object.elements.forEach(e => free(e.id)); }
   const at = (id: string) => ids.get(id) ?? id;
-  const type = (t: Type): Type => 'ref' in t ? { ref: { definition: at(t.ref.definition) } } : 'array' in t ? { array: { ...t.array, items: type(t.array.items) } }
-    : 'object' in t ? { object: { ...t.object, elements: t.object.elements.map(e => ({ ...e, id: at(e.id), type: type(e.type) })), ...t.object.composition && { composition: t.object.composition.map(c => ({ ...c, options: c.options.map(o => o.map(at)) })) } } } : t;
   for (const n of notes) if (n.udm) n.udm = { definition: at(n.udm.definition), ...n.udm.element !== undefined && { element: at(n.udm.element) } };
-  return definitions.map(d => ({ ...d, id: at(d.id), type: type(d.type) }));
+  return withIds(definitions, at);
 }
 
-export async function importSchema({ files, main, chosen, used }: ImportRequest): Promise<ImportAnswer> {
+export async function importSchema({ files, main, chosen, used, version, picked = {} }: ImportRequest): Promise<ImportAnswer> {
   const answer: ImportAnswer = { choices: [], needs: [], unused: [], originals: [], conversion: { preserved: 0, notes: [] } };
   const report = new Report(key => `"${key}" is not understood`);
   let sources: Sources | undefined;
@@ -63,7 +64,9 @@ export async function importSchema({ files, main, chosen, used }: ImportRequest)
     answer.unused = sources.unused();
     answer.choices = adapter.choices(sources);
     answer.originals = sources.originals();
-    const definitions = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report);
+    answer.versions = adapter.versions(sources);
+    if (answer.versions && !version) throw new Stop('no-version', `The file does not say which version of ${adapter.label} it uses, and it uses something that is not the same in all of them. Choose the version.`);
+    const definitions = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked });
     if (!definitions.length) throw new Stop('nothing', answer.choices.length ? 'Choose what to take over' : 'There is nothing in this file that can be taken over');
     const conversion = report.finish(definitions);
     answer.conversion = { ...conversion, ...conversion.result && { result: identify(conversion.result, conversion.notes, used) } };

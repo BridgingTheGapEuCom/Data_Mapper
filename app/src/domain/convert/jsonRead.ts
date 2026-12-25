@@ -1,0 +1,582 @@
+import type { Definition, Element, ObjectType, Type } from '../formats';
+import { fileName } from '../project';
+import { ABOUT, CANNOT, LISTS, means, REMARKS, RULES, says, visit, type Draft, type Kind } from './jsonDrafts';
+import { fromJson } from './pattern';
+import { isObject, step, steps } from './read';
+import { Blocked, LIMITS, type Look, type Place, type Report } from './report';
+import type { Sources, Target } from './sources';
+
+// JSON Schema to UDM. A schema is a list of rules that all have to hold. So everything that applies to one value is
+// collected first, through "allOf" and references, and only then it is decided what it is in UDM.
+
+type Limits = Map<string, unknown>;
+/** A schema at its place in a file. "mixed" is made here: the versions of one field in several alternatives. */
+interface Part { schema: unknown; place: string; pointer: string; mixed?: Part[][] }
+interface Where { label: string; path: string; /** The definition that holds an object which is found here. */ holder: string; udm: Place['udm']; depth: number; /** Inside alternatives, a reference is copied. */ copy?: boolean; inside: string[]; /** What is known about the kind of value from around the alternatives. */ base?: Set<Kind> }
+interface OneOf { kind: 'oneOf' | 'anyOf'; options: Part[][]; key?: string; place: Place }
+interface Flat { looks: { look: Look; schema: Record<string, unknown>; part: Part }[]; alternatives: OneOf[]; ref?: Target; description?: string }
+interface Solved { type: Type; limits: Limits; nullable: boolean; /** It is anything, so null needs no word where null is allowed, and one where it is not. */ any: boolean; description?: string; default?: unknown }
+interface Fields { properties: Map<string, Part[]>; required: Set<string>; composition: { kind: string; required: boolean; options: string[][] }[]; must: Set<string> }
+
+const KINDS: Record<string, Kind> = { string: 'string', integer: 'integer', number: 'decimal', boolean: 'boolean', object: 'object', array: 'array' };
+const SIMPLE: Kind[] = ['string', 'integer', 'decimal', 'boolean'], ALL: Kind[] = ['string', 'decimal', 'boolean', 'object', 'array'];
+const FORMATS: Record<string, string> = { date: 'date', time: 'time', 'date-time': 'dateTime' };
+const same = (a: unknown, b: unknown): boolean => a === b || (typeof a === 'object' && typeof b === 'object' && a !== null && b !== null && Array.isArray(a) === Array.isArray(b)
+  && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => Object.hasOwn(b, k) && same(v, (b as Record<string, unknown>)[k])));
+const kindOfValue = (v: unknown): Kind | undefined => v === null ? undefined : Array.isArray(v) ? 'array' : typeof v === 'number' ? Number.isInteger(v) ? 'integer' : 'decimal' : KINDS[typeof v];
+const isNumber = (x: unknown): x is number => typeof x === 'number', isCount = (x: unknown): x is number => isNumber(x) && Number.isInteger(x) && x >= 0;
+const strings = (x: unknown): string[] | undefined => Array.isArray(x) && x.every(s => typeof s === 'string') ? x : undefined;
+/** Both have to hold. A whole number is also a decimal one. */
+function both(a: Set<Kind> | undefined, b: Set<Kind> | undefined): Set<Kind> | undefined {
+  if (!a || !b) return a ?? b;
+  const has = (s: Set<Kind>, k: Kind) => s.has(k) || (k === 'integer' && s.has('decimal'));
+  return new Set([...a, ...b].filter(k => has(a, k) && has(b, k)));
+}
+/** If something in it is a reference. */
+const refers = (x: unknown) => { let found = false; visit(x, s => { if (typeof s.$ref === 'string') found = true; }); return found; };
+
+const contradiction = () => new Blocked('contradiction', 'Its rules contradict each other, so nothing is allowed');
+
+export const nameAt = (t: Target) => {
+  const way = steps(t.pointer), last = way.at(-1);
+  if (last === undefined) return (isObject(t.value) && typeof t.value.title === 'string' && t.value.title.trim()) || fileName(t.place).replace(/(\.schema)?\.[^.]*$/, '');
+  return /^(\d+|items|additionalProperties|not|if|then|else)$/.test(last) && way.length > 1 ? way.filter(s => !['properties', ...LISTS].includes(s)).join(' ') : last;
+};
+
+export class Reader {
+  readonly definitions: Definition[] = [];
+  private readonly known = new Map<string, string>();
+  private readonly names = new Set<string>();
+  private readonly open: { target: Target; definition: Definition }[] = [];
+  private readonly closed = new Map<string, number>();
+  private readonly defaults: { element: Element; value: unknown; place: Place }[] = [];
+  private readonly effective = new WeakMap<object, Record<string, unknown>>();
+  constructor(private readonly sources: Sources, private readonly report: Report, private readonly draft: (place: string) => Draft, private readonly picked: Record<string, number>, private readonly tops: Set<string>) {}
+
+  // ---- definitions ----
+
+  /** The definition for a target, which is converted once however often it is used. */
+  definition(target: Target): string {
+    const key = `${target.place}#${target.pointer}`, there = this.known.get(key);
+    if (there !== undefined) return there;
+    const wanted = nameAt(target);
+    let name = wanted;
+    for (let n = 2; this.names.has(name); n++) name = `${wanted} ${n}`;
+    this.names.add(name);
+    const definition: Definition = { id: `def ${step(name)}`, name, type: { builtin: 'any' } };
+    this.known.set(key, definition.id);
+    if (name !== wanted) this.report.note({ outcome: 'approximated', code: 'renamed', text: `Two things are called "${wanted}". This one becomes "${name}".`, significant: false, ...this.at(target, name, { definition: definition.id }) });
+    this.definitions.push(definition);
+    this.open.push({ target, definition });
+    return definition.id;
+  }
+  private at(t: { place: string; pointer: string }, label: string, udm?: Place['udm']): Place { return { at: label, external: { file: t.place, pointer: t.pointer }, udm }; }
+
+  run() {
+    // Definitions wait in a list, so a long chain of references needs no depth.
+    for (let x = this.open.shift(); x; x = this.open.shift()) {
+      const { target, definition: d } = x, name = d.name!, place = this.at(target, name, { definition: d.id });
+      this.report.attempt(place, () => {
+        const part: Part = { schema: target.value, place: target.place, pointer: target.pointer };
+        const s = this.solve([part], { label: name, path: step(name), holder: d.id, udm: place.udm, depth: 0, inside: [] });
+        d.type = s.type;
+        if (s.limits.size) d.constraints = [...s.limits].map(([kind, value]) => ({ kind, value }));
+        const lost = (code: string, text: string, significant = false) => this.report.note({ outcome: 'lost', code, text, significant, ...place });
+        if (s.description !== undefined) lost('type-description', 'UDM has no description of a definition');
+        if (s.default !== undefined) lost('type-default', 'UDM has a default only for a field');
+        const top = this.tops.has(`${target.place}#${target.pointer}`);
+        if (s.nullable !== s.any) lost('type-null', `${s.nullable ? 'It can be null.' : 'It cannot be null.'} ${top ? 'UDM can only say this about a field that uses it.' : 'Each field that uses it says so instead.'}`, top);
+      });
+    }
+    for (const [place, n] of this.closed) this.report.note({ outcome: 'lost', code: 'closed', text: `UDM cannot say that an object has no other fields. This file says it ${n === 1 ? 'once' : `${n} times`}.`, significant: true, at: fileName(place), external: { file: place, pointer: '' } });
+    this.circles();
+    this.checkDefaults();
+  }
+
+  /** A chain of references that never comes to a type says nothing. */
+  private circles() {
+    const all = new Map(this.definitions.map(d => [d.id, d])), done = new Set<string>();
+    for (const d of this.definitions) {
+      const way: Definition[] = [];
+      for (let x: Definition | undefined = d; x && 'ref' in x.type && !done.has(x.id); x = all.get(x.type.ref.definition)) {
+        if (way.includes(x)) { this.report.note({ outcome: 'blocking', code: 'circle', text: 'Its references lead back to itself, without a type', significant: true, at: x.name!, udm: { definition: x.id } }); break; }
+        way.push(x);
+      }
+      way.forEach(x => done.add(x.id));
+    }
+  }
+
+  // ---- what a schema says, without reporting ----
+
+  /** The keywords that count in the draft of the file. */
+  private rules(p: Part): Record<string, unknown> {
+    if (!isObject(p.schema)) return {};
+    let e = this.effective.get(p.schema);
+    if (!e) {
+      const draft = this.draft(p.place), old = draft <= 7 && typeof p.schema.$ref === 'string';
+      e = Object.fromEntries(Object.entries(p.schema).filter(([k]) => means(k, draft) && (!old || k === '$ref' || !RULES.has(k))));
+      this.effective.set(p.schema, e);
+    }
+    return e;
+  }
+  private follow(p: Part, reference: unknown): Part | undefined {
+    if (typeof reference !== 'string') return undefined;
+    try { const t = this.sources.target(p.place, reference); return { schema: t.value, place: t.place, pointer: t.pointer }; } catch (e) { if (e instanceof Blocked) return undefined; throw e; }
+  }
+  private children(p: Part, key: string): Part[] {
+    const list = this.rules(p)[key];
+    if (!Array.isArray(list) || !list.length) throw new Blocked('not-a-schema', `"${key}" is not a list with something in it`);
+    return list.map((schema, i) => ({ schema, place: p.place, pointer: `${p.pointer}/${key}/${i}` }));
+  }
+
+  /** The alternatives. If one of them was chosen, only that one, and null. */
+  private options(p: Part, kind: 'oneOf' | 'anyOf'): Part[] {
+    const all = this.children(p, kind), pick = this.picked[`${p.place}#${p.pointer}/${kind}`];
+    if (pick === undefined) return all;
+    const left = all.filter(o => !this.isNull([o]));
+    return left[pick] ? all.filter(o => o === left[pick] || !left.includes(o)) : all;
+  }
+
+  /** If null is allowed. Nothing if the schema does not mention it. */
+  private allowsNull(parts: Part[], seen: string[] = []): boolean | undefined {
+    const all = parts.map((p): boolean | undefined => {
+      const some = (list: Part[][]) => { const r = list.map(o => this.allowsNull(o, seen)); return r.includes(true) ? true : r.every(x => x === false) ? false : undefined; };
+      if (p.mixed) return some(p.mixed);
+      const key = `${p.place}#${p.pointer}`, s = this.rules(p);
+      if (p.schema === false) return false;
+      if (seen.includes(key)) return undefined;
+      const inner = [...seen, key], target = this.follow(p, s.$ref), found: (boolean | undefined)[] = [];
+      if (s.type !== undefined) found.push([s.type].flat().includes('null'));
+      if (Array.isArray(s.enum)) found.push(s.enum.includes(null));
+      if ('const' in s) found.push(s.const === null);
+      if (target) found.push(this.allowsNull([target], inner));
+      if (Array.isArray(s.allOf)) found.push(this.allowsNull(this.children(p, 'allOf'), inner));
+      for (const k of ['oneOf', 'anyOf'] as const) if (Array.isArray(s[k]) && s[k].length) { const r = this.options(p, k).map(o => this.allowsNull([o], inner)); found.push(r.includes(true) ? true : r.every(x => x === false) ? false : undefined); }
+      return found.includes(false) ? false : found.includes(true) ? true : undefined;
+    });
+    return all.includes(false) ? false : all.includes(true) ? true : undefined;
+  }
+
+  /** The kinds of values that are allowed, other than null. Nothing if there is no restriction. "implied" also takes a keyword such as "properties" as a restriction. */
+  private kinds(parts: Part[], implied: boolean, seen: string[] = []): Set<Kind> | undefined {
+    const any = (list: Part[][], inner: string[]) => { const r = list.filter(o => !this.isNull(o)).map(o => this.kinds(o, implied, inner)); return r.some(x => !x) ? undefined : new Set(r.flatMap(x => [...x!])); };
+    let result: Set<Kind> | undefined;
+    for (const p of parts) {
+      if (p.mixed) { result = both(result, any(p.mixed, seen)); continue; }
+      const key = `${p.place}#${p.pointer}`, s = this.rules(p), inner = [...seen, key];
+      if (seen.includes(key)) continue;
+      if (s.type !== undefined) result = both(result, new Set([s.type].flat().flatMap(t => typeof t === 'string' && Object.hasOwn(KINDS, t) ? [KINDS[t]] : [])));
+      const values = 'const' in s ? [s.const] : Array.isArray(s.enum) ? s.enum : undefined;
+      if (values) result = both(result, new Set(values.flatMap(v => { const k = kindOfValue(v); return k === 'integer' && [s.type].flat().includes('number') ? ['decimal'] : k ?? []; })));
+      const target = this.follow(p, s.$ref);
+      if (target) result = both(result, this.kinds([target], implied, inner));
+      if (Array.isArray(s.allOf)) result = both(result, this.kinds(this.children(p, 'allOf'), implied, inner));
+      for (const k of ['oneOf', 'anyOf'] as const) if (Array.isArray(s[k])) result = both(result, any(this.options(p, k).map(o => [o]), inner));
+      if (implied && s.type === undefined && !values) { const about = new Set(Object.keys(s).flatMap(k => Object.hasOwn(ABOUT, k) ? [ABOUT[k]] : [])); if (about.size && !result) result = about; }
+    }
+    return result;
+  }
+  private isNull(o: Part[]): boolean {
+    return o.length === 1 && !o[0].mixed && (() => { const s = this.rules(o[0]), t = this.follow(o[0], s.$ref); return (s.type === 'null' || ('const' in s && s.const === null) || (Array.isArray(s.enum) && s.enum.length === 1 && s.enum[0] === null)) || (t !== undefined && t.pointer !== o[0].pointer && !this.rules(t).$ref && this.isNull([t])); })();
+  }
+  private title(o: Part[]): string {
+    const p = o[0], s = p && isObject(p.schema) ? p.schema : {};
+    if (typeof s.title === 'string' && s.title.trim()) return s.title.trim();
+    if (typeof s.$ref === 'string') return s.$ref.split(/[/#]/).filter(Boolean).at(-1) ?? s.$ref;
+    const own = isObject(s.properties) ? Object.keys(s.properties) : strings(s.required);
+    return own?.length ? `with ${own.slice(0, 4).join(', ')}${own.length > 4 ? ' and more' : ''}` : 'const' in s ? JSON.stringify(s.const) : s.type !== undefined ? [s.type].flat().join(' or ') : 'another form';
+  }
+
+  // ---- collecting ----
+
+  private flatten(parts: Part[], w: Where): Flat {
+    const flat: Flat = { looks: [], alternatives: [] }, open = [...parts], followed = [...w.inside];
+    for (let p = open.shift(); p; p = open.shift()) {
+      const place = this.at(p, w.label, w.udm);
+      if (p.mixed) { flat.alternatives.push({ kind: 'anyOf', options: p.mixed, place }); continue; }
+      if (p.schema === true) { this.report.preserved++; continue; }
+      if (p.schema === false) throw new Blocked('nothing', 'Nothing is allowed here, so there is nothing to map');
+      if (!isObject(p.schema)) throw new Blocked('not-a-schema', 'This is not a schema');
+      const look = this.report.look(p.schema, place), schema = this.rules(p), draft = this.draft(p.place), first = parts.includes(p);
+      look.skip(...LISTS, '$anchor', '$dynamicAnchor');
+      if (p.pointer === '') look.skip('$schema');
+      for (const k of ['$id', 'id']) if (look.get(k) !== undefined) {
+        const own = look.get(k);
+        if (typeof own !== 'string') continue;
+        if (own.startsWith('#')) look.skip(k);
+        else if (p.pointer !== '' && refers(p.schema)) throw new Blocked('own-address', 'This part of the file has an address of its own. References cannot be followed there yet.');
+        else look.note(k, 'lost', 'address', 'UDM does not keep the address of a schema', false);
+      }
+      for (const k of Object.keys(p.schema)) if (!Object.hasOwn(schema, k)) {
+        if (!means(k, draft)) look.note(k, 'lost', 'other-draft', `"${k}" means nothing in this draft`, false);
+        else look.note(k, 'lost', 'beside-ref', `"${k}" beside "$ref" does not count in this draft`, false);
+      }
+      for (const k of ['$dynamicRef', '$recursiveRef']) if (schema[k] !== undefined) throw new Blocked('dynamic', `"${k}" means something else depending on where it is used`);
+      for (const k of REMARKS) look.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false);
+      for (const k of Object.keys(schema).filter(k => k.startsWith('x-'))) look.note(k, 'lost', 'extension', `"${k}" is an addition to the standard`, false);
+      if (typeof schema.description === 'string') { if (first && flat.description === undefined) { flat.description = schema.description; look.take('description'); } else look.note('description', 'lost', 'inner-description', 'Only the description of the field itself is kept', false); }
+      if ('allOf' in schema) { open.push(...this.children(p, 'allOf')); look.take('allOf'); }
+      for (const kind of ['oneOf', 'anyOf'] as const) if (kind in schema) {
+        const all = this.children(p, kind).map(o => [o]), left = all.filter(o => !this.isNull(o)), key = `${p.place}#${p.pointer}/${kind}`, pick = this.picked[key];
+        look.take(kind);
+        if (!left.length) throw new Blocked('only-null', 'Only null is allowed here');
+        if (kind === 'oneOf' && left.length < all.length && left.some(o => this.allowsNull(o) !== false)) this.report.note({ outcome: 'approximated', code: 'null-twice', text: 'Null fits more than one alternative, which "oneOf" forbids', significant: true, ...place });
+        if (left.length === 1) open.push(...left[0]);
+        else if (pick !== undefined && left[pick]) {
+          this.report.note({ outcome: 'approximated', code: 'one-alternative', text: `Only the alternative "${this.title(left[pick])}" was taken over`, significant: true, alternatives: { key, options: left.map(o => this.title(o)), picked: pick }, ...place });
+          open.push(...left[pick]);
+        } else flat.alternatives.push({ kind, options: left, key, place });
+      }
+      flat.looks.push({ look, schema, part: p });
+      if (schema.$ref === undefined) continue;
+      if (typeof schema.$ref !== 'string') throw new Blocked('bad-reference', '"$ref" is not a text');
+      const target = this.sources.target(p.place, schema.$ref), key = `${target.place}#${target.pointer}`;
+      look.take('$ref');
+      // A reference alone stays a reference. With other rules beside it, what it leads to is copied.
+      const alone = !w.copy && !flat.ref && !flat.alternatives.length && open.every(o => !o.mixed && isObject(o.schema) && !says(this.rules(o))) && flat.looks.every(l => l.look.rest().every(k => !RULES.has(k)));
+      if (alone) { flat.ref = target; continue; }
+      if (followed.includes(key)) throw new Blocked('circle', 'It is made of itself, so it has no end');
+      followed.push(key);
+      this.report.note({ outcome: 'lost', code: 'copied', text: `What "${nameAt(target)}" says is copied here, because there is more than the reference`, significant: false, ...place });
+      open.push({ schema: target.value, place: target.place, pointer: target.pointer });
+    }
+    w.inside = followed;
+    return flat;
+  }
+
+  // ---- deciding ----
+
+  private solve(parts: Part[], where: Where): Solved {
+    const w = { ...where }, flat = this.flatten(parts, w), nullable = this.allowsNull(parts), { description } = flat;
+    if (flat.ref) return { type: { ref: { definition: this.definition(flat.ref) } }, limits: new Map(), nullable: nullable ?? !this.kinds(parts, true), any: ((k = this.kinds(parts, true)) => !k || ALL.every(x => k.has(x)))(), description, default: this.defaultOf(flat) };
+    const note = (outcome: 'approximated' | 'lost', code: string, text: string, significant = true) => this.report.note({ outcome, code, text, significant, ...this.at(parts.find(p => !p.mixed) ?? flat.looks[0]?.part ?? { place: this.sources.main, pointer: '' }, w.label, w.udm) });
+    let kinds = both(this.kinds(parts, false), w.base);
+    if (!kinds) {
+      kinds = this.kinds(parts, true);
+      if (kinds && kinds.size > 1) throw new Blocked('no-type', `It does not say what it is, and has rules for ${[...kinds].map(k => k === 'decimal' ? 'numbers' : `${k}s`).join(' and ')}`);
+      if (kinds) note('approximated', 'implied-type', `It does not say its type, so other values are allowed too. It is taken as ${[...kinds][0] === 'decimal' ? 'a number' : `${/^[aeiou]/.test([...kinds][0]) ? 'an' : 'a'} ${[...kinds][0]}`}, because of its rules.`);
+    }
+    // An alternative that contradicts what is around it can never be used.
+    if (kinds) for (const a of flat.alternatives) {
+      const [left, never] = [true, false].map(ok => a.options.filter(o => (both(this.kinds(o, false), kinds)?.size !== 0) === ok));
+      if (!left.length) throw contradiction();
+      for (const o of never) this.report.note({ outcome: 'lost', code: 'impossible', text: `The alternative "${this.title(o)}" can never fit here`, significant: false, ...a.place });
+      a.options = left;
+    }
+    // A pick can also be for one of several types.
+    const typed = flat.looks.find(l => Array.isArray(l.schema.type) && l.schema.type.filter(t => t !== 'null').length > 1), typeKey = typed && `${typed.part.place}#${typed.part.pointer}/type`;
+    for (const { look, schema } of flat.looks) if ('type' in schema) { if ([schema.type].flat().some(t => t !== 'null' && !(typeof t === 'string' && Object.hasOwn(KINDS, t)))) throw new Blocked('not-a-schema', `${JSON.stringify(schema.type)} is not a type`); look.take('type'); }
+    if (kinds?.has('integer') && kinds.has('decimal')) kinds.delete('integer');
+    if (kinds && !kinds.size) throw new Blocked(nullable ? 'only-null' : 'contradiction', nullable ? 'Only null is allowed here' : 'Its rules contradict each other, so nothing is allowed');
+    const all = kinds && [...kinds];
+    if (all && all.length > 1 && !ALL.every(k => kinds!.has(k)) && typeKey && !all.every(k => SIMPLE.includes(k))) {
+      const pick = this.picked[typeKey], alternatives = { key: typeKey, options: all, picked: pick };
+      if (pick === undefined || !all[pick]) throw new Blocked('several-kinds', `It can be ${all.join(' or ')}. A mapping could not say which of them it fills.`, alternatives);
+      this.report.note({ outcome: 'approximated', code: 'one-alternative', text: `Only the alternative "${all[pick]}" was taken over`, significant: true, alternatives, ...this.at(typed!.part, w.label, w.udm) });
+      kinds = new Set([all[pick]]);
+    }
+    const result = this.byKind(kinds, flat, w, note);
+    const { limits } = result;
+    for (const [low, high] of [['minLength', 'maxLength'], ['minimum', 'maximum']]) if (limits.has(low) && limits.has(high) && (limits.get(low) as number) > (limits.get(high) as number)) throw contradiction();
+    if ('array' in result.type && (result.type.array.minItems ?? 0) > (result.type.array.maxItems ?? Infinity)) throw contradiction();
+    return { ...result, nullable: nullable === true || (nullable === undefined && !kinds), any: 'builtin' in result.type && result.type.builtin === 'any' && !limits.has('enum') && (!kinds || ALL.every(k => kinds.has(k)) || nullable === true), description, default: this.defaultOf(flat) };
+  }
+
+  private byKind(kinds: Set<Kind> | undefined, flat: Flat, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void): { type: Type; limits: Limits } {
+    const only = kinds?.size === 1 ? [...kinds][0] : undefined;
+    if (only) this.withoutEffect(flat, only);
+    if (only === 'object') {
+      const f = this.fields(flat, w, note);
+      this.unsupported(flat);
+      return { type: { object: this.object(f, w) }, limits: new Map() };
+    }
+    if (only === 'array') { const r = this.list(flat, w, note); this.unsupported(flat); return r; }
+    const mixed = kinds && !only;
+    if (kinds && [...kinds].some(k => !SIMPLE.includes(k)) && !ALL.every(k => kinds.has(k))) this.refuse(flat, `It can be ${[...kinds].join(' or ')}. A mapping could not say which of them it fills.`);
+    if (mixed && !ALL.every(k => kinds.has(k)) && !flat.alternatives.length && !flat.looks.some(l => 'enum' in l.schema)) note('approximated', 'several-types', `It can be ${[...kinds].join(' or ')}. UDM has only "any" for this.`);
+    if (kinds && ALL.every(k => kinds.has(k)) && flat.alternatives.length) this.refuse(flat, 'Its alternatives allow different kinds of values');
+    let r: { type: Type; limits: Limits } = { type: { builtin: only ?? 'any' }, limits: this.limits(flat, only, note) };
+    if (only === 'string') r.type = this.text(flat);
+    for (const a of flat.alternatives) r = this.together(r, this.oneOfSimple(a, { ...w, base: kinds }));
+    this.unsupported(flat);
+    return r;
+  }
+  /** A rule for another kind of value has no effect on this one. */
+  private withoutEffect(flat: Flat, only: Kind) {
+    for (const { look, schema } of flat.looks) for (const k of Object.keys(schema)) if (Object.hasOwn(ABOUT, k) && ABOUT[k] !== (only === 'integer' ? 'decimal' : only)) look.note(k, 'lost', 'no-effect', `"${k}" has no effect on ${/^[aeiou]/.test(only) ? 'an' : 'a'} ${only}`, false);
+  }
+  private refuse(flat: Flat, text: string): never {
+    const a = flat.alternatives.find(a => a.key);
+    throw new Blocked('several-kinds', text, a && { key: a.key!, options: a.options.map(o => this.title(o)) });
+  }
+  private unsupported(flat: Flat) { for (const { look, schema } of flat.looks) for (const k of CANNOT) if (k in schema) { if ((k === 'uniqueItems' || k === 'readOnly' || k === 'writeOnly') && schema[k] === false) look.take(k); else look.note(k, 'lost', `no-${k}`, `UDM cannot say "${k}"`, true); } }
+
+  private defaultOf(flat: Flat): unknown {
+    let found: unknown;
+    for (const { look, schema } of flat.looks) if ('default' in schema) { if (found === undefined) { found = schema.default; look.skip('default'); } else look.note('default', 'lost', 'second-default', 'There is more than one default', false); }
+    return found;
+  }
+
+  // ---- simple values ----
+
+  private text(flat: Flat): Type {
+    let type = 'string';
+    for (const { look, schema } of flat.looks) {
+      if (typeof schema.format === 'string') { if (Object.hasOwn(FORMATS, schema.format) && (type === 'string' || type === FORMATS[schema.format])) { type = FORMATS[schema.format]; look.take('format'); } else look.note('format', 'lost', 'format', `UDM has no format "${schema.format}"`, false); }
+      if (schema.contentEncoding === 'base64' && type === 'string') { type = 'binary'; look.take('contentEncoding'); } else look.note('contentEncoding', 'lost', 'encoding', 'UDM has only base64 for this', false);
+    }
+    return { builtin: type };
+  }
+
+  private limits(flat: Flat, only: Kind | undefined, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void): Limits {
+    const out: Limits = new Map(), stricter = (kind: string, v: number, low: boolean) => { const now = out.get(kind) as number | undefined; out.set(kind, now === undefined ? v : low ? Math.max(now, v) : Math.min(now, v)); };
+    for (const { look, schema, part } of flat.looks) {
+      const inexact = this.sources.placed.get(part.place)?.parsed.inexact, exact = (k: string) => { const at = [...inexact ?? []].find(([p]) => p === `${part.pointer}/${k}` || p.startsWith(`${part.pointer}/${k}/`)); if (at) note('approximated', 'number', `${at[1]} is too long for an exact number here`); };
+      const values = 'const' in schema ? [schema.const] : 'enum' in schema ? schema.enum : undefined;
+      if (values !== undefined) {
+        if (!Array.isArray(values)) throw new Blocked('not-a-schema', '"enum" is not a list');
+        if ('const' in schema && Array.isArray(schema.enum) && !schema.enum.some(v => same(v, schema.const))) throw contradiction();
+        exact('enum'); exact('const');
+        const fit = values.filter(v => v !== null && (!only || kindOfValue(v) === only || (only === 'decimal' && kindOfValue(v) === 'integer'))), now = out.get('enum') as unknown[] | undefined, next = now ? now.filter(v => fit.some(x => same(x, v))) : fit.filter((v, i) => fit.findIndex(x => same(x, v)) === i);
+        if (!next.length) throw contradiction();
+        if (next.some(v => typeof v === 'object')) throw new Blocked('not-yet', 'The allowed values are objects or lists');
+        out.set('enum', next); look.take('enum', 'const');
+      }
+      if (!only) { for (const k of Object.keys(ABOUT)) if (k in schema) look.note(k, 'lost', 'limit-of-any', `"${k}" cannot be kept, because the type becomes "any"`, true); continue; }
+      const number = (k: string, ok: (x: unknown) => x is number) => { if (!(k in schema)) return undefined; const v = schema[k]; if (!ok(v)) { look.note(k, 'lost', 'bad-limit', `"${k}" is not valid`, true); return undefined; } exact(k); return v; };
+      if (only === 'string') {
+        const low = number('minLength', isCount), high = number('maxLength', isCount);
+        if (low !== undefined) { stricter('minLength', low, true); look.take('minLength'); }
+        if (high !== undefined) { stricter('maxLength', high, false); look.take('maxLength'); }
+        if ('pattern' in schema) {
+          const p = typeof schema.pattern === 'string' ? fromJson(schema.pattern) : undefined;
+          if (p === undefined) look.note('pattern', 'lost', 'bad-pattern', 'The pattern is not valid', true);
+          else if (out.has('pattern') && out.get('pattern') !== p) look.note('pattern', 'lost', 'second-pattern', 'UDM has only one pattern for a value', true);
+          else { out.set('pattern', p); look.take('pattern'); }
+        }
+      }
+      if (only === 'integer' || only === 'decimal') for (const [k, x, low] of [['minimum', 'exclusiveMinimum', true], ['maximum', 'exclusiveMaximum', false]] as const) {
+        const draft4 = this.draft(part.place) === 4, limit = number(k, isNumber), without = draft4 ? schema[x] === true ? limit : undefined : number(x, isNumber);
+        if (draft4 && typeof schema[x] === 'boolean' && (limit !== undefined || !schema[x])) look.skip(x);
+        if (limit !== undefined && !(draft4 && without !== undefined)) { stricter(k, only === 'integer' ? low ? Math.ceil(limit) : Math.floor(limit) : limit, low); look.take(k); }
+        if (without === undefined) continue;
+        if (only === 'integer') { stricter(k, low ? Math.floor(without) + 1 : Math.ceil(without) - 1, low); look.take(k, x); continue; }
+        const before = out.get(k) as number | undefined;
+        stricter(k, without, low); look.skip(k, x);
+        // The exact number itself is allowed by the result, unless another limit is stricter.
+        if (before === undefined || (low ? without >= before : without <= before)) note('approximated', 'exclusive', `It has to be ${low ? 'more' : 'less'} than ${without}. UDM also allows ${without}.`);
+      }
+    }
+    return out;
+  }
+
+  /** Two sets of rules that both have to hold. */
+  private together(a: { type: Type; limits: Limits }, b: { type: Type; limits: Limits }): { type: Type; limits: Limits } {
+    const [x, y] = [a, b].map(r => 'builtin' in r.type ? r.type.builtin : 'any'), limits: Limits = new Map(a.limits);
+    for (const [k, v] of b.limits) {
+      const now = limits.get(k);
+      limits.set(k, now === undefined ? v : k === 'enum' ? (now as unknown[]).filter(i => (v as unknown[]).some(j => same(i, j))) : /^min/.test(k) ? Math.max(now as number, v as number) : /^max/.test(k) ? Math.min(now as number, v as number) : now);
+    }
+    if (limits.has('enum') && !(limits.get('enum') as unknown[]).length) throw contradiction();
+    return { type: { builtin: x === 'any' || (x === 'decimal' && y === 'integer') || (x === 'string' && y !== 'any') ? y : x }, limits };
+  }
+
+  private oneOfSimple(a: OneOf, w: Where): { type: Type; limits: Limits } {
+    // With something in it that can be anything, the whole can be anything.
+    if (!w.base || ALL.every(k => w.base!.has(k))) {
+      this.report.note({ outcome: 'approximated', code: a.kind, text: `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these has to fit, and one of them can be anything: ${this.titles(a)}`, significant: true, ...a.place });
+      return { type: { builtin: 'any' }, limits: new Map() };
+    }
+    const all = a.options.map(o => this.solve(o, { ...w, copy: true })), types = [...new Set(all.map(r => 'builtin' in r.type ? r.type.builtin : 'any'))];
+    const builtin = types.length === 1 ? types[0] : types.every(t => t === 'integer' || t === 'decimal') ? 'decimal' : 'any';
+    const values = all.map(r => r.limits.size === 1 ? r.limits.get('enum') as unknown[] | undefined : undefined), list = values.every(Boolean) ? values.flatMap(v => v!) : undefined, distinct = list?.filter((v, i) => list.findIndex(x => same(x, v)) === i);
+    // Several lists of allowed values are one longer list.
+    if (distinct && (a.kind === 'anyOf' || distinct.length === list!.length)) return { type: { builtin }, limits: new Map([['enum', distinct]]) };
+    const limits: Limits = distinct ? new Map([['enum', distinct]]) : new Map([...all[0].limits].filter(([k, v]) => all.every(r => same(r.limits.get(k), v))));
+    if (all.length === 1) return { type: { builtin }, limits };
+    this.report.note({ outcome: 'approximated', code: a.kind, text: `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these has to fit: ${this.titles(a)}. ${builtin === 'any' ? 'UDM has only "any" for this.' : 'Only what they have in common is kept.'}`, significant: true, ...a.place });
+    return { type: { builtin }, limits };
+  }
+  private titles(a: OneOf) { const all = a.options.map(o => this.title(o)); return all.length > 6 ? `${all.slice(0, 5).join('; ')} and ${all.length - 5} more` : all.join('; '); }
+
+  // ---- lists ----
+
+  private list(flat: Flat, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void): { type: Type; limits: Limits } {
+    let min: number | undefined, max: number | undefined;
+    const items: Part[] = [], known: Part[][] = [];
+    for (const { look, schema, part } of flat.looks) {
+      const at = (key: string, schema: unknown): Part => ({ schema, place: part.place, pointer: `${part.pointer}/${key}` });
+      for (const k of ['minItems', 'maxItems']) if (k in schema) {
+        const v = schema[k];
+        if (!isCount(v)) look.note(k, 'lost', 'bad-limit', `"${k}" is not valid`, true);
+        else { look.take(k); if (k === 'minItems') min = Math.max(min ?? 0, v); else max = Math.min(max ?? Infinity, v); }
+      }
+      if ('enum' in schema || 'const' in schema) throw new Blocked('not-yet', 'The allowed values are objects or lists');
+      const tuple = 'prefixItems' in schema ? 'prefixItems' : Array.isArray(schema.items) ? 'items' : undefined;
+      if (!tuple) { if ('items' in schema) { look.take('items'); if (schema.items === false) { max = 0; continue; } items.push(at('items', schema.items)); } look.note('additionalItems', 'lost', 'no-effect', '"additionalItems" has no effect without a list of types', false); continue; }
+      const rest = tuple === 'items' ? 'additionalItems' : 'items', places = (schema[tuple] as unknown[]).map((s, i) => at(`${tuple}/${i}`, s));
+      look.take(tuple); look.skip(rest);
+      if (schema[rest] === false) max = Math.min(max ?? Infinity, places.length);
+      if (![...places, ...rest in schema && typeof schema[rest] === 'object' ? [at(rest, schema[rest])] : []].every(p => { const k = this.kinds([p], true); return k && [...k].every(x => SIMPLE.includes(x)); })) throw new Blocked('by-position', 'Each position of the list has its own type, and they are not all simple values');
+      if (!(rest in schema) || schema[rest] === true) { note('approximated', 'by-position', `Each position has its own type (${places.length}), and more entries can be anything. UDM has one type for all.`); continue; }
+      known.push([...places, ...rest in schema && schema[rest] !== false ? [at(rest, schema[rest])] : []]);
+      note('approximated', 'by-position', `Each position has its own type (${places.length}). UDM has one type for all.`);
+    }
+    for (const k of known) items.push({ schema: undefined, place: this.sources.main, pointer: '', mixed: k.map(p => [p]) });
+    for (const a of flat.alternatives) {
+      const all = a.options.map(o => { const f = this.flatten(o, { ...w, copy: true }); return this.shapeOfList(f); });
+      const lists = all.map(x => x.items);
+      min = Math.max(min ?? 0, Math.min(...all.map(x => x.min ?? 0))) || min;
+      if (all.every(x => x.max !== undefined)) max = Math.min(max ?? Infinity, Math.max(...all.map(x => x.max!)));
+      if (lists.every(l => l.length)) items.push(lists.every(l => same(l.map(p => p.schema), lists[0].map(p => p.schema))) ? lists[0][0] : { schema: undefined, place: this.sources.main, pointer: '', mixed: lists });
+      if (all.length > 1) this.report.note({ outcome: 'approximated', code: a.kind, text: `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these has to fit: ${this.titles(a)}. Only what they have in common is kept.`, significant: true, ...a.place });
+    }
+    const inner: Where = { ...w, path: `${w.path} item`, holder: `def ${w.path} item`, depth: this.deeper(w) }, index = this.definitions.length, r = items.length ? this.solve(items, inner) : undefined;
+    if (r && r.nullable !== r.any) note('lost', 'null-in-list', `The entries of the list ${r.nullable ? 'can' : 'cannot'} be null. UDM can only say this about a field.`);
+    if (r?.description !== undefined) note('lost', 'item-description', 'UDM has no description of the entries of a list', false);
+    if (r?.default !== undefined) note('lost', 'type-default', 'UDM has a default only for a field', false);
+    return { type: { array: { items: r ? this.use(r, inner, index) : { builtin: 'any' }, ...min !== undefined && { minItems: min }, ...max !== undefined && { maxItems: max } } }, limits: new Map() };
+  }
+  /** The entries and the limits of a list that is one of several alternatives. */
+  private shapeOfList(flat: Flat) {
+    if (flat.alternatives.length) throw new Blocked('several-kinds', 'There are alternatives inside alternatives, and all of them are lists');
+    let min: number | undefined, max: number | undefined;
+    const items: Part[] = [];
+    for (const { look, schema, part } of flat.looks) {
+      look.take('type');
+      if ('prefixItems' in schema || Array.isArray(schema.items)) throw new Blocked('by-position', 'Each position of the list has its own type');
+      if (isCount(schema.minItems)) { min = Math.max(min ?? 0, schema.minItems); look.take('minItems'); }
+      if (isCount(schema.maxItems)) { max = Math.min(max ?? Infinity, schema.maxItems); look.take('maxItems'); }
+      if ('items' in schema) { look.take('items'); items.push({ schema: schema.items, place: part.place, pointer: `${part.pointer}/items` }); }
+    }
+    this.unsupported(flat);
+    this.withoutEffect(flat, 'array');
+    this.defaultOf(flat);
+    return { items, min, max };
+  }
+  private deeper(w: Where) { if (w.depth >= LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`); return w.depth + 1; }
+
+  /** The type for one place. Limits, lists and objects need a definition, which belongs to this place only. */
+  private use(r: Solved, w: Where, index: number): Type {
+    if (!r.limits.size && !('object' in r.type) && !('array' in r.type)) return r.type;
+    this.definitions.splice(index, 0, { id: w.holder, type: r.type, ...r.limits.size && { constraints: [...r.limits].map(([kind, value]) => ({ kind, value })) } });
+    return { ref: { definition: w.holder } };
+  }
+
+  // ---- objects ----
+
+  private fields(flat: Flat, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void): Fields {
+    const f: Fields = { properties: new Map(), required: new Set(), composition: [], must: new Set() };
+    if (flat.looks.some(({ schema: s }) => (isObject(s.additionalProperties) && Object.keys(s.additionalProperties).length) || 'patternProperties' in s) && !flat.looks.some(({ schema: s }) => isObject(s.properties) && Object.keys(s.properties).length) && !flat.alternatives.length) throw new Blocked('free-keys', 'It only has fields with any name. UDM has only fields with a fixed name.');
+    for (const { look, schema, part } of flat.looks) {
+      look.take('type');
+      if ('enum' in schema || 'const' in schema) throw new Blocked('not-yet', 'The allowed values are objects or lists');
+      if ('properties' in schema) {
+        if (!isObject(schema.properties)) throw new Blocked('not-a-schema', '"properties" is not an object');
+        for (const [k, s] of Object.entries(schema.properties)) f.properties.set(k, [...f.properties.get(k) ?? [], { schema: s, place: part.place, pointer: `${part.pointer}/properties${step(k)}` }]);
+        look.skip('properties');
+      }
+      if ('required' in schema) {
+        const r = strings(schema.required);
+        if (!r) throw new Blocked('not-a-schema', '"required" is not a list of names');
+        r.forEach(k => f.required.add(k)); look.take('required');
+      }
+      for (const k of ['additionalProperties', 'unevaluatedProperties']) if (k in schema) {
+        const v = schema[k];
+        if (v === true || (isObject(v) && !Object.keys(v).length)) look.take(k);
+        else if (v === false) { look.skip(k); this.closed.set(part.place, (this.closed.get(part.place) ?? 0) + 1); }
+        else look.note(k, 'lost', 'free-keys', 'It can have fields with any name. UDM has only fields with a fixed name.', true);
+      }
+    }
+    const groups = flat.alternatives.map(a => [a, a.options.map(o => this.group(o))] as const);
+    for (const [a, g] of groups) if (g.some(x => !x)) this.merge(f, a, w, note);
+    for (const [a, g] of groups) if (g.every(x => x !== undefined)) this.compose(f, a, g, w);
+    return f;
+  }
+
+  /** An alternative that only says which fields have to be there, and which must not. */
+  private group(option: Part[]): { must: string[]; some: string[]; not: string[] } | undefined {
+    if (option.length !== 1 || option[0].mixed || !isObject(option[0].schema)) return undefined;
+    const s = this.rules(option[0]), required = (x: unknown) => isObject(x) && Object.keys(x).every(k => k === 'required') ? strings(x.required) : undefined, names = (x: unknown) => Array.isArray(x) ? x.map(required).map(r => r?.length === 1 ? r[0] : undefined) : undefined;
+    if (!says(s) || Object.keys(s).some(k => !['required', 'not', 'anyOf', 'type'].includes(k) && RULES.has(k)) || (s.type !== undefined && s.type !== 'object')) return undefined;
+    const must = 'required' in s ? strings(s.required) : [], some = 'anyOf' in s ? names(s.anyOf) : [], not = 'not' in s ? isObject(s.not) && Object.keys(s.not).length === 1 && 'anyOf' in s.not ? names(s.not.anyOf) : ((r = required(s.not)) => r?.length === 1 ? r : undefined)() : [];
+    return !must || !some || !not || some.includes(undefined) || not.includes(undefined) || (!must.length && !some.length && !not.length) ? undefined : { must, some: some as string[], not: not as string[] };
+  }
+
+  private compose(f: Fields, a: OneOf, all: { must: string[]; some: string[]; not: string[] }[], w: Where) {
+    for (const o of a.options) { const l = this.report.look(o[0].schema as Record<string, unknown>, this.at(o[0], w.label, w.udm)); for (const k of ['description', ...REMARKS]) l.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false); l.skip('type', 'required', 'not', 'anyOf', 'default'); }
+    this.report.preserved++;
+    const every = new Set(all.flatMap(g => [...g.must, ...g.some, ...g.not])), used = all.filter(g => g.must.length || g.some.length), none = all.filter(g => !g.must.length && !g.some.length);
+    const own = used.map(g => [...every].filter(n => !g.not.includes(n) && (g.must.includes(n) || g.some.includes(n) || used.every(x => x === g || x.not.includes(n))))), taken = new Set(f.composition.flatMap(c => c.options.flat()));
+    const apart = own.flat().length === new Set(own.flat()).size, there = [...every].every(n => f.properties.has(n) && !f.required.has(n) && !taken.has(n));
+    // Each alternative forbids the fields of the others. For single fields, "oneOf" does this by itself.
+    const strict = own.every((_, i) => own.every((x, j) => i === j || x.every(n => used[i].not.includes(n)))), single = a.kind === 'oneOf' && used.every((g, i) => own[i].length === 1 && g.must.length === 1);
+    const anyFits = used.every(g => !g.some.length || g.must.length === 0) && used.every((g, i) => g.must.length || own[i].every(n => g.some.includes(n))), noneFits = none.every(g => every.size === g.not.length) && none.length <= 1;
+    const say = (code: string, text: string) => this.report.note({ outcome: 'approximated', code, text, significant: true, ...a.place });
+    if (used.length < 2 || !apart || !there || (a.kind === 'anyOf' && !strict) || !noneFits || !anyFits) {
+      say('required-groups', `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these is required: ${all.map(g => [...g.must, ...g.some].join(' with ') || 'none of them').join('; ')}. UDM only says which fields there are.`);
+      return;
+    }
+    f.composition.push({ kind: 'oneOf', required: !none.length, options: own });
+    used.forEach(g => g.must.forEach(n => f.must.add(n)));
+    if (!strict && !single) say('groups-overlap', `Exactly one of these has to be complete: ${used.map(g => g.must.join(' with ')).join('; ')}. The source also allows single fields of the others beside it, UDM does not.`);
+  }
+
+  /** The fields of all alternatives in one object. */
+  private merge(f: Fields, a: OneOf, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void) {
+    const all = a.options.map(o => {
+      const x: Where = { ...w, copy: true }, flat = this.flatten(o, x), inner = this.fields(flat, x, note);
+      this.withoutEffect(flat, 'object');
+      this.unsupported(flat);
+      this.defaultOf(flat);
+      if (flat.description !== undefined) note('lost', 'inner-description', 'Only the description of the field itself is kept', false);
+      return { ...inner, inside: x.inside };
+    });
+    const names = [...new Set(all.flatMap(o => [...o.properties.keys()]))];
+    if (all.length > 20 && !names.some(n => all.every(o => o.properties.has(n)))) throw new Blocked('too-many-alternatives', `These are ${all.length} alternatives without a common field. One object with all of them would only be a list of unrelated fields.`, a.key ? { key: a.key, options: a.options.map(o => this.title(o)) } : undefined);
+    for (const n of names) {
+      // What is said around the alternatives counts for all of them. What only some of them add does not.
+      if (f.properties.has(n) && !all.every(o => o.properties.has(n))) { note('approximated', 'only-in-some', `Only some of the alternatives say more about "${n}". This is not kept.`); continue; }
+      const versions = all.flatMap(o => o.properties.has(n) ? [o.properties.get(n)!] : []), one = versions.every(v => v.length === versions[0].length && v.every((p, i) => p.place === versions[0][i].place && same(p.schema, versions[0][i].schema)));
+      f.properties.set(n, [...f.properties.get(n) ?? [], ...one ? versions[0] : [{ schema: undefined, place: a.place.external!.file!, pointer: a.place.external!.pointer, mixed: versions }]]);
+    }
+    for (const n of new Set(all.flatMap(o => [...o.required]))) if (all.every(o => o.required.has(n))) f.required.add(n);
+    w.inside = [...new Set([...w.inside, ...all.flatMap(o => o.inside)])];
+    if (all.length > 1) this.report.note({ outcome: 'approximated', code: a.kind, text: `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these has to fit: ${this.titles(a)}. Their fields are in one object, and what only one of them requires is optional.`, significant: true, ...a.place });
+  }
+
+  private object(f: Fields, w: Where): ObjectType {
+    const depth = this.deeper(w), elements: Element[] = [], ids = new Map<string, string>();
+    for (const [name, parts] of f.properties) {
+      this.report.field();
+      const label = `${w.label} / ${name}`, path = w.path + step(name), id = `el ${path}`, udm = { definition: w.holder, element: id }, place = this.at(parts[0], label, udm);
+      if (parts.some(p => p.schema === false && !p.mixed)) { this.report.note({ outcome: 'lost', code: 'forbidden', text: 'This field must not be there. UDM leaves it out.', significant: true, ...place, udm: { definition: w.holder } }); continue; }
+      const e: Element = { id, name, role: 'property', required: f.required.has(name) || f.must.has(name), nullable: false, type: { builtin: 'any' } };
+      elements.push(e); ids.set(name, id);
+      this.report.preserved++;
+      this.report.attempt(place, () => {
+        const inner: Where = { label, path, holder: `def ${path}`, udm, depth, inside: parts.some(p => p.mixed) || w.copy ? w.inside : [] }, index = this.definitions.length, r = this.solve(parts, inner);
+        e.type = this.use(r, inner, index);
+        e.nullable = r.nullable;
+        if (r.description !== undefined) e.description = r.description;
+        if (r.default !== undefined) { this.defaults.push({ element: e, value: r.default, place }); }
+      });
+    }
+    for (const n of f.required) if (!f.properties.has(n)) this.report.note({ outcome: 'lost', code: 'required-unknown', text: `"${n}" is required, but it is not described`, significant: true, at: w.label, udm: w.udm });
+    // A field that was left out is in no group any more.
+    const composition = f.composition.filter(c => c.options.flat().every(n => ids.has(n))).map(c => ({ ...c, options: c.options.map(o => o.map(n => ids.get(n)!)) }));
+    return { elements, ...composition.length && { composition } };
+  }
+  /** The rule of the checker for a default. Its type can lead to another definition, so this comes last. */
+  private checkDefaults() {
+    const all = new Map(this.definitions.map(d => [d.id, d]));
+    for (const { element: e, value: v, place } of this.defaults) {
+      let t = e.type;
+      const values: unknown[][] = [], seen = new Set<string>();
+      while ('ref' in t && !seen.has(t.ref.definition)) { seen.add(t.ref.definition); const d = all.get(t.ref.definition)!; values.push(...(d.constraints ?? []).filter(c => c.kind === 'enum').map(c => c.value as unknown[])); t = d.type; }
+      const b = 'builtin' in t ? t.builtin : '', type = typeof v === 'number' ? b === 'decimal' || b === 'float' || (b === 'integer' && Number.isInteger(v)) : typeof v === 'string' ? ['string', 'date', 'time', 'dateTime', 'binary'].includes(b) : typeof v === 'boolean' && b === 'boolean';
+      if (v === null ? e.nullable && 'builtin' in t : type && values.every(l => l.some(x => same(x, v)))) { e.default = v; this.report.preserved++; }
+      else this.report.note({ outcome: 'lost', code: 'default', text: `The default ${JSON.stringify(v).slice(0, 60)} does not fit, or is no simple value`, significant: false, ...place });
+    }
+  }
+}

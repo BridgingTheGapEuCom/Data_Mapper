@@ -12,6 +12,9 @@ export interface Place {
   udm?: { definition: string; element?: string };
 }
 
+/** What the architect can choose from, where the format allows more than UDM can say. "picked" is a place in the options. */
+export interface Alternatives { key: string; options: string[]; picked?: number }
+
 export interface Note extends Place {
   outcome: Outcome;
   /** The rule that applies. Notes that say the same are shown together. */
@@ -19,6 +22,7 @@ export interface Note extends Place {
   text: string;
   /** The result accepts or forbids other messages than the source, or a protection is lost. */
   significant: boolean;
+  alternatives?: Alternatives;
 }
 
 /** There is a result only if nothing is blocking. What is preserved is counted. */
@@ -28,7 +32,7 @@ export interface Conversion<T> { result?: T; preserved: number; notes: Note[] }
 export const LIMITS = { file: 25_000_000, all: 50_000_000, files: 500, fields: 50_000, depth: 200, nesting: 1000, output: 50_000_000, seconds: 60 };
 
 /** There is no result that makes sense for one thing. The rest is still looked at, so that all problems are listed. */
-export class Blocked extends Error { constructor(readonly code: string, text: string) { super(text); } }
+export class Blocked extends Error { constructor(readonly code: string, text: string, readonly alternatives?: Alternatives) { super(text); } }
 /** It makes no sense to go on at all. */
 export class Stop extends Blocked {}
 
@@ -66,8 +70,8 @@ export class Report {
     try { action(); } catch (e) {
       if (!(e instanceof Blocked) || e instanceof Stop) throw e;
       // The rest of what is blocked was not looked at, so nothing is said about it.
-      for (const l of this.looks.slice(from)) if (l.place === place) l.skip(...l.rest());
-      this.note({ outcome: 'blocking', code: e.code, text: e.message, significant: true, ...place });
+      for (const l of this.looks.slice(from)) if (l.place.at === place.at) l.skip(...l.rest());
+      this.note({ outcome: 'blocking', code: e.code, text: e.message, significant: true, ...e.alternatives && { alternatives: e.alternatives }, ...place });
     }
   }
   finish<T>(result: T | undefined): Conversion<T> {

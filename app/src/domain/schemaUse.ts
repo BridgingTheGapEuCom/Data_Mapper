@@ -15,6 +15,20 @@ export interface SchemaUser {
   /** For an integration: the message part to show. */ part?: { interface: string; part: string };
 }
 
+/** The mappings and integrations that name each ID of a schema, also as a step on the way to a field. It is quick, because it does not say what they do with it. */
+export function usedIn(project: Project, path: string): Map<string, SchemaUser[]> {
+  const doc = project.schemas.find(s => s.path === path)?.doc, out = new Map<string, Set<SchemaUser>>();
+  if (!doc) return new Map();
+  const add = (id: string, by: SchemaUser) => out.set(id, (out.get(id) ?? new Set()).add(by));
+  const strings = (x: unknown, by: SchemaUser): void => { if (typeof x === 'string') add(x, by); else if (typeof x === 'object' && x !== null) Object.values(x).forEach(v => strings(v, by)); };
+  const own = (refs: { document: string; version: string; path?: string }[], folder: string) => refs.some(r => r.document === doc.id && find(r, folder, project.schemas)[0]?.path === path);
+  for (const unit of project.units) {
+    for (const { mapping, path: file } of mappingsOf(unit)) if (own(mapping.schemas, folderOf(file))) strings(mapping, { path: file, mapping: mapping.id, name: mapping.name ?? mapping.id, text: 'uses something inside of it' });
+    const { path: file = '', doc: integration } = unit.integration ?? {}, by: SchemaUser = { path: file, name: integration?.name ?? fileName(file), text: 'describes a message with it' };
+    if (unit.integration && own(unit.integration.doc.schemas, unit.folder)) for (const part of unit.integration.doc.systems.flatMap(s => s.interfaces ?? []).flatMap(f => f.messages).flatMap(m => m.parts ?? [])) if (part.schema?.document === doc.id) add(part.schema.definition, by);
+  }
+  return new Map([...out].map(([id, by]) => [id, [...by]]));
+}
 export function schemaUsers(project: Project, path: string, id: string): SchemaUser[] {
   const doc = project.schemas.find(s => s.path === path)?.doc, out = new Map<string, SchemaUser>();
   if (!doc) return [];

@@ -14,7 +14,7 @@ import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
 const { model, editor, selected, findings, names, path, copies, users, change } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined>; /** The files that the schema was imported from. */ originals: { path: string; there: boolean }[] }>();
 /** "definition" shows a definition; "place" shows a field, or a definition that uses another one. */
-const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: [] }>();
+const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: []; newer: []; compare: [] }>();
 
 interface Line { label: string; text: string; definition?: Definition; quiet?: boolean; input?: Input }
 interface Section { title: string; note?: string; definition?: Definition; lines: Line[]; uses?: Use[] }
@@ -222,6 +222,8 @@ const about = computed((): Line[] => {
           <p class="note muted">They stay the authority for everything that UDM cannot say. The schema may have been changed since.</p>
           <ul><li v-for="o in originals" :key="o.path"><button v-if="o.there" class="link" @click="emit('original', o.path)">{{ o.path }}</button><template v-else>{{ o.path }}, not found</template></li></ul>
         </section>
+        <p v-if="originals.length && originals.every(o => o.there)" class="give"><button class="bordered" title="See what the import changed or lost, and what was changed since" @click="emit('compare')">Compare with the original</button></p>
+        <p class="give"><button class="bordered" title="Make a new version from a newer file in another format. The IDs of what is the same stay." @click="emit('newer')">Import a newer version</button></p>
         <p class="give"><button class="bordered" title="Make a file in another format, without changing the project" @click="emit('export')">Export this schema</button></p>
         <p v-for="c in copies" :key="c" class="copy">The same version of this schema is also in <span class="path">{{ c }}</span>. A change to one file does not change the other.</p>
         <p class="muted">Select a field or a definition to see and change its properties.</p>

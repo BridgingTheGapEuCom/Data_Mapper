@@ -1,0 +1,142 @@
+import type { Definition, Element, ObjectType, Type, UdmDocument } from '../formats';
+import { elementName, SchemaModel } from '../schema';
+import { languageOf, toJson } from './pattern';
+import { step } from './read';
+import { Blocked, LIMITS, type Look, type Place, type Report } from './report';
+
+// UDM to JSON Schema 2020-12.
+
+const DRAFT = 'https://json-schema.org/draft/2020-12/schema';
+const TYPES: Record<string, Record<string, unknown>> = {
+  string: { type: 'string' }, integer: { type: 'integer' }, decimal: { type: 'number' }, float: { type: 'number' }, boolean: { type: 'boolean' }, any: {}, binary: { type: 'string', contentEncoding: 'base64' },
+  date: { type: 'string', format: 'date' }, time: { type: 'string', format: 'time' }, dateTime: { type: 'string', format: 'date-time' },
+};
+const LENGTHS = ['minLength', 'maxLength'], AMOUNTS = ['minimum', 'maximum'], NOT_NULL = ['string', 'number', 'boolean', 'object', 'array'];
+type Schema = Record<string, unknown>;
+
+export function write(doc: UdmDocument, start: string | undefined, report: Report): string {
+  const model = new SchemaModel(doc), all = new Map(doc.definitions.map(d => [d.id, d])), made = new Map<string, unknown>(), wanted: Definition[] = [], listed = new Set<Definition>(), language = languageOf(doc.source?.format);
+  const add = (d: Definition) => { if (!listed.has(d)) { listed.add(d); wanted.push(d); } };
+  report.look(doc as unknown as Schema, { at: doc.name ?? doc.id, external: { pointer: '' } }).skip('udmVersion', 'id', 'version', 'name', 'source', 'definitions');
+
+  /** What a type is in the end, behind its references. */
+  function behind(t: Type | undefined): string | undefined {
+    const seen = new Set<string>();
+    while (t && 'ref' in t && !seen.has(t.ref?.definition)) { seen.add(t.ref?.definition); t = all.get(t.ref?.definition)?.type; }
+    return !t || 'ref' in t ? undefined : 'builtin' in t ? t.builtin : 'object' in t ? 'object' : 'array';
+  }
+
+  function type(t: Type | undefined, look: Look, inside: string[]): Schema {
+    if (!t) throw new Blocked('no-type', 'It has no type');
+    if ('ref' in t) {
+      const d = all.get(t.ref?.definition);
+      if (!d) throw new Blocked('missing-definition', 'Its type is not in this schema');
+      if (d.name) { add(d); return { $ref: `#/$defs${step(d.name)}` }; }
+      if (inside.includes(d.id)) throw new Blocked('circle', 'It contains itself, and has no name to refer to');
+      return definition(d, look.place.external!.pointer, [...inside, d.id]);
+    }
+    if (inside.length > LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`);
+    if ('object' in t) return object(t.object, look, inside);
+    if ('array' in t) {
+      const { minItems, maxItems } = t.array, l = report.look(t.array as unknown as Schema, look.place);
+      l.skip('items'); l.take('minItems', 'maxItems');
+      if (inside.length + 1 > LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`);
+      return { type: 'array', items: type(t.array.items, look, [...inside, '']), ...minItems !== undefined && { minItems }, ...maxItems !== undefined && { maxItems } };
+    }
+    if (!Object.hasOwn(TYPES, t.builtin)) throw new Blocked('unknown-type', `The type "${t.builtin}" is not known`);
+    const remark = (code: string, words: string) => report.note({ outcome: 'approximated', code, text: words, significant: false, ...look.place });
+    if (t.builtin === 'float') remark('float', 'JSON Schema does not tell "float" from other numbers');
+    if (t.builtin === 'time' || t.builtin === 'dateTime') remark('time-zone', 'JSON Schema expects a time zone here. UDM does not say if there is one.');
+    return { ...TYPES[t.builtin] };
+  }
+
+  function definition(d: Definition, pointer: string, inside: string[]): Schema {
+    const place: Place = { at: model.nameOf(d), external: { pointer }, udm: { definition: d.id } }, look = report.look(d as unknown as Schema, place);
+    look.skip('id', 'constraints'); look.take('type', 'name');
+    const out = type(d.type, look, inside), base = behind(d.type);
+    for (const c of d.constraints ?? []) {
+      const l = report.look(c as unknown as Schema, place), v = c.value, lost = (code: string, text: string) => { l.skip('kind'); l.note('value', 'lost', code, text, true); };
+      const fits = LENGTHS.includes(c.kind) ? ['string', 'binary', 'date', 'time', 'dateTime'].includes(base!) && Number.isInteger(v) && (v as number) >= 0 : AMOUNTS.includes(c.kind) ? ['integer', 'decimal', 'float'].includes(base!) && typeof v === 'number' : c.kind === 'enum' ? Array.isArray(v) && v.length > 0 : c.kind === 'pattern' ? ['string', 'binary', 'date', 'time', 'dateTime'].includes(base!) && typeof v === 'string' : undefined;
+      if (fits === undefined) lost('unknown-limit', `The limit "${c.kind}" is not known`);
+      else if (!fits) lost('bad-limit', `The limit "${c.kind}" does not fit the type`);
+      else if (c.kind in out) lost('second-limit', `The limit "${c.kind}" is there twice`);
+      else if (c.kind === 'pattern') {
+        const p = toJson(v as string, language);
+        if (!p) { lost('pattern', 'It is not certain what this pattern means in JSON Schema, so it is left out'); continue; }
+        out.pattern = p.text; l.skip('kind');
+        if (p.differs) l.note('value', 'approximated', 'pattern-signs', 'The pattern has signs such as "\\d", "\\s" or "." that can stand for other characters in JSON Schema', true); else l.take('value');
+      } else { out[c.kind] = v; l.skip('kind'); l.take('value'); }
+    }
+    return out;
+  }
+
+  /** The same, and null. */
+  function orNull(s: Schema): Schema {
+    if ('$ref' in s) return { anyOf: [s, { type: 'null' }] };
+    return { ...s, ...'type' in s && { type: [s.type, 'null'].flat() }, ...Array.isArray(s.enum) && !s.enum.includes(null) && { enum: [...s.enum, null] } };
+  }
+
+  function object(o: ObjectType, look: Look, inside: string[]): Schema {
+    const names = new Set<string>(), properties: [string, unknown][] = [], id = look.place.udm!.definition, owner = all.get(id)!, base = look.place.external!.pointer;
+    const own = report.look(o as unknown as Schema, look.place);
+    own.skip('elements', 'composition');
+    for (const e of o.elements) {
+      report.field();
+      const place: Place = { at: `${model.nameOf(owner)} / ${elementName(e)}`, external: { pointer: `${base}/properties${step(e.name)}` }, udm: { definition: id, element: e.id } };
+      report.attempt(place, () => {
+        const l = report.look(e as unknown as Schema, place);
+        l.skip('id'); l.take('name', 'type', 'required', 'nullable', 'description', 'default');
+        if (e.role === 'property') l.take('role');
+        else if (e.role === 'element') l.note('role', 'approximated', 'role-element', 'An XML element becomes a property', false);
+        else if (e.role === 'attribute') l.note('role', 'approximated', 'role-attribute', 'An XML attribute becomes a property', true);
+        else if (e.role === 'text') l.note('role', 'approximated', 'role-text', 'The text of an XML element becomes a property', true);
+        if (e.sensitive === true) l.note('sensitive', 'lost', 'sensitive', 'JSON Schema cannot say that a field is sensitive', true);
+        else l.note('sensitive', 'lost', 'not-sensitive', 'JSON Schema cannot say that a field is not sensitive', false);
+        if (names.has(e.name)) throw new Blocked('same-name', `Two fields of this object are called "${e.name}". JSON allows only one.`);
+        names.add(e.name);
+        const s = type(e.type, l, inside), any = behind(e.type) === 'any';
+        const out = e.nullable ? any && !('$ref' in s) && !('enum' in s) ? s : orNull(s) : any && !('enum' in s) ? { ...s, type: NOT_NULL } : s;
+        properties.push([e.name, { ...out, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default } }]);
+      });
+    }
+    const groups = (o.composition ?? []).flatMap(c => {
+      const l = report.look(c as unknown as Schema, look.place), options = c.kind === 'oneOf' && Array.isArray(c.options) ? c.options.map(x => x.map(i => o.elements.find(e => e.id === i))) : [];
+      if (options.length < 2 || options.some(x => !x.length || x.includes(undefined))) { l.skip('required', 'options'); l.note('kind', 'lost', 'composition', c.kind === 'oneOf' ? 'This "oneOf" is not complete' : `The rule "${c.kind}" is not known`, true); return []; }
+      l.take('kind', 'required', 'options');
+      return [{ required: c.required, options: options as Element[][] }];
+    });
+    const grouped = new Set(groups.flatMap(g => g.options.flat())), required = o.elements.filter(e => e.required && !grouped.has(e)).map(e => e.name), rules = groups.map(alternatives);
+    return { type: 'object', properties: Object.fromEntries(properties), ...required.length && { required }, ...rules.length === 1 ? rules[0] : rules.length && { allOf: rules } };
+  }
+
+  /** Exactly one of the groups. Each forbids the fields of the others, because JSON Schema would allow a part of them. */
+  function alternatives({ required, options }: { required: boolean; options: Element[][] }): Schema {
+    const one = (e: Element) => ({ required: [e.name] }), none = (es: Element[]) => ({ not: es.length === 1 ? one(es[0]) : { anyOf: es.map(one) } });
+    const simple = required && options.every(o => o.length === 1);
+    return { oneOf: [...options.map(o => {
+      const must = o.filter(e => e.required || o.length === 1).map(e => e.name);
+      return { ...must.length ? { required: must } : { anyOf: o.map(one) }, ...!simple && none(options.filter(x => x !== o).flat()) };
+    }), ...required ? [] : [none(options.flat())]] };
+  }
+
+  const first = start === undefined ? undefined : all.get(start);
+  if (start !== undefined && !first?.name) throw new Blocked('no-start', 'The definition to start with is not in this schema');
+  if (first) add(first);
+  else for (const d of doc.definitions) {
+    if (d.name) add(d);
+    else if (!model.usesOf(d.id).length) report.note({ outcome: 'lost', code: 'not-used', text: 'It has no name and nothing uses it', significant: false, at: model.nameOf(d), udm: { definition: d.id } });
+  }
+  // The list grows while it is worked on.
+  for (const d of wanted) {
+    const pointer = `/$defs${step(d.name!)}`, place: Place = { at: d.name!, external: { pointer }, udm: { definition: d.id } };
+    report.attempt(place, () => {
+      if (made.has(d.name!)) throw new Blocked('same-name', `Two definitions are called "${d.name}"`);
+      made.set(d.name!, undefined);
+      made.set(d.name!, definition(d, pointer, [d.id]));
+    });
+  }
+  return `${JSON.stringify({
+    $schema: DRAFT, $comment: `Generated from "${doc.name ?? doc.id}" ${doc.version}. Not the original contract.`,
+    ...first && { $ref: `#/$defs${step(first.name!)}` }, $defs: Object.fromEntries(made),
+  }, null, 2)}\n`;
+}

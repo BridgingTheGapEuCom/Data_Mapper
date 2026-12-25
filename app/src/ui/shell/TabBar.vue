@@ -29,7 +29,7 @@ async function key(e: KeyboardEvent, i: number) {
         v-for="(d, i) in docs.tabs" :id="`tab-${d.id}`" :key="d.id" role="tab" :tabindex="d.id === docs.active ? 0 : -1" :aria-selected="d.id === docs.active" aria-keyshortcuts="Delete"
         :aria-controls="d.id === docs.active ? `panel-${d.id}` : undefined" :title="d.path" @click="docs.active = d.id" @auxclick.middle="close(d.id)" @keydown="key($event, i)"
       >
-        <Icon :name="d.kind" /><span class="cut">{{ session.titleOf(d) }}</span><span v-if="changed(d)" class="changed" title="Not saved"><span class="hidden">, not saved</span></span>
+        <Icon :name="d.kind === 'compare' ? 'payload' : d.kind" /><span class="cut">{{ session.titleOf(d) }}</span><span v-if="changed(d)" class="changed" title="Not saved"><span class="hidden">, not saved</span></span>
         <span class="close" aria-hidden="true" title="Close (Delete)" @click.stop="close(d.id)"><Icon name="close" /></span>
       </div>
     </div>

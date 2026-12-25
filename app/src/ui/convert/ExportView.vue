@@ -42,7 +42,7 @@ function save() {
 <template>
   <div class="convert">
     <div class="bar">
-      <h1 class="cut">{{ session.titleOf(doc) }}</h1><span class="muted">Schema {{ schema?.doc.version }}, only objects and simple types for now</span>
+      <h1 class="cut">{{ session.titleOf(doc) }}</h1><span class="muted">Schema {{ schema?.doc.version }}</span>
     </div>
     <section class="options" aria-label="What to export">
       <div class="line">

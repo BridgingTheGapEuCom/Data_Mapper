@@ -1,0 +1,8 @@
+/* Groups that open, with one line for each thing: the report of a conversion, and what is different between versions. */
+summary { display: flex; align-items: center; gap: 6px; min-height: var(--control-height); cursor: pointer; list-style: none; border-radius: var(--radius); }
+summary::-webkit-details-marker { display: none; }
+summary svg { width: 14px; height: 14px; flex: none; color: var(--muted); }
+[open] > summary > svg { transform: rotate(90deg); }
+ul { list-style: none; }
+li { padding: 2px 0 2px 20px; overflow-wrap: anywhere; }
+.link { padding: 0; min-height: 0; text-align: left; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }

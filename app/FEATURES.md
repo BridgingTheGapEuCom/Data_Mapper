@@ -243,13 +243,13 @@ A text is applied with Enter or when you leave it, and Escape takes it back.
 
 ## Importing and exporting schemas
 
-This is the first of five steps, see the [design](./PLAN_5_DESIGN.md). For now, it works with JSON Schema in JSON or YAML, and only with objects, simple types, dates, descriptions and references. Everything else is named in the report.
+These are the first two of five steps, see the [design](./PLAN_5_DESIGN.md). For now, it works with JSON Schema: drafts 4, 6, 7, 2019-09 and 2020-12 can be imported, as JSON or YAML, and 2020-12 is exported.
 
 **Import**, beside **New schema**, opens a tab.
 
 1. Choose a file and the files that it refers to, or their folder. A missing file is named. Nothing is downloaded.
 2. Choose what to take over. What it uses comes with it.
-3. Look at the result and the report. Each entry leads to its field.
+3. Look at the result and the report. Each entry leads to its field. If a field can be of several kinds, such as a text or an object, choose one in the report.
 4. **Import** adds the schema and its originals as one step, which undo takes back. **Save** writes them.
 
 | The report says | Meaning |
@@ -261,9 +261,24 @@ This is the first of five steps, see the [design](./PLAN_5_DESIGN.md). For now, 
 
 If a difference changes which messages are valid, one box has to be ticked before the import or export.
 
-The originals are kept unchanged, byte by byte, in the folder `originals` beside the schema. **About this schema** names and opens them.
+The originals are kept unchanged, byte by byte, in the folder `originals` beside the schema. **About this schema** names and opens them. **Compare with the original** makes the report again, and shows what was changed since.
 
 **Export this schema**, in **About this schema**, shows the schema in the other format with the same kind of report. **Save a copy** gives it to the browser as a download. The project does not change.
+
+### A newer version of a schema
+
+**Import a newer version**, in **About this schema**, makes another version of the schema in a new file. What is the same keeps its ID, so a mapping can move to it.
+
+| The comparison says | Meaning |
+| --- | --- |
+| Unchanged, Different | It has the same name in the same place, so it keeps its ID |
+| Gone, New | Nothing with this name. **Is now…** connects something gone with something new, such as a renamed field |
+| Unclear | There are several with this name. **Is now…** says which one it is |
+
+- The application never guesses that something was renamed.
+- "Used by" names the mappings and integrations. If they use something that is gone, this has to be confirmed.
+- Mappings are not changed. They stay on their version until you choose the new one in **About this mapping**.
+- "Sensitive" and your descriptions stay. A description in the new file replaces yours, and is listed.
 
 ## Problems, undo and saving
 
@@ -296,6 +311,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** OpenAPI, XSD, and most of JSON Schema, such as lists and limits. An import of a newer version of a schema.
+- **Import and export:** OpenAPI and XSD.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

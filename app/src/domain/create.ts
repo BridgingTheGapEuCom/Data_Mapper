@@ -24,6 +24,10 @@ function wrongPath(project: Project, path: string): string | undefined {
 }
 const file = (doc: unknown) => `${JSON.stringify(doc, null, 2)}\n`;
 const VERSION = '0.1';
+/** A version as part of a path. */
+const pathVersion = (v: string) => v.replace(/[^\w.-]+/g, '-').replace(/^\.+|\.+$/g, '') || 'new';
+/** The file for another version of a schema, beside the one that is there. */
+export const versionPath = (path: string, from: string, to: string) => { const base = fileName(path).replace(/\.udm\.json$/, ''), old = `-${pathVersion(from)}`; return join(folderOf(path), `${base.endsWith(old) ? base.slice(0, -old.length) : base}-${pathVersion(to)}.udm.json`); };
 
 export const integrationPath = (folder: string) => [folder.trim().replace(/\/+$/, ''), 'integration.json'].filter(Boolean).join('/');
 /** An integration with the system that starts it, and nothing else. */
@@ -46,12 +50,21 @@ export function newSchema(project: Project, { name, file: path }: { name: string
 }
 
 /** What an import gives, and the files that it used, the main one first. */
-export interface Imported { name: string; file: string; format: string; definitions: Definition[]; originals: { path: string; bytes: Uint8Array }[] }
+export interface Imported { name: string; file: string; format: string; definitions: Definition[]; originals: { path: string; bytes: Uint8Array }[]; /** Of a schema that is there: its file, and the number of the new version. */ newer?: { path: string; version: string } }
+/** A number for the next version that no version of the schema has. It is only a suggestion. */
+export function nextVersion(project: Project, { id, version }: UdmDocument): string {
+  const all = project.schemas.filter(s => s.doc.id === id).map(s => s.doc.version), [, start, last] = /^(.*?)(\d+)$/.exec(version) ?? [, `${version}.`, '0'];
+  for (let n = Number(last) + 1; ; n++) if (!all.includes(`${start}${n}`)) return `${start}${n}`;
+}
 /** A schema from another format, with its originals beside it in a folder of their own. */
-export function importedSchema(project: Project, { name, file: path, format, definitions, originals }: Imported): Change {
-  const c = newSchema(project, { name, file: path });
+export function importedSchema(project: Project, { name, file: path, format, definitions, originals, newer }: Imported): Change {
+  const before = newer && project.schemas.find(s => s.path === newer.path)?.doc, version = newer ? newer.version.trim() : VERSION;
+  if (newer && !before) return { refused: 'The version that this one follows is not there any more' };
+  if (!version) return { refused: 'Give the new version a number' };
+  if (before && project.schemas.some(s => s.doc.id === before.id && s.doc.version === version)) return { refused: `There is a version ${version} already` };
+  const c = newSchema(project, { name: before ? before.name?.trim() || before.id : name, file: path });
   if ('refused' in c) return c;
-  const base = fileName(path).replace(/\.udm\.json$/, ''), beside = folderOf(path), wanted = ['originals', base.endsWith(`-${VERSION}`) ? base : `${base}-${VERSION}`].join('/');
+  const base = fileName(path).replace(/\.udm\.json$/, ''), beside = folderOf(path), wanted = ['originals', base.endsWith(`-${pathVersion(version)}`) ? base : `${base}-${pathVersion(version)}`].join('/');
   // Nothing is overwritten or shared: another import has another folder, also where upper and lower case are the same.
   const there = [...project.files.keys()].map(p => p.toLowerCase()), taken = (f: string) => there.some(p => p === join(beside, f).toLowerCase() || p.startsWith(`${join(beside, f).toLowerCase()}/`));
   let folder = wanted;
@@ -59,10 +72,10 @@ export function importedSchema(project: Project, { name, file: path, format, def
   const files = originals.map(o => ({ path: join(beside, `${folder}/${o.path}`), text: o.bytes })), wrong = files.map(f => wrongPath(project, f.path)).find(Boolean);
   if (wrong) return { refused: `An original cannot be kept: ${wrong}` };
   const [main, ...others] = originals.map(o => `${folder}/${o.path}`);
-  const { definitions: _, ...head } = JSON.parse(c.edit.text) as UdmDocument, text = file({ ...head, source: { format, main, ...others.length && { others } }, definitions });
+  const { definitions: _, source: _old, ...head } = before ? { ...before, version } : JSON.parse(c.edit.text) as UdmDocument, text = file({ ...head, source: { format, main, ...others.length && { others } }, definitions });
   // A schema that cannot be opened again would be of no use.
   if (new TextEncoder().encode(text).length > LARGE_SCHEMA) return { refused: `The schema would have more than ${LARGE_SCHEMA / 1e6} MB. Take over less.` };
-  return { edit: { path, text, label: `import of ${name.trim()}`, also: files } };
+  return { edit: { path, text, label: before ? `import of ${before.name ?? before.id} ${version}` : `import of ${name.trim()}`, also: files } };
 }
 
 /** A definition of a schema file. */

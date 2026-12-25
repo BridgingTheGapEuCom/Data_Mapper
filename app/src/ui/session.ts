@@ -16,8 +16,8 @@ import type { SchemaUser } from '../domain/schemaUse';
 export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
 
 /** An open document. A mapping definition is a document of its own, although a file can hold several. */
-/** An import and an export are tabs too, but not files of the project. The path of an export is that of its schema. */
-export interface Doc { id: string; kind: Kind | 'import' | 'export'; path: string; mapping?: string }
+/** An import, an export and a comparison are tabs too, but not files of the project. Their path is that of the schema that they are about. */
+export interface Doc { id: string; kind: Kind | 'import' | 'export' | 'compare'; path: string; mapping?: string }
 
 export const docId = (kind: Doc['kind'], path: string, mapping?: string) => [kind, path, mapping].filter(Boolean).join(':');
 
@@ -77,7 +77,7 @@ export function createSession(platform: Platform) {
     return new Promise<string | undefined>(resolve => { question.value = { ...typeof about === 'string' ? { text: about } : about, answers, done: a => { question.value = undefined; resolve(a); } }; });
   }
 
-  const exists = (p: Project, d: Doc) => d.kind === 'import' || p.files.has(d.path)
+  const exists = (p: Project, d: Doc) => (d.kind === 'import' && !d.path) || p.files.has(d.path)
     && (d.kind === 'payload' || !p.broken.includes(d.path))
     && (d.kind !== 'mapping' || p.units.some(u => mappingsOf(u).some(m => m.path === d.path && m.mapping.id === d.mapping)));
 
@@ -363,7 +363,7 @@ export function createSession(platform: Platform) {
   function titleOf(d: Doc) {
     const p = project.value;
     return (d.kind === 'integration' ? unitOf(d)?.integration?.doc.name : d.kind === 'mapping' ? mappingOf(d)?.mapping.name ?? d.mapping
-      : d.kind === 'import' ? 'Import schema' : d.kind === 'export' ? `Export: ${p?.schemas.find(s => s.path === d.path)?.doc.name ?? fileName(d.path)}` : d.kind === 'schema' ? p?.schemas.find(s => s.path === d.path)?.doc.name : undefined) ?? fileName(d.path);
+      : d.kind === 'import' && !d.path ? 'Import schema' : d.kind === 'export' || d.kind === 'import' || d.kind === 'compare' ? `${{ export: 'Export', import: 'New version', compare: 'Original' }[d.kind]}: ${p?.schemas.find(s => s.path === d.path)?.doc.name ?? fileName(d.path)}` : d.kind === 'schema' ? p?.schemas.find(s => s.path === d.path)?.doc.name : undefined) ?? fileName(d.path);
   }
   /** The findings and progress of a document: all of an integration, or only one mapping. */
   function resultOf(d: Doc) {

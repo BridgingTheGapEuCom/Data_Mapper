@@ -62,10 +62,12 @@ describe('the report', () => {
     expect(all.map(g => [g.outcome, g.count, g.rules.map(r => `${r.text} ${r.list.length}`)])).toEqual([['approximated', 1, ['c 1']], ['lost', 4, ['b 2', 'other 1', 'a 1']]]);
   });
   test('an invented keyword is reported wherever it is, in an import', async () => {
-    const x = { 'x-new': 1 }, a = await one({ $defs: { A: object({ f: { type: 'string', ...x }, o: { ...object({ g: { type: 'integer' } }), ...x }, r: { $ref: '#/$defs/B', ...x }, n: { ...x } }, x), B: { type: 'string', ...x } }, $ref: '#/$defs/A' });
-    expect(a.conversion.notes.filter(n => n.text.includes('x-new')).map(n => n.at).sort()).toEqual(['A', 'A / f', 'A / n', 'A / o', 'A / r', 'B']);
+    const x = { newRule: 1 }, a = await one({ $defs: { A: object({ f: { type: 'string', ...x }, o: { ...object({ g: { type: 'integer' } }), ...x }, r: { $ref: '#/$defs/B', ...x }, n: { ...x } }, x), B: { type: 'string', ...x } }, $ref: '#/$defs/A' });
+    expect(a.conversion.notes.filter(n => n.text.includes('newRule')).map(n => n.at).sort()).toEqual(['A', 'A / f', 'A / n', 'A / o', 'A / r', 'B']);
     expect(a.conversion.notes.every(n => n.significant)).toBe(true);
     expect((await one({ type: 'string', ...x })).conversion.notes).toHaveLength(1);
+    // An addition with "x-" is known to say nothing about messages.
+    expect((await one({ type: 'string', 'x-new': 1 })).conversion.notes.map(n => [n.code, n.significant])).toEqual([['extension', false]]);
   });
   test('and in an export', () => {
     const x = { extra: 1 }, doc = { ...thing({ ...field('f'), ...x }), ...x } as unknown as UdmDocument;
@@ -99,8 +101,9 @@ describe('reading files', () => {
   test('lines are found for the report, in JSON and YAML', async () => {
     const a = await run(orders());
     const at = (t: string) => a.conversion.notes.find(n => n.text.includes(t))?.external;
-    expect(at('maxLength')).toEqual({ file: 'schemas/orders.json', pointer: '/$defs/Order/properties/number', line: 10 });
-    expect(at('enum')).toEqual({ file: 'common/types.yaml', pointer: '/$defs/Address/properties/country', line: 8 });
+    expect(at('$comment')).toEqual({ file: 'schemas/orders.json', pointer: '', line: 1 });
+    const b = await run([file('a.yaml', 'type: object\nproperties:\n  a:\n    type: string\n  b:\n    type: string\n    readOnly: true\n$schema: https://json-schema.org/draft/2020-12/schema')]);
+    expect(b.conversion.notes[0].external).toEqual({ file: 'a.yaml', pointer: '/properties/b', line: 6 });
   });
   test.each([[{ openapi: '3.1.0' }, 'OpenAPI'], [{ swagger: '2.0' }, 'OpenAPI'], [{ hello: 1 }, 'known format'], [[1], 'known format'], ['<xs:schema/>', 'XSD']])('%j is refused with a reason', async (v, text) => {
     const { conversion } = await one(v);
@@ -191,8 +194,8 @@ describe('limits', () => {
   });
 });
 
-describe('the small part of JSON Schema', () => {
-  test('the sample is converted, and what is not supported is named', async () => {
+describe('JSON Schema and the shared parts', () => {
+  test('the sample is converted', async () => {
     const a = await run(orders());
     expect(shape(a.conversion.result!)).toEqual({
       Order: { fields: {
@@ -202,11 +205,12 @@ describe('the small part of JSON Schema', () => {
         customer: { role: 'property', required: false, nullable: false, description: undefined, type: { fields: { name: { role: 'property', required: true, nullable: false, description: undefined, type: { builtin: 'string' } }, address: { role: 'property', required: false, nullable: false, description: undefined, type: { uses: 'Address' } } } } } } },
       Refund: expect.anything(), Address: expect.anything(),
     });
-    expect(codes(a.conversion)).toEqual(['lost not-understood', 'lost not-understood', 'lost remark', 'lost type-description']);
+    expect(codes(a.conversion)).toEqual(['lost remark', 'lost type-description']);
+    expect(a.conversion.result!.flatMap(d => d.constraints ?? [])).toEqual([{ kind: 'maxLength', value: 20 }, { kind: 'enum', value: ['PL', 'DE', 'NO'] }]);
     expect(a.choices.map(c => c.label)).toEqual(['Order', 'Refund']);
   });
   test.each<[string, unknown, string]>([
-    ['a list', { type: 'array' }, 'not-yet'], ['several types', { type: ['string', 'null'] }, 'not-yet'], ['fields without a type', { properties: { a: {} } }, 'no-type'], ['nothing allowed', false, 'not-a-schema'], ['no schema', 5, 'not-a-schema'], ['a type that every object has', { type: 'constructor' }, 'not-yet'],
+    ['no schema', 5, 'not-a-schema'], ['a type that every object has', { type: 'constructor' }, 'not-a-schema'], ['a list instead of a schema', [], 'not-a-schema'], ['fields that are no object', { type: 'object', properties: [] }, 'not-a-schema'], ['a wrong "required"', { type: 'object', required: 'a' }, 'not-a-schema'],
   ])('%s is blocking', async (_, schema, code) => { expect(blocking((await one(object({ f: schema }))).conversion)).toEqual([code]); });
   test('names that JavaScript also uses are only names', async () => {
     const a = await one('{"type":"object","properties":{"__proto__":{"type":"string"},"constructor":{"type":"integer"}},"required":["__proto__"]}'), d = a.conversion.result!;
@@ -224,8 +228,8 @@ describe('the small part of JSON Schema', () => {
   });
   test.each<[string, object, string[]]>([
     ['an XML element', { role: 'element' }, ['approximated role-element']], ['an attribute', { role: 'attribute' }, ['approximated role-attribute']], ['a text', { role: 'text' }, ['approximated role-text']],
-    ['a sensitive field', { sensitive: true }, ['lost sensitive']], ['one that is not', { sensitive: false }, ['lost not-sensitive']], ['a nullable field', { nullable: true }, ['lost not-understood']], ['a default', { default: 'x' }, ['lost not-understood']], ['float', { type: { builtin: 'float' } }, ['approximated float']],
-    ['a list', { type: { array: { items: { builtin: 'string' } } } }, ['blocking not-yet']], ['binary', { type: { builtin: 'binary' } }, ['blocking not-yet']], ['a missing type', { type: { ref: { definition: 'def_none' } } }, ['blocking missing-definition']],
+    ['a sensitive field', { sensitive: true }, ['lost sensitive']], ['one that is not', { sensitive: false }, ['lost not-sensitive']], ['a nullable field', { nullable: true }, []], ['a default', { default: 'x' }, []], ['float', { type: { builtin: 'float' } }, ['approximated float']],
+    ['a list', { type: { array: { items: { builtin: 'string' } } } }, []], ['binary', { type: { builtin: 'binary' } }, []], ['an unknown type', { type: { builtin: 'money' } }, ['blocking unknown-type']], ['an unknown role', { role: 'comment' }, ['lost not-understood']], ['a missing type', { type: { ref: { definition: 'def_none' } } }, ['blocking missing-definition']],
   ])('the export reports %s', (_, more, want) => { expect(codes(exportSchema({ format: 'json-schema', doc: thing(field('f', more)) }))).toEqual(want); });
   test('the export refuses what JSON cannot hold', () => {
     expect(blocking(exportSchema({ format: 'json-schema', doc: thing(field('a'), { ...field('a'), id: 'el_2', role: 'attribute' }) }))).toEqual(['same-name']);
@@ -246,10 +250,8 @@ describe('round trips', () => {
     const address = { city: 'Oslo', country: 'NO' }, good = { number: '1', total: 1.5 };
     for (const m of [good, { ...good, paid: true, customer: { name: 'A', address }, parent: good }]) expect(await judge(m)).toEqual([true, true]);
     for (const m of [{}, 1, { number: 1, total: 1 }, { number: '1' }, { ...good, paid: 'yes' }, { ...good, customer: {} }, { ...good, parent: {} }, { ...good, customer: { name: 'A', address: { city: 'Oslo' } } }]) expect(await judge(m)).toEqual([false, false]);
-    // The two that differ are announced as significant.
-    expect(await judge({ ...good, number: 'x'.repeat(21) })).toEqual([false, true]);
-    expect(await judge({ ...good, customer: { name: 'A', address: { ...address, country: 'XX' } } })).toEqual([false, true]);
-    expect(significant(there.conversion).map(n => n.at).sort()).toEqual(['Address / country', 'Order / number']);
+    for (const m of [{ ...good, number: 'x'.repeat(21) }, { ...good, customer: { name: 'A', address: { ...address, country: 'XX' } } }]) expect(await judge(m)).toEqual([false, false]);
+    expect(significant(there.conversion)).toEqual([]);
     expect(significant(back)).toEqual([]);
     for (const id of ['common/types.yaml', 'schemas/orders.json', 'result.json']) unregisterSchema(`https://trip.test/${id}`);
   });
@@ -264,7 +266,7 @@ describe('round trips', () => {
       const names = start === 'd5' ? ['Alias', 'Simple'] : start ? ['A', 'B/c ~'] : ['A', 'Alias', 'B/c ~', 'Simple'];
       expect(Object.keys(after).sort()).toEqual(names);
       const different = names.flatMap(n => before[n].fields ? Object.keys(before[n].fields!).filter(f => JSON.stringify(before[n].fields![f]) !== JSON.stringify(after[n].fields![f])).map(f => `${n} / ${f}`) : JSON.stringify(before[n]) === JSON.stringify(after[n]) ? [] : [n]);
-      expect(different).toEqual(start === 'd5' ? [] : ['A / fl', 'A / n', 'A / at']);
+      expect(different).toEqual(start === 'd5' ? [] : ['A / fl', 'A / at']);
       for (const d of different) expect(announced(out, back.conversion)).toContain(d);
     }
   });

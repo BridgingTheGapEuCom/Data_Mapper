@@ -1,25 +1,40 @@
 <script setup lang="ts">
-// A schema from another format becomes a UDM file. Nothing is added to the project before the architect has seen what it
+// A schema from another format becomes a UDM file, or a new version of one that is there. The same tab also shows how a
+// schema differs from its original. Nothing is added to the project before the architect has seen what it
 // will be, and what is changed or lost on the way.
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
-import { importedSchema, pathName, usedIds } from '../../domain/create';
+import { importedSchema, nextVersion, pathName, usedIds, versionPath } from '../../domain/create';
 import type { ImportAnswer } from '../../domain/convert/convert';
-import { isBlocked, type Note } from '../../domain/convert/report';
+import { isBlocked, type Conversion, type Note } from '../../domain/convert/report';
 import { checkFiles, type SourceFile } from '../../domain/convert/sources';
-import { fileName } from '../../domain/project';
+import { compareVersions } from '../../domain/convert/versions';
+import { contentOf, fileName, originalsOf } from '../../domain/project';
 import { SchemaModel } from '../../domain/schema';
+import { schemaUsers, usedIn, type SchemaUser } from '../../domain/schemaUse';
 import type { TreeNode } from '../../domain/tree';
 import { useSession, type Doc } from '../session';
 import TreePanel from '../tree/TreePanel.vue';
 import ConversionReport from './ConversionReport.vue';
+import VersionChanges from './VersionChanges.vue';
 import { useWork } from './work';
 
 const { doc } = defineProps<{ doc: Doc }>();
 const session = useSession(), { platform } = session, first = useTemplateRef('first'), tree = useTemplateRef('tree');
 const files = shallowRef<SourceFile[]>([]), main = ref(''), chosen = shallowRef<string[]>(), filter = ref(''), seen = ref(false), wrong = ref(''), refused = ref('');
-const name = ref(''), ownPath = ref<string>(), path = computed({ get: () => ownPath.value ?? `schemas/${pathName(name.value) || 'schema'}.udm.json`, set: v => { ownPath.value = v; } });
+/** The schema that gets a new version, or that is compared with its original. */
+const base = computed(() => doc.path ? session.project.value?.schemas.find(s => s.path === doc.path) : undefined), looking = doc.kind === 'compare';
+const kind = ref(''), picked = shallowRef<Record<string, number>>({}), same = shallowRef<Record<string, { id: string; at: string }>>({}), version = ref(base.value ? nextVersion(session.project.value!, base.value.doc) : '');
+const name = ref(''), ownPath = ref<string>(), path = computed({ get: () => ownPath.value ?? (base.value ? versionPath(doc.path, base.value.doc.version, version.value) : `schemas/${pathName(name.value) || 'schema'}.udm.json`), set: v => { ownPath.value = v; } });
 const work = useWork<ImportAnswer>(first), { answer, busy, problem } = work;
-onMounted(() => first.value?.focus());
+onMounted(() => { first.value?.focus(); if (looking) originals(); });
+/** The originals as they are in the project. */
+function originals() {
+  const s = base.value, all = s ? originalsOf(s) : [], read = all.map(path => ({ path, content: contentOf(session.project.value!.files.get(path)) })), without = read.find(f => f.content === undefined);
+  wrong.value = without ? `${without.path} cannot be read here: it is not there, or it is too large` : '';
+  if (without) return;
+  files.value = read.map(f => ({ path: f.path, bytes: typeof f.content === 'string' ? new TextEncoder().encode(f.content) : f.content! }));
+  main.value = all[0] ?? '';
+}
 
 async function choose(folder: boolean, more = false) {
   const list = await platform.chooseSchemas(folder);
@@ -35,13 +50,20 @@ async function choose(folder: boolean, more = false) {
     files.value = [...before, ...read];
   } catch (e) { wrong.value = (e as Error).message; }
 }
-watch(main, m => { chosen.value = undefined; name.value = fileName(m).replace(/(\.schema)?\.[^.]*$/, ''); });
+watch(main, m => { chosen.value = undefined; kind.value = ''; picked.value = {}; same.value = {}; name.value = fileName(m).replace(/(\.schema)?\.[^.]*$/, ''); });
 function run(wait = 0) {
   refused.value = '';
   if (!main.value) return void work.clear();
-  work.start(() => platform.convert.importSchema({ files: files.value, main: main.value, chosen: chosen.value, used: [...usedIds(session.project.value!)] }), wait);
+  work.start(() => platform.convert.importSchema({ files: files.value, main: main.value, chosen: chosen.value, used: [...usedIds(session.project.value!)], version: kind.value || undefined, picked: picked.value }), wait);
 }
-watch([files, main], () => run());
+watch([files, main, kind, picked], () => run());
+function pick(key: string, value: string) { const { [key]: _, ...rest } = picked.value; picked.value = value === '' ? rest : { ...rest, [key]: Number(value) }; }
+// Of a newer version, the definitions that the schema already has are taken over first.
+watch(answer, a => {
+  if (!a?.choices.length || chosen.value || !base.value) return;
+  const names = new Set(base.value.doc.definitions.map(d => d.name)), known = a.choices.filter(c => names.has(c.label)).map(c => c.key);
+  if (known.length && known.length < a.choices.length) chosen.value = known;
+});
 watch(chosen, c => { if (c) run(200); });
 
 const SHOWN = 300, choices = computed(() => answer.value?.choices ?? []), matching = computed(() => choices.value.filter(c => c.label.toLowerCase().includes(filter.value.trim().toLowerCase())));
@@ -49,13 +71,41 @@ const taken = computed(() => new Set(chosen.value ?? choices.value.map(c => c.ke
 const toggle = (key: string) => { chosen.value = choices.value.map(c => c.key).filter(k => taken.value.has(k) !== (k === key)); };
 const missing = computed(() => answer.value?.needs.filter(n => !n.found) ?? []);
 
+// ---- another version of the same schema ----
+/** The new version by its own IDs, which are only made for this look at it. */
+const made = computed(() => { const definitions = answer.value?.conversion.result; return definitions && base.value ? new SchemaModel({ id: '', version: '', definitions }) : undefined; });
+const named = (m: SchemaModel, id: string) => { const key = m.own(id); return key && m.trail(key); };
+/** What was decided, as long as it still means the same thing. Taking over something else can give an ID to another field. */
+const still = computed(() => Object.fromEntries(Object.entries(same.value).filter(([, n]) => made.value && named(made.value, n.id) === n.at).map(([o, n]) => [o, n.id])));
+const comparison = computed(() => {
+  const now = base.value?.doc.definitions, next = answer.value?.conversion.result;
+  return !now || !next ? undefined : looking ? compareVersions(next, now) : compareVersions(now, next, still.value);
+});
+const used = computed(() => base.value && !looking ? usedIn(session.project.value!, doc.path) : new Map<string, SchemaUser[]>());
+/** What they do with it, and the ones that only lead through it. */
+const users = (id: string): SchemaUser[] => { const exact = schemaUsers(session.project.value!, doc.path, id); return [...exact, ...(used.value.get(id) ?? []).filter(u => !exact.some(x => x.path === u.path && x.mapping === u.mapping))]; };
+/** What is gone although something uses it has to be confirmed with everything else. */
+const conversion = computed((): Conversion<unknown> | undefined => {
+  const a = answer.value?.conversion, c = comparison.value;
+  if (!a || !c || looking) return a;
+  const lost = [...c.unclear, ...c.gone].filter(t => used.value.has(t.id)).map((t): Note => ({ outcome: 'lost', code: 'gone', text: 'Mappings or integrations use it, and the new version has nothing that is certain to be the same', significant: true, at: t.at }));
+  const moved = c.different.filter(t => t.moved && used.value.has(t.id)).map((t): Note => ({ outcome: 'approximated', code: 'moved', text: 'It is in another place, so mappings that use it have to be corrected for the new version', significant: true, at: t.at, udm: { definition: '', element: t.id } }));
+  return { ...a, notes: [...lost, ...moved, ...a.notes.map(n => n.udm ? { ...n, udm: { definition: at(n.udm.definition), ...n.udm.element !== undefined && { element: at(n.udm.element) } } } : n)] };
+});
+const at = (id: string) => looking ? id : comparison.value?.ids.get(id) ?? id;
+const decided = computed(() => {
+  const c = comparison.value, now = new Map(c && [...c.ids].map(([n, o]) => [o, n])), before = base.value && new SchemaModel(base.value.doc);
+  return !before ? [] : Object.entries(still.value).filter(([o, n]) => now.get(o) === n).map(([o]) => ({ id: o, was: named(before, o) ?? o, now: same.value[o].at }));
+});
+function decide(id: string, now: string | undefined) { const { [id]: _, ...rest } = same.value; const at = now && made.value && named(made.value, now); same.value = now && at ? { ...rest, [id]: { id: now, at } } : rest; }
+
 // ---- the result, in the tree of the Schema Editor ----
-const model = computed(() => { const definitions = answer.value?.conversion.result; return definitions && new SchemaModel({ id: 'preview', version: '', definitions }); });
+const model = computed(() => { const definitions = (looking ? undefined : comparison.value?.definitions) ?? answer.value?.conversion.result; return definitions && new SchemaModel({ id: 'preview', version: '', definitions }); });
 const roots = computed(() => model.value?.structure() ?? []), expanded = ref<string[]>([]), selected = ref<string>();
 watch(roots, r => { if (!expanded.value.some(k => r.some(n => n.key === k))) expanded.value = r.length === 1 ? [r[0].key] : []; selected.value = undefined; });
 const marks = computed(() => {
   const all = new Map<string, Set<string>>();
-  for (const n of answer.value?.conversion.notes ?? []) if (n.udm) { const id = n.udm.element ?? n.udm.definition; all.set(id, (all.get(id) ?? new Set()).add(n.outcome)); }
+  for (const n of conversion.value?.notes ?? []) if (n.udm) { const id = n.udm.element ?? n.udm.definition; all.set(id, (all.get(id) ?? new Set()).add(n.outcome)); }
   return all;
 });
 /** A field also has the marks of the definitions behind it that have no row of their own. */
@@ -71,36 +121,39 @@ async function go(n: Note) {
 // ---- adding it to the project ----
 /** Why it cannot be imported yet. It is beside the button. */
 const reason = computed(() => {
-  const a = answer.value;
-  return !a || busy.value ? 'Not read yet' : isBlocked(a.conversion) ? 'It cannot be imported: see what is blocking' : a.conversion.notes.some(n => n.significant) && !seen.value ? 'Confirm the differences first' : '';
+  const a = answer.value, c = conversion.value;
+  return !a || !c || busy.value ? 'Not read yet' : isBlocked(c) ? 'It cannot be imported: see what is blocking' : c.notes.some(n => n.significant) && !seen.value ? 'Confirm the differences first' : '';
 });
 async function submit() {
   const a = answer.value;
   if (reason.value || !a?.conversion.result) return;
   const bytes = new Map(files.value.map(f => [f.path, f.bytes]));
-  const c = importedSchema(session.project.value!, { name: name.value, file: path.value.trim(), format: a.format!.id, definitions: a.conversion.result, originals: a.originals.map(o => ({ path: o.path, bytes: bytes.get(o.file)! })) });
+  const c = importedSchema(session.project.value!, { name: name.value, file: path.value.trim(), format: a.format!.id, definitions: comparison.value?.definitions ?? a.conversion.result, originals: a.originals.map(o => ({ path: o.path, bytes: bytes.get(o.file)! })), newer: base.value && { path: doc.path, version: version.value } });
   refused.value = 'refused' in c ? c.refused : '';
   if (!('refused' in c) && await session.create('schema', c.edit)) { session.closeDoc(doc.id); await nextTick(); document.getElementById(`tab-${session.docs.active}`)?.focus(); }
 }
 </script>
 <template>
   <div class="convert">
-    <div class="bar"><h1 class="cut">{{ main ? `Import: ${fileName(main)}` : 'Import schema' }}</h1><span v-if="answer?.format" class="muted">{{ answer.format.label }}, only objects and simple types for now</span></div>
+    <div class="bar"><h1 class="cut">{{ looking || (base && !main) ? session.titleOf(doc) : main ? `Import: ${fileName(main)}` : 'Import schema' }}</h1><span v-if="answer?.format" class="muted">{{ answer.format.label }}</span><span v-if="base && !looking" class="muted">A newer version of {{ base.doc.name ?? base.path }} {{ base.doc.version }}</span></div>
     <section class="files" aria-label="Files">
-      <p v-if="!files.length">Choose a schema file and the files that it refers to, or the folder that contains them. Nothing is uploaded or downloaded.</p>
-      <div class="line">
+      <p v-if="!files.length && !looking">Choose a schema file and the files that it refers to, or the folder that contains them. Nothing is uploaded or downloaded.</p>
+      <p v-if="looking">The report is made again from the original, and what it gives is compared with the schema as it is now.</p>
+      <div v-if="looking" class="line"><button ref="first" class="bordered" @click="originals">Read again</button><span v-if="busy" class="muted" role="status">Reading…</span></div>
+      <div v-else class="line">
         <button ref="first" class="bordered" @click="choose(false)">{{ files.length ? 'Other files' : 'Choose files' }}</button>
         <button class="bordered" @click="choose(true)">{{ files.length ? 'Other folder' : 'Choose a folder' }}</button>
         <template v-if="files.length > 1"><label for="import-main">Main file</label><select id="import-main" v-model="main"><option value="" disabled>Choose the main file</option><option v-for="f in files" :key="f.path">{{ f.path }}</option></select></template>
         <span v-if="busy" class="muted" role="status">Reading…</span><button v-if="busy" class="bordered" @click="work.cancel()">Stop</button>
       </div>
+      <div v-if="answer?.versions" class="line"><label for="import-kind">Version of {{ answer.format?.label }}</label><select id="import-kind" v-model="kind"><option value="" disabled>Choose the version</option><option v-for="v in answer.versions" :key="v.key" :value="v.key">{{ v.label }}</option></select><span class="muted">The file does not say it.</span></div>
       <p v-if="wrong" class="wrong" role="alert">{{ wrong }}</p>
       <p v-if="problem" role="alert"><span class="wrong">{{ problem }}</span> <button class="bordered" @click="run()">Try again</button></p>
       <template v-if="missing.length">
         <ul aria-label="Missing files"><li v-for="n in missing.slice(0, 20)" :key="n.from + n.reference"><strong>{{ n.reference }}</strong> is needed by {{ n.from }} and not there</li><li v-if="missing.length > 20">and {{ missing.length - 20 }} more</li></ul>
         <button class="bordered" @click="choose(false, true)">Add files</button>
       </template>
-      <p v-if="answer?.unused.length && files.length <= 20" class="muted">Not used, and not kept: {{ answer.unused.join(', ') }}</p>
+      <p v-if="answer?.unused.length && !looking && files.length <= 20" class="muted">Not used, and not kept: {{ answer.unused.join(', ') }}</p>
     </section>
     <template v-if="answer">
       <div class="area">
@@ -113,21 +166,25 @@ async function submit() {
           </ul>
         </section>
         <div class="preview">
-          <TreePanel v-if="roots.length" ref="tree" v-model:expanded="expanded" :roots label="Result" :selected :info @select="selected = $event.key">
+          <TreePanel v-if="roots.length" ref="tree" v-model:expanded="expanded" :roots :label="looking ? 'Original' : 'Result'" :selected :info @select="selected = $event.key">
             <template #action="{ node }"><span v-for="m in marksOf(node)" :key="m" class="mark" :data-mark="m" aria-hidden="true" /></template>
           </TreePanel>
           <p v-else class="muted none">There is no result to show</p>
         </div>
       </div>
-      <ConversionReport v-model:seen="seen" :conversion="answer.conversion" :linked="n => Boolean(n.udm && model)" @go="go" />
-      <form class="foot" @submit.prevent="submit">
-        <label for="import-name">Name</label><input id="import-name" v-model="name" type="text" autocomplete="off" spellcheck="false" />
+      <div class="results">
+        <VersionChanges v-if="comparison && base" :comparison :used :users :decided :fixed="looking" :title="looking ? `The original compared with ${base.doc.name ?? base.path} ${base.doc.version}` : `Compared with ${base.doc.name ?? base.path} ${base.doc.version}`" @decide="decide" @user="session.showUser" />
+        <ConversionReport v-model:seen="seen" :conversion="conversion ?? answer.conversion" :fixed="looking" :linked="n => Boolean(n.udm && model)" @go="go" @pick="pick" />
+      </div>
+      <form v-if="!looking" class="foot" @submit.prevent="submit">
+        <template v-if="base"><label for="import-version">New version</label><input id="import-version" v-model="version" class="number" type="text" autocomplete="off" spellcheck="false" /></template>
+        <template v-else><label for="import-name">Name</label><input id="import-name" v-model="name" type="text" autocomplete="off" spellcheck="false" /></template>
         <label for="import-path">New file</label><input id="import-path" v-model="path" class="path" type="text" autocomplete="off" spellcheck="false" />
         <button class="bordered" type="submit" :disabled="Boolean(reason)" :aria-describedby="reason ? 'import-reason' : undefined">Import</button>
         <button class="bordered" type="button" @click="session.closeDoc(doc.id)">Cancel</button>
         <span v-if="reason" id="import-reason" class="muted">{{ reason }}</span>
         <p v-if="refused" class="wrong" role="alert">{{ refused }}</p>
-        <p class="muted note">{{ answer.originals.length === 1 ? 'The original is' : `The ${answer.originals.length} originals are` }} kept unchanged beside the new file, and stay the authority for everything in the report. The files are written when you save.</p>
+        <p class="muted note">{{ answer.originals.length === 1 ? 'The original is kept unchanged beside the new file, and stays' : `The ${answer.originals.length} originals are kept unchanged beside the new file, and stay` }} the authority for everything in the report. The files are written when you save.<template v-if="base"> Mappings stay with version {{ base.doc.version }} until you choose the new one in About this mapping.</template></p>
       </form>
     </template>
   </div>
@@ -146,6 +203,7 @@ async function submit() {
 /* Drawn by the style, because the row says the same in words. */
 .mark::before { content: attr(data-mark); }
 .mark { font-size: var(--text-small); color: var(--warning); padding-left: 8px; }
+.number { width: 80px; }
 .path { width: min(420px, 40vw); }
 .note { flex-basis: 100%; font-size: var(--text-small); }
 </style>

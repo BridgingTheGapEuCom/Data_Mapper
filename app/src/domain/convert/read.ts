@@ -4,7 +4,7 @@ import { decode } from './bytes';
 
 // A source file as plain values. JSON.parse alone is not enough: of two equal keys, it keeps the last one without a word.
 
-export interface Parsed { value: unknown; /** The line of a value, for the report. */ line: (pointer: string) => number | undefined }
+export interface Parsed { value: unknown; /** Numbers that JavaScript cannot hold exactly, by their pointer, as they are written. */ inexact: Map<string, string>; /** The line of a value, for the report. */ line: (pointer: string) => number | undefined }
 
 export const steps = (pointer: string) => pointer.split('/').slice(1).map(s => s.replaceAll('~1', '/').replaceAll('~0', '~'));
 export const step = (name: string | number) => `/${String(name).replaceAll('~', '~0').replaceAll('/', '~1')}`;
@@ -19,6 +19,13 @@ export function valueAt(value: unknown, pointer: string): unknown {
   return x;
 }
 
+/** The digits of a number and where they start, so that 1.50 and 15e-1 are the same. */
+function digits(text: string) {
+  const [, whole, part = '', power = '0'] = /^[-+]?(\d*)\.?(\d*)(?:e([-+]?\d+))?$/i.exec(text) ?? [], all = `${whole}${part}`.replace(/^0+/, '');
+  return whole === undefined ? undefined : `${all.replace(/0+$/, '')} ${all ? Number(power) - part.length + (all.length - all.replace(/0+$/, '').length) : 0}`;
+}
+const inexactly = (text: string, value: number) => { const d = digits(text); return d !== undefined && d !== digits(String(value)); };
+
 const tooDeep = () => new Blocked('too-deep', `This is nested more than ${LIMITS.nesting} levels deep, or contains itself`);
 function checkDepth(value: unknown) {
   const open: [unknown, number][] = [[value, 0]];
@@ -30,6 +37,7 @@ function checkDepth(value: unknown) {
 }
 
 function json(text: string): Parsed {
+  const inexact = new Map<string, string>();
   const open: Set<string>[] = [];
   let depth = 0;
   const enter = () => { if (++depth > LIMITS.nesting) throw tooDeep(); };
@@ -40,10 +48,11 @@ function json(text: string): Parsed {
       if (open.at(-1)!.has(name)) throw new Blocked('same-key', `"${name}" is there twice in one object, in line ${line + 1}. It is not clear which one counts.`);
       open.at(-1)!.add(name);
     },
+    onLiteralValue: (value, offset, length, _line, _character, path) => { if (typeof value === 'number' && length > 15) { const t = text.slice(offset, offset + length); if (inexactly(t, value)) inexact.set(path().map(step).join(''), t); } },
     onError: (code, _offset, _length, line) => { throw new Blocked('not-readable', `This is not valid JSON: ${printParseErrorCode(code)} in line ${line + 1}`); },
   }, { disallowComments: true });
   let tree: ReturnType<typeof parseTree>;
-  return { value: JSON.parse(text), line: p => {
+  return { value: JSON.parse(text), inexact, line: p => {
     tree ??= parseTree(text);
     let node = tree;
     for (const s of steps(p)) node = node && findNodeAtLocation(node, [node.type === 'array' ? Number(s) : s]);
@@ -52,14 +61,20 @@ function json(text: string): Parsed {
 }
 
 async function yaml(text: string): Promise<Parsed> {
-  const { LineCounter, parseDocument } = await import('yaml'), lines = new LineCounter(), doc = parseDocument(text, { lineCounter: lines, prettyErrors: false }), [problem] = [...doc.errors, ...doc.warnings];
+  const { isPair, isScalar, LineCounter, parseDocument, visit: walk } = await import('yaml'), lines = new LineCounter(), doc = parseDocument(text, { lineCounter: lines, prettyErrors: false }), [problem] = [...doc.errors, ...doc.warnings];
   if (problem && /call stack/i.test(problem.message)) throw tooDeep();
   if (problem) throw new Blocked('not-readable', `This is not valid YAML: ${problem.message}, in line ${lines.linePos(problem.pos[0]).line}`);
   let value: unknown;
   // An alias can make a small file very large; the library stops that.
   try { value = doc.toJS({ maxAliasCount: 100 }); } catch (e) { throw new Blocked('not-readable', `This YAML cannot be read: ${(e as Error).message}`); }
   checkDepth(value);
-  return { value, line: p => {
+  const inexact = new Map<string, string>();
+  walk(doc, { Scalar(key, node, path) {
+    if (typeof node.value !== 'number' || !node.source || node.source.length <= 15 || !inexactly(node.source, node.value)) return;
+    const all = [...path, node], at: (string | number)[] = all.flatMap((n, i): (string | number)[] => isPair(n) ? [isScalar(n.key) ? String(n.key.value) : ''] : i && 'items' in (all[i - 1] as object) && !isPair(all[i - 1]) ? [(all[i - 1] as { items: unknown[] }).items.indexOf(n)] : []);
+    if (key !== 'key') inexact.set(at.map(s => step(s)).join(''), node.source);
+  } });
+  return { value, inexact, line: p => {
     const at = doc.getIn(steps(p), true) as { range?: [number, number, number] } | undefined;
     return at?.range && lines.linePos(at.range[0]).line;
   } };
