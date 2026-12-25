@@ -179,7 +179,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 ## Not possible yet
 
-- **Mappings:** functions, conditions, fixed values, rules in words, named values and reused mappings are shown, but have to be written in the file. The same goes for leaving a field out on purpose, accepting a warning, and creating a mapping.
+- **Mappings:** functions, conditions, fixed values, rules in words, named values and reused mappings are shown, but have to be written in the file. The same goes for leaving a field out on purpose and accepting a warning.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** OpenAPI, XSD and JSON Schema.

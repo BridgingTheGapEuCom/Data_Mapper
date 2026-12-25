@@ -42,7 +42,8 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Integration Editor, stage A | Overview, systems, interfaces, message contracts, Properties panel | Built |
 | Integration Editor, stage B | Calls, their relationships, and schema assignments | Built |
 | Integration Editor, stage C | Mapping assignments and the origin of their inputs | Built |
-| New files | Creating integrations, mappings and schemas | Built, waiting for review |
+| New files | Creating integrations, mappings and schemas | Built |
+| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Stage A in progress |
 
 How phase 2a works, to be judged with the examples:
 
