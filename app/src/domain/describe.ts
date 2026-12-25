@@ -50,7 +50,8 @@ function calculation(c: Calculation, names: Names): Fact[] {
   for (const [k, v] of Object.entries(rest)) if (!['target', 'name', 'description', 'keepEmpty'].includes(k)) facts.push({ label: words[k] ?? k, text: text(v) });
   return facts;
 }
-const letText = (l: LetValue, names: Names) => [l.function ?? 'rule', ...calculation(l, names).map(f => `${f.label}: ${f.text}`)].join('; ');
+/** A named value in one line. */
+export const letText = (l: LetValue, names: Names) => [l.function ?? 'rule', ...calculation(l, names).map(f => `${f.label}: ${f.text}`)].join('; ');
 
 function title(op: Operation, others: Mapping[]): string {
   if (op.map) return op.map.fields ? 'Copy fields' : 'Copy';

@@ -152,6 +152,21 @@ A mapping that is used in several places is changed only after a question that s
 
 A test compares two values, checks whether a field is there, or is written in words. **All of these** and **Any of these** combine tests, also inside each other. Removing the rule of one branch does not change when the others apply.
 
+### Named values
+
+**Named values** in the bar lists the values that a mapping or a loop names, what they are and what reads them. Rules read them by name, such as `billingAddress.street`.
+
+| To | Use |
+| --- | --- |
+| Add one | **New named value** under the mapping, or under the loop that needs it |
+| Take one item out of a list | The function `find`, with a test. Say what happens when nothing or more than one item matches. |
+| Keep only some items of a list | The function `filter`, with a test |
+| Make a list from a text | The function `split`, with a separator |
+| Change or rename one | **Change**. A new name is also written in everything that reads it. |
+| Remove one | **Remove**, which is there when nothing reads it |
+
+The other functions, a fixed value and a rule in words can have a name too. A value can read only those above it in the list.
+
 ## Exploring schemas
 
 - **Structure** shows the whole schema, with references followed. The same definition can appear in several places.
@@ -207,7 +222,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 ## Not possible yet
 
-- **Mappings:** named values, reused mappings, copies of several fields, and functions that make lists (`find`, `filter`, `split`, `flatten`, `group`) are shown, but have to be written in the file. The same goes for adding an input to a mapping that is there.
+- **Mappings:** named values that make rows or groups (`flatten`, `group`), loops over named values, reused mappings and copies of several fields are shown, but have to be written in the file. The same goes for adding an input to a mapping that is there.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** OpenAPI, XSD and JSON Schema.

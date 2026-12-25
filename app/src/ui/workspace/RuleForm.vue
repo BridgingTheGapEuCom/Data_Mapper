@@ -5,22 +5,24 @@ import { plain } from '../plain';
 import { fallbackCases, functions, generated } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { cases } from '../../domain/describe';
 import type { Operand } from '../../domain/formats';
-import { inputLabels, operandText, ruleFunctions, type Draft, type RuleAt, type RuleKind } from '../../domain/ruleEdit';
+import type { TestDraft } from '../../domain/tests';
+import { nameProblem } from '../../domain/valueEdit';
+import { inputLabels, operandText, ruleFunctions, valueFunctions, type Draft, type Reading, type RuleAt, type RuleKind } from '../../domain/ruleEdit';
 import AboutValues from './AboutValues.vue';
 import TestEditor from './TestEditor.vue';
 import LiteralInput from './LiteralInput.vue';
 import ValueInput from './ValueInput.vue';
 
 const { at, write } = defineProps<{ at: RuleAt; /** Returns what is wrong, if it cannot be written. */ write: (draft: Draft) => Promise<string | undefined> }>();
-const emit = defineEmits<{ cancel: []; pick: [done: (o: Operand) => void] }>();
+const emit = defineEmits<{ cancel: []; pick: [done: (o: Operand) => void, at?: Reading] }>();
 const id = useId(), root = useTemplateRef('root'), first = useTemplateRef('first'), problem = ref('');
 const d = reactive<Draft>(structuredClone(at.draft));
 const text = (o: Operand) => operandText(o, at.names);
-onMounted(() => first.value!.focus());
+onMounted(() => (at.value ? root.value!.querySelector<HTMLElement>('.name')! : first.value!).focus());
 
 const kinds: Record<RuleKind, string> = { copy: 'A copy of a field', value: 'A fixed value', function: 'A function', words: 'In words', omit: 'Left out on purpose' };
-const offered = computed(() => (Object.keys(kinds) as RuleKind[]).filter(k => k === at.draft.kind || (k !== 'omit' || !at.operation) && (k !== 'value' || !(at.field.list || at.field.object))));
-const titles: Record<string, string> = { concat: 'Join texts (concat)', default: 'Use a fallback (default)', lookup: 'Translate with a table (lookup)', formatDate: 'Write a date as text (formatDate)', toInteger: 'Text to whole number (toInteger)', toString: 'Value to text (toString)', multiply: 'Multiply (multiply)', itemAt: 'Item of a list (itemAt)', generate: 'Generate a value (generate)' };
+const offered = computed(() => (Object.keys(kinds) as RuleKind[]).filter(k => at.value ? !['copy', 'omit'].includes(k) : k === at.draft.kind || (k !== 'omit' || !at.operation) && (k !== 'value' || !(at.field.list || at.field.object))));
+const titles: Record<string, string> = { find: 'Find one item of a list (find)', filter: 'Keep some items of a list (filter)', split: 'Split a text into a list (split)', concat: 'Join texts (concat)', default: 'Use a fallback (default)', lookup: 'Translate with a table (lookup)', formatDate: 'Write a date as text (formatDate)', toInteger: 'Text to whole number (toInteger)', toString: 'Value to text (toString)', multiply: 'Multiply (multiply)', itemAt: 'Item of a list (itemAt)', generate: 'Generate a value (generate)' };
 const info = computed(() => functions[d.function]);
 const about: Record<string, string> = { uuid: 'Unique ID (uuid)', currentDateTime: 'Current date and time', currentDate: 'Current date', randomNumber: 'Random number' };
 const whats = computed(() => [...new Set([...Object.keys(generated), ...typeof at.draft.options.what === 'string' ? [at.draft.options.what] : []])]);
@@ -47,13 +49,26 @@ async function less(list: unknown[], i: number, button: string) {
   await nextTick();
   root.value!.querySelector<HTMLElement>(button)?.focus();
 }
-const unhappy: Record<string, string> = { onNoMatch: 'If nothing matches', onInvalid: 'If it is invalid', onOutOfRange: 'If there is no such item' };
+const unhappy: Record<string, string> = { onNoMatch: 'If nothing matches', onInvalid: 'If it is invalid', onOutOfRange: 'If there is no such item', onMultiple: 'If several match' };
+const answers = (o: string): Record<string, string> => ({ ...o === 'onMultiple' ? { first: 'Use the first one' } : { missing: 'Leave it empty' }, error: 'It is an error', ...o !== 'onMultiple' && d.function !== 'find' && { fixed: 'Use a fixed value' } });
 const notes = computed(() => info.value?.options?.filter(o => unhappy[o]) ?? []);
 const isLiteral = (v: unknown): v is { literal: unknown } => Boolean(v) && typeof v === 'object' && 'literal' in v!;
-const answer = (v: unknown) => v === undefined ? '' : isLiteral(v) ? 'fixed' : v === 'missing' || v === 'error' ? v : 'other';
+const answer = (o: string, v: unknown) => { const a = v === undefined ? '' : isLiteral(v) ? 'fixed' : String(v); return !a || Object.hasOwn(answers(o), a) ? a : 'other'; };
 const setAnswer = (o: string, v: string) => { d.options[o] = v === '' ? undefined : v === 'fixed' ? { literal: '' } : v === 'other' ? at.draft.options[o] : v; };
 const when = computed(() => [d.options.when ?? []].flat() as string[]);
 const toggle = (c: string, on: boolean) => { d.options.when = on ? fallbackCases.filter(x => x === c || when.value.includes(x)) : when.value.filter(x => x !== c); };
+
+/** What the test about the items of a list can read. */
+const inside = computed(() => at.inside(d.inputs.items?.[0], d.as));
+/** The tests follow a new name of the item. A name that cannot be used is not taken over. */
+function rename(box: HTMLInputElement) {
+  const to = box.value.trim(), from = d.as;
+  problem.value = to === from ? '' : nameProblem(to) ?? (Object.hasOwn(at.list.scope, to) ? `The name "${to}" is already used here` : '');
+  if (problem.value || to === from) { box.value = from; return; }
+  const follow = (o?: Operand) => o?.from === from || o?.from?.startsWith(`${from}.`) ? { ...o, from: to + o.from!.slice(from.length) } : o;
+  (function visit(t: TestDraft) { t.left = follow(t.left); t.right = follow(t.right); for (const a of t.about) a.value = follow(a.value); t.all.forEach(visit); })(d.where);
+  d.as = to;
+}
 
 const branch = computed(() => at.cases.find(c => c.key === d.when));
 
@@ -66,7 +81,8 @@ async function submit() {
 </script>
 <template>
   <form ref="root" class="rule" @submit.prevent="submit" @keydown.esc.stop="emit('cancel')">
-    <label :for="`${id}-kind`">Filled with</label>
+    <template v-if="at.value"><label :for="`${id}-name`">Name</label><input :id="`${id}-name`" v-model="d.name" class="name" type="text" autocomplete="off" spellcheck="false" /></template>
+    <label :for="`${id}-kind`">{{ at.value ? 'Made with' : 'Filled with' }}</label>
     <select :id="`${id}-kind`" ref="first" v-model="d.kind"><option v-for="k in offered" :key="k" :value="k">{{ kinds[k] }}</option></select>
 
     <ValueInput v-if="d.kind === 'copy'" v-model="d.source" label="Field" :readable="at.readable" :text @pick="emit('pick', $event)" />
@@ -76,16 +92,21 @@ async function submit() {
     </template>
     <template v-else-if="d.kind === 'function'">
       <label :for="`${id}-function`">Function</label>
-      <select :id="`${id}-function`" :value="d.function" @change="choose(($event.target as HTMLSelectElement).value)"><option value="" disabled>Choose a function</option><option v-for="f in ruleFunctions" :key="f" :value="f">{{ titles[f] }}</option></select>
+      <select :id="`${id}-function`" :value="d.function" @change="choose(($event.target as HTMLSelectElement).value)"><option value="" disabled>Choose a function</option><option v-for="f in at.value ? valueFunctions : ruleFunctions" :key="f" :value="f">{{ titles[f] }}</option></select>
       <template v-if="info">
         <div class="inputs">
           <div v-for="x in inputs" :key="x.key" class="line">
-            <ValueInput v-model="d.inputs[x.name][x.i]" :label="x.label" :fixed="x.fixed" :readable="at.readable" :text @pick="emit('pick', $event)" />
+            <ValueInput v-model="d.inputs[x.name][x.i]" :label="x.label" :start="x.name === 'separator' ? 'fixed' : 'field'" :fixed="x.fixed" :readable="at.readable" :text @pick="emit('pick', $event)" />
             <button v-if="x.many" class="bordered less" type="button" :aria-label="`Remove ${x.label.toLowerCase()}`" @click="less(d.inputs[x.name], x.i, '.more')">Remove</button>
           </div>
           <button v-if="d.inputs.values" class="bordered more" type="button" @click="more(d.inputs.values, undefined, '.line')">Add value</button>
           <p v-if="'index' in info.inputs" class="muted">The first item has position 0.</p>
         </div>
+        <template v-if="info.needs?.includes('where')">
+          <label :for="`${id}-as`">One item is</label><input :id="`${id}-as`" type="text" autocomplete="off" spellcheck="false" :value="d.as" title="What one item of the list is called in the test" @change="rename($event.target as HTMLInputElement)" />
+          <fieldset v-if="d.inputs.items[0]"><legend>{{ d.function === 'find' ? 'Find the item where' : 'Keep the items where' }}</legend><TestEditor v-model="d.where" :readable="inside.readable" :text @pick="emit('pick', $event, inside)" /></fieldset>
+          <p v-else class="note muted">Choose the list first. Then write the test for its items.</p>
+        </template>
         <fieldset v-if="info.options?.includes('table')">
           <legend>Table</legend>
           <div v-for="(r, i) in d.table" :key="i" class="pair">
@@ -104,9 +125,9 @@ async function submit() {
         <template v-for="o in notes" :key="o">
           <label :for="`${id}-${o}`">{{ unhappy[o] }}</label>
           <div class="unhappy">
-            <select :id="`${id}-${o}`" :value="answer(d.options[o])" @change="setAnswer(o, ($event.target as HTMLSelectElement).value)">
-              <option value="">Not decided</option><option value="missing">Leave it empty</option><option value="error">It is an error</option><option value="fixed">Use a fixed value</option>
-              <option v-if="answer(at.draft.options[o]) === 'other'" value="other">{{ typeof at.draft.options[o] === 'string' ? at.draft.options[o] : JSON.stringify(at.draft.options[o]) }}</option>
+            <select :id="`${id}-${o}`" :value="answer(o, d.options[o])" @change="setAnswer(o, ($event.target as HTMLSelectElement).value)">
+              <option value="">Not decided</option><option v-for="(name, k) in answers(o)" :key="k" :value="k">{{ name }}</option>
+              <option v-if="answer(o, at.draft.options[o]) === 'other'" value="other">{{ typeof at.draft.options[o] === 'string' ? at.draft.options[o] : JSON.stringify(at.draft.options[o]) }}</option>
             </select>
             <LiteralInput v-if="isLiteral(d.options[o])" :id="`${id}-${o}-value`" :label="`${unhappy[o]}: fixed value`" :builtin="at.field.builtin" :values="at.field.values" :model-value="(d.options[o] as { literal: unknown }).literal" @update:model-value="d.options[o] = { literal: $event ?? '' }" />
           </div>
@@ -119,7 +140,7 @@ async function submit() {
     </template>
     <template v-else><label :for="`${id}-reason`">Reason</label><textarea :id="`${id}-reason`" v-model="d.reason" rows="2" /></template>
 
-    <template v-if="d.kind !== 'omit' && !at.operation">
+    <template v-if="d.kind !== 'omit' && !at.operation && !at.value">
       <label :for="`${id}-when`">When</label>
       <select :id="`${id}-when`" v-model="d.when"><option v-if="at.partly" value="" disabled>Choose the case</option><option v-else value="">Always</option><option v-if="!at.partly" value="new">Only when…</option><option v-for="c in at.cases" :key="c.key" :value="c.key">{{ c.label }}</option></select>
       <TestEditor v-if="d.when === 'new' || branch?.test" v-model="d.test" :readable="at.readable" :text @pick="emit('pick', $event)" />
@@ -127,7 +148,7 @@ async function submit() {
     </template>
     <template v-if="d.kind !== 'omit'"><label :for="`${id}-about`">Description</label><input :id="`${id}-about`" v-model="d.description" type="text" autocomplete="off" placeholder="Optional, for the developer" /></template>
     <p v-if="problem" class="wrong" role="alert">{{ problem }}</p>
-    <div class="buttons"><button class="bordered" type="submit">{{ at.operation || at.draft.kind === 'omit' ? 'Change rule' : 'Add rule' }}</button><button class="bordered" type="button" @click="emit('cancel')">Cancel</button></div>
+    <div class="buttons"><button class="bordered" type="submit">{{ at.value ? at.value.was === undefined ? 'Add named value' : 'Change named value' : at.operation || at.draft.kind === 'omit' ? 'Change rule' : 'Add rule' }}</button><button class="bordered" type="button" @click="emit('cancel')">Cancel</button></div>
   </form>
 </template>
 <style scoped>

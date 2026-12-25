@@ -47,7 +47,7 @@ export interface Calculation {
   let?: LetValue[];
 }
 
-export interface LetValue extends Calculation { name: string }
+export interface LetValue extends Calculation { name: string; description?: string }
 
 export type Condition = { [test: string]: unknown };
 

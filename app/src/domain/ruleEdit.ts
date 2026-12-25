@@ -4,11 +4,11 @@ import { refuse, Refusal } from './change';
 import type { Relation } from './connections';
 import { conditionText, findingText } from './describe';
 import { added, ends, freeId, goalOf, listAround, listAt, look, operationsAt, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
-import type { Omission, Operand, Operation, Type } from './formats';
+import type { Calculation, Condition, Omission, Operand, Operation, Type } from './formats';
 import { append, cut, put, update } from './json';
-import { lineage, type OperationList } from './lineage';
+import { lineage, operand, type OperationList } from './lineage';
 import { checkUnit, folderOf, Schemas } from './project';
-import { conditionOf, emptyTest, namedInputs, type TestDraft } from './tests';
+import { conditionOf, emptyTest, namedInputs, testOf, type TestDraft } from './tests';
 import { typeOf } from './tree';
 
 // A rule for one field, while it is being written. The form changes a draft; the file changes only when all of it is
@@ -28,6 +28,11 @@ export interface Draft {
   /** The notes of the function, such as what happens when nothing matches. */
   options: Record<string, unknown>;
   table: { from: string; to: unknown }[];
+  /** For a function that tests the items of a list: what one item is called, and the test. */
+  as: string;
+  where: TestDraft;
+  /** Of a named value. */
+  name: string;
   /** In words, with what the text is about. */
   text: string;
   about: { name: string; value?: Operand }[];
@@ -44,10 +49,10 @@ export interface Case { key: string; label: string; /** The branch does not exis
 /** What is known about the field that is filled. */
 export interface FieldInfo { builtin?: string; list: boolean; object: boolean; nullable: boolean; /** The only values that are allowed. */ values?: unknown[] }
 /** A value that can be read at a place. */
-export interface Readable { key: string; label: string; detail: string; operand: Operand; builtin?: string; values?: unknown[] }
+export interface Readable { key: string; label: string; detail: string; operand: Operand; builtin?: string; values?: unknown[]; /** For a list. */ items?: ValueType }
 
 /** A place in a mapping, with what can be read there. */
-export interface Reading { key: string; list: OperationList; readable: Readable[]; names: Map<string, string> }
+export interface Reading { key: string; list: OperationList; readable: Readable[]; names: Map<string, string>; /** The name that is meant when a field can be read through several. */ first?: string }
 
 export interface RuleAt extends Reading {
   found: Found;
@@ -61,13 +66,19 @@ export interface RuleAt extends Reading {
   /** The field is filled in other cases already, so this rule cannot always apply. */
   partly: boolean;
   draft: Draft;
+  /** Set for a named value, which fills no field. "was" is its name when it is there already. */
+  value?: { loop?: string; was?: string };
+  /** What a test about the items of a list can read. */
+  inside: (items: Operand | undefined, as: string) => Reading;
 }
 type Refused = { refused: string };
 
 /** The functions that make one value for a field. The others make lists and rows, which need a name. */
 export const ruleFunctions = ['concat', 'default', 'lookup', 'formatDate', 'toInteger', 'toString', 'multiply', 'itemAt', 'generate'];
+/** Those that a named value can have here. */
+export const valueFunctions = ['find', 'filter', 'split', ...ruleFunctions];
 
-export const emptyDraft = (kind: RuleKind = 'copy'): Draft => ({ kind, description: '', function: '', inputs: {}, options: {}, table: [], text: '', about: [], reason: '', when: '', test: emptyTest() });
+export const emptyDraft = (kind: RuleKind = 'copy'): Draft => ({ kind, description: '', function: '', inputs: {}, options: {}, table: [], text: '', about: [], as: 'entry', where: emptyTest(), name: '', reason: '', when: '', test: emptyTest() });
 const listOf = <T>(x: T | T[] | undefined): T[] => x === undefined ? [] : [x].flat() as T[];
 const isObject = (x: unknown): x is Record<string, unknown> => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 
@@ -75,19 +86,26 @@ const isObject = (x: unknown): x is Record<string, unknown> => Boolean(x) && typ
 export function draftOf(op: Operation): Draft | undefined {
   const base = { ...emptyDraft(), description: op.description ?? '' }, { map, transform: t } = op;
   if (map) return map.fields ? undefined : 'literal' in map.source ? { ...base, kind: 'value', literal: map.source.literal } : { ...base, source: map.source };
-  if (!t || t.expression !== undefined) return undefined;
+  const c = t && calculationDraft(t, ruleFunctions);
+  return c && { ...base, ...c };
+}
+/** The part of a draft that says how a value is calculated. */
+export function calculationDraft(t: Calculation, allowed: string[]): Partial<Draft> | undefined {
+  if (t.expression !== undefined) return undefined;
   if (t.instruction !== undefined) {
     const about = Object.entries(t.inputs ?? {});
-    return about.some(([, v]) => Array.isArray(v)) ? undefined : { ...base, kind: 'words', text: t.instruction, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
+    return about.some(([, v]) => Array.isArray(v)) ? undefined : { kind: 'words', text: t.instruction, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
   }
-  if ('literal' in t) return { ...base, kind: 'value', literal: t.literal };
-  if (!t.function || !ruleFunctions.includes(t.function)) return undefined;
-  const all = t as unknown as Record<string, unknown>, { table, ...options } = Object.fromEntries(optionsOf(t.function).filter(k => all[k] !== undefined).map(k => [k, all[k]]));
-  if (table !== undefined && !isObject(table)) return undefined;
-  return { ...base, kind: 'function', function: t.function, inputs: Object.fromEntries(Object.entries(t.inputs ?? {}).map(([k, v]) => [k, listOf<Operand>(v)])), options, table: Object.entries(table ?? {}).map(([from, to]) => ({ from, to })) };
+  if ('literal' in t) return { kind: 'value', literal: t.literal };
+  if (!t.function || !allowed.includes(t.function)) return undefined;
+  const all = t as unknown as Record<string, unknown>, { table, as, where, ...options } = Object.fromEntries(optionsOf(t.function).filter(k => all[k] !== undefined).map(k => [k, all[k]]));
+  const tested = where === undefined ? undefined : testOf(where as Condition);
+  if ((table !== undefined && !isObject(table)) || (where !== undefined && !tested)) return undefined;
+  // An input that can be left out is shown without a value.
+  const blank = Object.entries(functions[t.function].inputs).filter(([, i]) => i.optional).map(([k]) => [k, [undefined]]);
+  return { ...tested && { as: as as string, where: tested }, kind: 'function', function: t.function, inputs: { ...Object.fromEntries(blank), ...Object.fromEntries(Object.entries(t.inputs ?? {}).map(([k, v]) => [k, listOf<Operand>(v)])) }, options, table: Object.entries(table ?? {}).map(([from, to]) => ({ from, to })) };
 }
 const optionsOf = (name: string) => [...functions[name]?.needs ?? [], ...functions[name]?.options ?? []];
-const KNOWN = new Set(['function', 'instruction', 'expression', 'literal', 'inputs', ...Object.keys(functions).flatMap(optionsOf)]);
 
 // ---- where a rule is ----
 
@@ -117,12 +135,27 @@ function elementsOf(type: Type | undefined, schemas: Schemas): { id: string; typ
 /** What the operations of a list can read. */
 export const readableAt = (place: Place, found: Found, list: OperationList, schemas: Schemas, names: ReadonlyMap<string, string>) => readableIn(checkUnit(place.project, place.unit).scopes.get(list.loop ?? found.mapping.id), schemas, names);
 
+/** The type of the items of a list, also when the list is a type of its own. */
+function itemsOf(type: ValueType, schemas: Schemas): ValueType | undefined {
+  for (const seen = new Set<string>(); type && 'ref' in type && !seen.has(type.ref.definition);) {
+    seen.add(type.ref.definition);
+    type = (schemas.definition(type.ref.definition)?.type ?? null) as ValueType;
+  }
+  return type && 'array' in type ? type.array.items : undefined;
+}
+/** What the test about the items of a list can read: the item, and everything around it. */
+export function insideOf(at: Reading, schemas: Schemas, items: Operand | undefined, as: string): Reading {
+  const type = at.readable.find(r => items?.from !== undefined && r.key === [items.from, ...items.path ?? []].join('/'))?.items;
+  if (!type) return at;
+  return { ...at, first: as, readable: [...readableIn({ [as]: type }, schemas, at.names), ...at.readable], list: { ...at.list, scope: { ...at.list.scope, [as]: operand(items, at.list.scope) } } };
+}
+
 /** Everything that can be read with these names. The types come from the checker, so that nothing is worked out twice. */
 function readableIn(scope: Record<string, ValueType> | undefined, schemas: Schemas, names: ReadonlyMap<string, string>): Readable[] {
   const out: Readable[] = [];
   function visit(type: ValueType, from: string, path: string[], seen: string[]) {
-    const row = type && 'row' in type ? type.row : undefined, rows = type && 'array' in type && type.array.items && 'row' in type.array.items, l = type && !row && !rows ? look(type as Type, schemas) : undefined;
-    out.push({ key: [from, ...path].join('/'), label: operandText({ from, path }, names), detail: row ? 'row' : rows ? 'list of rows' : !l ? '' : `${l.list ? 'list of ' : ''}${l.object ? 'object' : l.builtin ?? 'unknown'}`, operand: { from, ...path.length && { path } }, ...l && !l.list && !l.object && { builtin: l.builtin, values: valuesOf(type as Type, schemas) } });
+    const row = type && 'row' in type ? type.row : undefined, list = itemsOf(type, schemas), rows = list && 'row' in list, l = type && !row && !rows ? look(type as Type, schemas) : undefined;
+    out.push({ key: [from, ...path].join('/'), label: operandText({ from, path }, names), detail: row ? 'row' : rows ? 'list of rows' : !l ? '' : `${l.list ? 'list of ' : ''}${l.object ? 'object' : l.builtin ?? 'unknown'}`, operand: { from, ...path.length && { path } }, ...l && !l.list && !l.object && { builtin: l.builtin, values: valuesOf(type as Type, schemas) }, ...list && { items: list } });
     if (row) { for (const [name, t] of Object.entries(row)) visit(t, `${from}.${name}`, path, seen); return; }
     let now = type as Type | null;
     // A definition that contains itself is followed once.
@@ -178,10 +211,10 @@ export function ruleAt(place: Place, key: string, relation?: Relation): RuleAt |
   const goal = goalOf(place, key);
   if (typeof goal === 'string') return { refused: goal };
   const { found, target } = goal, schemas = new Schemas(place.project, found.mapping.schemas, folderOf(found.path)), names = schemas.names(), name = (id: string) => names.get(id) ?? id;
-  const done = (list: OperationList, own: string[], draft: Draft, operation?: string, partly = false): RuleAt => ({
+  const done = (list: OperationList, own: string[], draft: Draft, operation?: string, partly = false): RuleAt => { const readable = readableAt(place, found, list, schemas, names); return {
     key, found, list, operation, goal: own, names, draft, partly, cases: operation === undefined ? casesFor(found, list, own, names, partly) : [], field: fieldInfo(found, target, schemas),
-    readable: readableAt(place, found, list, schemas, names),
-  });
+    readable, inside: () => ({ key, list, names, readable }),
+  }; };
   if (relation) {
     const id = relation.operations.at(-1), spot = id === undefined ? undefined : spotOf(found.mapping.operations, id, []);
     if (!spot) return { refused: 'This rule belongs to a reused mapping. Open that mapping to change it' };
@@ -203,7 +236,8 @@ export function readAs(place: Place, at: Reading, key: string): { options: { nam
   const ways = waysTo(at.list.scope, e.inputs, e.source), known = new Set(at.readable.map(r => r.key));
   const options = ways.map(w => ({ length: w.path.length, operand: { from: w.from, ...e.source.length > w.path.length && { path: e.source.slice(w.path.length) } } })).filter(o => known.has([o.operand.from, ...o.operand.path ?? []].join('/')));
   if (!options.length) return { refused: 'This field cannot be read here. If it is inside a list, a loop has to go through that list' };
-  return { options: options.filter(o => o.length === options[0].length).map(({ operand }) => ({ name: operandText(operand, at.names), operand })) };
+  const own = options.filter(o => o.operand.from === at.first);
+  return { options: (own.length ? own : options.filter(o => o.length === options[0].length)).map(({ operand }) => ({ name: operandText(operand, at.names), operand })) };
 }
 
 // ---- writing ----
@@ -212,7 +246,7 @@ const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 /** One value can be written with or without a list around it. It stays as it was. */
 const asBefore = (old: unknown, now: unknown[], many: boolean) => old !== undefined && same(listOf(old), now) ? old : many ? now : now[0];
 
-function calculationOf(d: Draft, old: Record<string, unknown> | undefined): Record<string, unknown> {
+export function calculationOf(d: Draft, old: Record<string, unknown> | undefined): Record<string, unknown> {
   if (d.kind === 'value') return { literal: d.literal === undefined ? refuse('Write the value') : d.literal };
   if (d.kind === 'words') {
     if (!d.text.trim()) refuse('Write the rule');
@@ -221,8 +255,9 @@ function calculationOf(d: Draft, old: Record<string, unknown> | undefined): Reco
   }
   const f = functions[d.function] ?? refuse('Choose a function'), before = old?.function === d.function ? old : undefined, was = isObject(before?.inputs) ? before.inputs : {};
   const inputs: Record<string, unknown> = {};
-  for (const [name, { many }] of Object.entries(f.inputs)) {
+  for (const [name, { many, optional }] of Object.entries(f.inputs)) {
     const values = d.inputs[name] ?? [];
+    if (optional && before && was[name] === undefined && !values.some(Boolean)) continue;
     if (!values.length || values.some(v => !v)) refuse(`Choose ${many ? 'each value' : `the ${inputLabels[name]?.toLowerCase() ?? name}`}`);
     inputs[name] = asBefore(was[name], values, Boolean(many));
   }
@@ -236,13 +271,20 @@ function calculationOf(d: Draft, old: Record<string, unknown> | undefined): Reco
   if (f.options?.includes('pattern') && !options.pattern) refuse('Write the pattern');
   if (f.needs?.includes('what') && !options.what) refuse('Choose what is generated');
   if (Array.isArray(options.when)) options.when = options.when.length ? asBefore(before?.when, options.when, true) : undefined;
+  if (f.needs?.includes('where')) {
+    options.as = d.as;
+    options.where = conditionOf(d.where, before?.where as Condition | undefined);
+  }
   const rest = Object.fromEntries(Object.entries(was).filter(([k]) => !Object.hasOwn(f.inputs, k)));
   return { function: d.function, ...Object.keys({ ...inputs, ...rest }).length && { inputs: { ...inputs, ...rest } }, ...Object.fromEntries(optionsOf(d.function).filter(k => options[k] !== undefined).map(k => [k, options[k]])) };
 }
 
+/** Properties in the order that they had. */
+export const sorted = (before: object | undefined, now: Record<string, unknown>) => Object.fromEntries([...new Set([...Object.keys(before ?? {}).filter(k => k in now), ...Object.keys(now)])].map(k => [k, now[k]]));
+export const KNOWN = new Set(['function', 'instruction', 'expression', 'literal', 'inputs', ...Object.keys(functions).flatMap(optionsOf)]);
+
 /** The operation that a draft describes. Properties keep the order that they had. */
 function operationOf(d: Draft, at: RuleAt, old: Operation | undefined, id: string): Operation {
-  const sorted = (before: object | undefined, now: Record<string, unknown>) => Object.fromEntries([...new Set([...Object.keys(before ?? {}).filter(k => k in now), ...Object.keys(now)])].map(k => [k, now[k]]));
   const { map, transform, description: _, ...rest } = old ?? ({} as Partial<Operation>), target = map?.target ?? transform?.target ?? at.goal;
   let body: Partial<Operation>;
   if (d.kind === 'copy' || (d.kind === 'value' && map && 'literal' in map.source)) {
@@ -375,4 +417,4 @@ export function acceptNoMore(place: Place, relation: Relation, index: number, ti
   return { path: r.found.path, mapping: r.found.mapping.id, operation: r.spot.op.id, label: `no longer accepting a warning for ${title}`, text: cut(place.project.files.get(r.found.path)!.text!, r.all.length > 1 ? [...at, index] : at) };
 }
 
-export const inputLabels: Record<string, string> = { value: 'Value', values: 'Value', fallback: 'Fallback', items: 'List', index: 'Position' };
+export const inputLabels: Record<string, string> = { value: 'Value', values: 'Value', fallback: 'Fallback', items: 'List', index: 'Position', separator: 'Separator' };

@@ -256,6 +256,80 @@ test('a rule that is there gets a condition with a picked field, and keeps its r
   await expect(cell(page, 'currency')).toHaveText('← order.currency');
 });
 
+/** The named values of the invoice mapping, after saving. */
+async function savedValues(page: Page) {
+  await page.keyboard.press('Control+s');
+  await expect(footer(page)).toContainText('Saved');
+  return (JSON.parse(await text(page)) as BmdlDocument).mappings.find(m => m.id === 'map_invoice_body')!.let!;
+}
+
+test('a named value is made with a test on the items of a list, and a rule reads it', async ({ page }) => {
+  await free(page);
+  await button(page, 'Named values').click();
+  await expect(card(page)).toHaveAccessibleName('Named values');
+  await expect(card(page)).toContainText('Used by street, city, country');
+  // What is used cannot be removed.
+  await expect(button(page, 'Remove billingAddress')).toHaveCount(0);
+  await button(page, 'New named value').first().click();
+  await expect(box(page, 'Name')).toBeFocused();
+  await box(page, 'Name').fill('shipping');
+  await box(page, 'Function').selectOption('find');
+  await expect(card(page)).toContainText('Choose the list first');
+  await combo(page, 'List', 'customer.addresses');
+  // The item gets a better name, and the test follows it.
+  await button(page, 'Pick field in a schema').click();
+  await field(page, 'input:customer', 'type').click();
+  await expect(box(page, 'Field')).toHaveValue('entry.type');
+  await box(page, 'One item is').fill('customer');
+  await box(page, 'Name').click();
+  await expect(card(page).getByRole('alert')).toContainText('already used');
+  await box(page, 'One item is').fill('address');
+  await box(page, 'Name').click();
+  await expect(box(page, 'Field')).toHaveValue('address.type');
+  await box(page, 'Value').fill('SHIPPING');
+  await box(page, 'If nothing matches').selectOption('error');
+  await box(page, 'If several match').selectOption('first');
+  await button(page, 'Add named value').click();
+  // The list stays open.
+  await expect(card(page)).toHaveAccessibleName('Named values');
+  await expect(card(page)).toContainText('Not used yet');
+  expect((await savedValues(page)).at(-1)).toMatchObject({ name: 'shipping', function: 'find', as: 'address', where: { equals: [{ from: 'address' }, { literal: 'SHIPPING' }] }, onNoMatch: 'error', onMultiple: 'first' });
+  await page.keyboard.press('Escape');
+  await expect(button(page, 'Named values')).toBeFocused();
+  await field(page, 'output', 'currency').click();
+  await button(page, 'Write a rule').click();
+  await combo(page, 'Field', 'shipping.countryCode');
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'currency')).toContainText('shipping.countryCode');
+  await expect(footer(page)).toContainText('0 errors');
+});
+
+test('a named value gets a new name, is changed, cancelled and removed', async ({ page }) => {
+  await start(page);
+  await button(page, 'Named values').click();
+  await button(page, 'Change billingAddress').click();
+  await box(page, 'Name').fill('invoiceAddress');
+  await button(page, 'Change named value').click();
+  await expect(cell(page, 'street')).toContainText('invoiceAddress.street');
+  await expect(footer(page)).toContainText('0 errors');
+  // In the loop, its item can be read.
+  await button(page, 'New named value').last().click();
+  await button(page, 'Cancel').click();
+  await expect(card(page)).toHaveAccessibleName('Named values');
+  await button(page, 'New named value').last().click();
+  await box(page, 'Name').fill('parts');
+  await box(page, 'Function').selectOption('split');
+  await combo(page, 'Value', 'line.sku');
+  await button(page, 'Add named value').click();
+  await expect(card(page).getByRole('alert')).toHaveText('Choose the separator');
+  await box(page, 'Separator').fill('-');
+  await button(page, 'Add named value').click();
+  await expect(card(page)).toContainText('parts');
+  await button(page, 'Remove parts').click();
+  await expect(card(page)).not.toContainText('parts');
+  expect((await savedValues(page)).map(l => l.name)).toEqual(['invoiceAddress']);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility problems, ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await free(page);
@@ -278,5 +352,10 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   await button(page, 'Cancel').click();
   await cell(page, 'orderReference').getByRole('button').click();
   await button(page, 'Only when…').click();
+  await scan();
+  await button(page, 'Cancel').click();
+  await button(page, 'Named values').click();
+  await scan();
+  await button(page, 'Change billingAddress').click();
   await scan();
 });

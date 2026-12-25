@@ -8,7 +8,8 @@ import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-
 import { mappingsOf } from '../../domain/project';
 import type { Operand } from '../../domain/formats';
 import { conditionAt, conditionsAround, removeCondition, writeCondition, type ConditionAt, type ConditionDraft } from '../../domain/conditionEdit';
-import { accept, acceptedOf, acceptNoMore, fillAgain, readAs, ruleAt, writeRule, type Draft, type RuleAt, type Written } from '../../domain/ruleEdit';
+import { accept, acceptedOf, acceptNoMore, fillAgain, readAs, ruleAt, writeRule, type Draft, type Reading, type RuleAt, type Written } from '../../domain/ruleEdit';
+import { removeValue, valueAt, valueGroups, writeValue, type ValueGroup } from '../../domain/valueEdit';
 import { columns, firstExpanded, type Column } from '../../domain/workspace';
 import type { Drag, TreeNode } from '../../domain/tree';
 import { useSession, type Doc, type Mode } from '../session';
@@ -188,7 +189,7 @@ const nodes = computed(() => {
 });
 
 // ---- selection and the card ----
-const open = ref<{ at: { x: number; y: number; right?: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string } }>(), large = ref(false);
+const open = ref<{ at: { x: number; y: number; right?: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string }; /** Lists the named values. */ values?: boolean }>(), large = ref(false);
 const cardRelations = computed(() => open.value?.list ?? (open.value?.from ? ofRow(open.value.from.column, open.value.from.key) : relations.value));
 /** To the right of a place or, without room there, to the left of it, so that the card does not cover it. */
 function beside(left: number, right: number, y: number, width = 400) {
@@ -371,11 +372,11 @@ function changeRule() {
   rule.value = r;
 }
 function cancelRule() {
-  const again = rule.value?.operation ?? condition.value;
+  const again = rule.value?.operation ?? rule.value?.value ?? condition.value;
   rule.value = condition.value = undefined;
   if (again) nextTick(() => card.value?.focus()); else closeCard();
 }
-const write = (d: Draft) => finishForm(rule.value!.key, writeRule(place.value!, rule.value!, d));
+const write = (d: Draft) => rule.value!.value ? finishValue(writeValue(place.value!, rule.value!, d)) : finishForm(rule.value!.key, writeRule(place.value!, rule.value!, d));
 const writeTest = (d: ConditionDraft) => finishForm(condition.value!.key, writeCondition(place.value!, condition.value!, d));
 async function finishForm(key: string, w: Written): Promise<string | undefined> {
   const from = place.value!;
@@ -387,6 +388,34 @@ async function finishForm(key: string, w: Written): Promise<string | undefined> 
   message.value = w.warnings.length ? `Written, with a warning: ${findingText(w.warnings[0], names.value)}` : '';
   return undefined;
 }
+// ---- named values ----
+const values = computed(() => open.value?.values && place.value ? valueGroups(place.value) : undefined);
+const named = computed(() => Boolean(place.value && valueGroups(place.value).length));
+function showValues(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  message.value = '';
+  open.value = { at: beside(r.left, r.left, r.bottom + 6, 460), back: el, list: [], values: true };
+  nextTick(() => card.value?.focus());
+}
+function startValue(g: ValueGroup, name?: string) {
+  const r = valueAt(place.value!, g, name);
+  if ('refused' in r) { message.value = r.refused; return; }
+  message.value = '';
+  formCard = open.value;
+  rule.value = r;
+}
+/** The list stays open, because a value is often followed by another one. */
+async function finishValue(w: Written): Promise<string | undefined> {
+  const from = place.value!;
+  if ('refused' in w) return w.refused;
+  if (w.edit.text !== from.project.files.get(w.edit.path)?.text && !await session.apply(doc, w.edit)) return 'Nothing was changed';
+  rule.value = undefined;
+  message.value = w.warnings.length ? `Written, with a warning: ${findingText(w.warnings[0], names.value)}` : '';
+  nextTick(() => card.value?.focus());
+  return undefined;
+}
+async function dropValue(g: ValueGroup, name: string) { message.value = await finishValue(removeValue(place.value!, g, name)) ?? message.value; }
+
 const around = computed(() => opened.value && place.value && !writing.value ? conditionsAround(place.value, opened.value) : undefined);
 function startCondition(id?: string) {
   const c = conditionAt(place.value!, opened.value!, id);
@@ -422,23 +451,23 @@ async function unaccept(index: number) {
   if (edit) await session.apply(doc, edit);
 }
 /** A value of the form is being picked in a schema. The card is out of the way until then. */
-const asking = shallowRef<(o: Operand) => void>();
-function ask(done: (o: Operand) => void) {
+const asking = shallowRef<{ done: (o: Operand) => void; from: Reading }>();
+function ask(done: (o: Operand) => void, from: Reading = writing.value!) {
   message.value = '';
-  asking.value = done;
+  asking.value = { done, from };
   const at = whereIs(writing.value!.key);
   if (at) layers.get(at.column)?.reveal(at.key, []);
 }
 async function answer(n: TreeNode) {
-  const done = asking.value!, r = n.kind === 'field' ? readAs(place.value!, writing.value!, n.key) : { refused: 'Choose a field, not a whole part' };
+  const now = asking.value!, r = n.kind === 'field' ? readAs(place.value!, now.from, n.key) : { refused: 'Choose a field, not a whole part' };
   if ('refused' in r) { message.value = r.refused; return; }
   let [way] = r.options;
   if (r.options.length > 1) {
     const name = await session.ask('This value can be read in several ways. Which one is meant?', ...r.options.map(o => o.name)), found = r.options.find(o => o.name === name);
-    if (!found || asking.value !== done) return;
+    if (!found || asking.value !== now) return;
     way = found;
   }
-  done(way.operand);
+  now.done(way.operand);
   cancel();
 }
 
@@ -526,6 +555,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
         <button v-if="writable" class="bordered" :title="`Write how ${shortName(writable.key)} is filled, or that it is left out`" @click="startRule()">Write a rule</button>
         <button v-if="selection" class="bordered" title="Scroll the columns so that the connected fields are visible together" @click="together">Reveal related fields</button>
       </span>
+      <button v-if="named" class="bordered" :disabled="Boolean(asking)" title="Show and change the named values that rules can read" @click="showValues($event.currentTarget as HTMLElement)">Named values</button>
       <span class="hidden" role="status">{{ said }}</span>
       <slot name="view" />
       <details v-if="uses.length" @keydown.esc="($event.currentTarget as HTMLDetailsElement).open = false">
@@ -565,7 +595,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       <p role="status">{{ hint }}</p>
       <button v-if="hint" class="icon" :aria-label="picked || asking ? 'Cancel' : 'Close this message'" :title="picked || asking ? 'Cancel (Esc)' : 'Close'" @click="cancel"><Icon name="close" /></button>
     </div>
-    <OperationCard v-if="open" v-show="!asking" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :rule :write :condition :write-condition="writeTest" :around :unchangeable="editable && ('refused' in editable ? editable.refused : '')" :left="Boolean(left)" :accepted :accept="acceptWarning" :subject="open.subject" :at="open.at" @remove="removeChosen" @change="changeRule" @condition="startCondition" @other="otherCases" @uncondition="uncondition" @fill="fill" @cancel="cancelRule" @pick="ask" @unaccept="unaccept" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
+    <OperationCard v-if="open" v-show="!asking" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :rule :write :condition :write-condition="writeTest" :around :values :unchangeable="editable && ('refused' in editable ? editable.refused : '')" :left="Boolean(left)" :accepted :accept="acceptWarning" :subject="open.subject" :at="open.at" @remove="removeChosen" @change="changeRule" @condition="startCondition" @value="startValue" @unvalue="dropValue" @other="otherCases" @uncondition="uncondition" @fill="fill" @cancel="cancelRule" @pick="ask" @unaccept="unaccept" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
   </div>
 </template>
 <style scoped>

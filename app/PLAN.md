@@ -43,7 +43,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Integration Editor, stage B | Calls, their relationships, and schema assignments | Built |
 | Integration Editor, stage C | Mapping assignments and the origin of their inputs | Built |
 | New files | Creating integrations, mappings and schemas | Built |
-| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Stages A and B built, stage C in progress |
+| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Stages A and B built, first half of stage C built, second half in progress |
 
 How phase 2a works, to be judged with the examples:
 
@@ -149,10 +149,19 @@ How phase 2c works, stage B:
 - Removing the rule of one branch never changes when the other branches apply. A branch in the middle therefore stays, without operations. The last rule takes the condition with it.
 - Removing a condition asks what happens to its rules, and names the fields. They can stay only when there is one branch, because the rules of several branches cannot all apply always.
 
+How phase 2c works, stage C, first half:
+
+- **Named values** in the bar opens the card with every named value of the mapping and of its loops. In an integration, it has the values of every mapping that fills a part.
+- A named value uses the form of a rule, with a name and without a field. `valueEdit.ts` reads and writes it. It can use every function of a rule, and also `find`, `filter` and `split`.
+- A value can read only the values before it, so a new one is written last. The form does not offer the later ones.
+- The test of `find` and `filter` is the test editor of conditions. It can also read the item of the list. When a field is picked in a schema, the item is meant and not another value that leads to the same field.
+- A new name is written in every place that reads the value. A value that something reads cannot be removed; the list says what reads it.
+- An optional input of a function, such as the separator, has to be filled in for a new rule. A rule in a file that leaves it out keeps it that way.
+
 ## Known limits
 
 - Fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
-- Named values, reused mappings, copies of several fields and new inputs of a mapping that is there cannot be written in the GUI yet. The description of such a rule cannot be changed there either.
+- `flatten`, `group` and loops over named values, reused mappings, copies of several fields and new inputs of a mapping that is there cannot be written in the GUI yet. The description of such a rule cannot be changed there either.
 - An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.
 - The lanes of the overview have a fixed width.
 - The examples and imported copies can be changed to try things out, but not saved.

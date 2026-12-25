@@ -40,7 +40,8 @@ function join(...all: Origin[]): Origin {
   return { fields: [...fields.values()], via: [...new Set(all.flatMap(o => o.via))] };
 }
 
-function operand(o: Operand | undefined, scope: Scope): Origin {
+/** Where a value comes from that is read with these names. */
+export function operand(o: Operand | undefined, scope: Scope): Origin {
   if (typeof o?.from !== 'string') return nothing;
   const [first, ...rest] = o.from.split('.');
   let origin = scope[first] ?? nothing;
