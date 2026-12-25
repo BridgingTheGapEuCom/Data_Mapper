@@ -215,8 +215,14 @@ test('a part without a schema is a warning that leads to it, and both levels wor
   await expect(level(page, 'Overview')).toBeChecked();
   await expect(row(page, /^Body/)).toHaveAttribute('aria-selected', 'true');
   await expect(panel(page)).toContainText('No schema assigned yet');
-  // A finding about an assignment belongs to the details.
-  await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /Headers has no mapping/ }).first().click();
+  // What fills a part is shown in the level that is open.
+  const missing = page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /Headers has no mapping/ }).first();
+  await missing.click();
+  await expect(level(page, 'Overview')).toBeChecked();
+  await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText('Request · Headers');
+  await expect(filledBy(page)).toBeFocused();
+  await level(page, 'Details').check({ force: true });
+  await missing.click();
   await expect(level(page, 'Details')).toBeChecked();
   await expect(page.locator('[data-column] [aria-selected="true"]')).toBeVisible();
 });
@@ -228,6 +234,89 @@ test('a wrong entry in the list of schemas is one error, and the rest is still c
   await expect(page.locator('.flow .card')).toHaveCount(5);
 });
 
+const invoice = () => from('invoice-integration');
+/** Opens a message part of a call. */
+async function openPart(page: Page, id: string, name: string) {
+  await call(page, id).click();
+  await panel(page).getByRole('region', { name: 'Message parts' }).getByRole('button', { name, exact: true }).click();
+}
+const fills = (d: IntegrationDocument, id: string) => { const all = (l: Call[]): Call[] => l.flatMap(c => [c, ...all(c.calls ?? [])]); return all(d.flow.calls).find(c => c.id === id)!; };
+
+test('a mapping is assigned with an origin for each input, saved and found again', async ({ page }) => {
+  await open(page, invoice().map(f => {
+    if (f.path !== FILE) return f;
+    const d = JSON.parse(f.text) as IntegrationDocument;
+    delete fills(d, 'call_billing_sapi').fills;
+    return { ...f, text: JSON.stringify(d, null, 2) };
+  }));
+  await openPart(page, 'call_billing_sapi', 'Request · Body');
+  await expect(call(page, 'call_billing_sapi')).toHaveAttribute('aria-pressed', 'true');
+  await expect(filledBy(page)).toHaveValue('');
+  await filledBy(page).selectOption('mapping');
+  await expect(panel(page)).toContainText('Nothing is changed before you complete this.');
+  await expect(page.getByRole('button', { name: /^Undo/ })).toBeDisabled();
+  await panel(page).getByLabel('Mapping', { exact: true }).selectOption({ label: await panel(page).getByLabel('Mapping', { exact: true }).locator('option', { hasText: 'request, customer' }).first().innerText() });
+  await expect(panel(page)).toContainText('Warning: ');
+  const input = (name: string) => panel(page).getByLabel(`Input "${name}"`);
+  await expect(input('request').locator('option:checked')).toHaveText('Not decided yet');
+  await input('request').selectOption('call:call_papi/part_p_invoices_request');
+  await input('customer').selectOption('call:call_crm_sapi/part_s_customer_response');
+  await expect(panel(page).getByRole('button', { name: 'From CRM System API' })).toBeVisible();
+  // What is made during this call is not there yet when its request is sent.
+  await expect(input('customer').locator('option[value^="call:call_billing/"]')).toHaveCount(0);
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('footer')).toContainText('Saved');
+  const now = JSON.parse(await saved(page)) as IntegrationDocument, was = JSON.parse(invoice().find(f => f.path === FILE)!.text) as IntegrationDocument;
+  expect(fills(now, 'call_billing_sapi').fills).toEqual([fills(was, 'call_billing_sapi').fills![0]]);
+  await button(page, 'Reload').click();
+  await openPart(page, 'call_billing_sapi', 'Request · Body');
+  await expect(input('customer')).toHaveValue('call:call_crm_sapi/part_s_customer_response');
+  await panel(page).getByRole('button', { name: 'Show in Details' }).click();
+  await expect(page.locator('[data-column="call_billing_sapi"] [aria-selected="true"]')).toBeVisible();
+});
+
+test('a part is passed on unchanged, left out with a reason, and undone', async ({ page }) => {
+  await open(page);
+  await openPart(page, 'call_papi', 'Request · Body');
+  await filledBy(page).selectOption('unchanged');
+  await panel(page).getByLabel('Comes from').selectOption({ index: 2 });
+  await expect(page.getByRole('button', { name: /^Undo/ })).toBeEnabled();
+  await expect(filledBy(page)).toHaveValue('unchanged');
+  await filledBy(page).selectOption('notMapped');
+  await panel(page).getByLabel('Reason').fill('Billing fills this in');
+  await panel(page).getByLabel('Reason').blur();
+  await expect(filledBy(page)).toHaveValue('notMapped');
+  await call(page, 'call_papi').click();
+  await expect(panel(page).getByRole('region', { name: 'Message parts' })).toContainText('Not needed: Billing fills this in');
+  await openPart(page, 'call_papi', 'Request · Body');
+  await filledBy(page).selectOption('');
+  await expect(question(page).getByRole('listitem')).toHaveText(['Will be removed: the reason "Billing fills this in"']);
+  await question(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(filledBy(page)).toHaveValue('notMapped');
+  await filledBy(page).selectOption('');
+  await question(page).getByRole('button', { name: 'Remove it' }).click();
+  await expect(filledBy(page)).toHaveValue('');
+  await expect(page.locator('footer')).toContainText('Saved');
+});
+
+test('from a part to its mapping, and from the mapping back to the part', async ({ page }) => {
+  await open(page, invoice());
+  await openPart(page, 'call_billing_sapi', 'Request · Body');
+  await panel(page).getByRole('button', { name: 'Open the mapping' }).click();
+  const tab = page.getByRole('tab', { selected: true });
+  await expect(tab).not.toContainText('CRM');
+  await page.getByText('Used in 1 place').click();
+  await page.getByRole('button', { name: /^Request · Body .*called by Process API/ }).click();
+  await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText('Request · Body');
+  await expect(level(page, 'Overview')).toBeChecked();
+  // A field that is selected in the details leads to what fills its message part.
+  await panel(page).getByRole('button', { name: 'Show in Details' }).click();
+  await page.locator('[data-column="call_crm_sapi"]').getByRole('treeitem', { name: /^Path parameters/ }).click();
+  await level(page, 'Overview').check({ force: true });
+  await expect(panel(page).getByRole('heading', { level: 2 })).toHaveText('Request · Path parameters');
+});
+
+const filledBy = (page: Page) => panel(page).getByLabel('Filled by');
 const question = (page: Page) => page.getByRole('alertdialog', { name: 'Question' });
 
 test('a call is added with the keyboard, saved, and removed again without a question', async ({ page }) => {
@@ -341,5 +430,11 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   await button(page, 'Cancel').click();
   await call(page, 'call_papi').click();
   await button(page, 'Remove this call and the 2 calls made during it').click();
+  await scan();
+  await question(page).getByRole('button', { name: 'Cancel' }).click();
+  await openPart(page, 'call_billing', 'Request · Payload');
+  await scan();
+  await panel(page).getByRole('button', { name: 'Open the mapping' }).click();
+  await page.getByText('Used in 1 place').click();
   await scan();
 });

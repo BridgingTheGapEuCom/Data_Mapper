@@ -1,17 +1,18 @@
 <script setup lang="ts">
 // What the selected system, interface, message, part or call says. A contract belongs to its system, so a change to it
 // applies to every call that uses it.
-import { computed, useTemplateRef } from 'vue';
+import { computed, ref, useTemplateRef, watch } from 'vue';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import type { Change } from '../../domain/change';
-import { callKey, findingsOf, type Entity, type Of } from '../../domain/integration';
-import { messageKinds, METHODS, partKinds, PROTOCOLS, type IntegrationEditor, type InterfaceKey } from '../../domain/integrationEdit';
+import { assignmentKey, callKey, findingsOf, type Entity, type Of } from '../../domain/integration';
+import { describe, messageKinds, METHODS, partKinds, PROTOCOLS, type IntegrationEditor, type InterfaceKey } from '../../domain/integrationEdit';
+import type { DefinitionRef, FileRef, Mapping } from '../../domain/formats';
 import type { Schemas } from '../../domain/project';
 import { calledBy, callTitle, family, messageLabel, partLabel, statusLabel, type Section as Messages } from '../../domain/workspace';
 import Icon from '../Icon.vue';
 import PropertiesFrame from '../properties/PropertiesFrame.vue';
 import PropertyInput, { type Input } from '../properties/PropertyInput.vue';
-import { callerOptions, interfaceOptions, schemaOptions, schemaValue } from './options';
+import { callerOptions, interfaceOptions, mappingOptions, originOptions, schemaOptions, schemaValue } from './options';
 
 const { editor, selected, findings, names, path, schemas, sections, change } = defineProps<{
   editor: IntegrationEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; schemas: Schemas;
@@ -20,7 +21,11 @@ const { editor, selected, findings, names, path, schemas, sections, change } = d
   /** Makes a change; returns what is wrong, if it cannot be made. */
   change: (c: Change) => Promise<string | undefined>;
 }>();
-const emit = defineEmits<{ show: [key: string]; add: [c: Change]; interface: []; call: [from: { caller?: string; face?: string }]; schema: [path: string, definition?: string]; schemas: []; remove: []; details: []; close: [] }>();
+const emit = defineEmits<{ show: [key: string]; add: [c: Change]; interface: []; call: [from: { caller?: string; face?: string }]; schema: [path: string, definition?: string]; schemas: []; mapping: [path: string, id: string]; remove: []; details: []; close: [] }>();
+
+/** What the user is about to say about a part. It is written when the mapping, the origin or the reason is known. */
+const draft = ref<Filling>();
+watch(() => editor, () => { draft.value = undefined; });
 
 /** Leads to another entity, or does something else. */
 interface Link { key: string; text: string; note?: string; run?: () => void }
@@ -46,7 +51,8 @@ const parts = computed((): Part[] => {
       starterLine(),
       { label: 'Systems', text: String(d.systems.length) }, { label: 'File', text: path },
       ...others(d, ['integrationVersion', 'id', 'version', 'name', 'description', 'schemas', 'mappingFiles', 'systems', 'flow']),
-    ] }, outermost(), { title: 'Schemas', note: 'The schemas that the message parts use, each in one version.', lines: editor.schemaList().map(schemaLine), ...!d.schemas.length && { links: [], none: 'None yet. A schema is added here when a message part gets it.' } }];
+    ] }, outermost(), { title: 'Schemas', note: 'The schemas that the message parts use, each in one version.', lines: editor.schemaList().map((x, i) => fileLine(x, i, 'schema')), ...!d.schemas.length && { links: [], none: 'None yet. A schema is added here when a message part gets it.' } },
+    { title: 'Mapping files', note: 'The files with the mappings that fill the message parts.', lines: editor.mappingList().map((x, i) => fileLine(x, i, 'mapping')), ...!d.mappingFiles?.length && { links: [], none: 'None yet. A mapping file is added here when a message part gets one of its mappings.' } }];
   }
   if (e.kind === 'system') return [
     { title: 'System', lines: [text('Name', e.system.name, v => editor.setSystem(e, v)), ...others(e.system, ['id', 'name', 'interfaces'])] },
@@ -99,7 +105,9 @@ const parts = computed((): Part[] => {
       ...others(e.part, ['id', 'kind', 'schema']),
     ] }];
   }
+  if (e.kind === 'assignment') return assignment(e);
   const u = e.use, face = u.system && u.face ? `${u.system.id}/${u.face.id}` : '';
+  const stray = editor.strayParts(u);
   return [
     { title: 'Call', lines: [
       { ...text('Interface', face, v => editor.setCallInterface(e, v), { options: [...face ? [] : [{ value: '', label: `${u.call.interface} does not exist` }], ...interfaceOptions(editor)] }), ...face && { links: [{ key: face, text: 'Show the interface' }] } },
@@ -108,21 +116,89 @@ const parts = computed((): Part[] => {
       ...others(u.call, ['id', 'interface', 'fills', 'notMapped', 'calls']),
     ] },
     { title: 'Calls made during it', links: u.calls.map(c => callLink(c, false)), none: 'None', actions: [{ label: 'Add call', title: `Add a call that ${u.systemName} makes during this one`, run: () => emit('call', { caller: e.key }) }] },
-    { title: 'Message parts', lines: sections.flatMap(s => s.parts.map(p => ({ label: [s.label, p.label].filter(Boolean).join(' · '), text: p.origin ?? 'Nothing to map', quiet: !p.origin }))), actions: [{ label: 'Show in Details', title: 'Show this call with its fields and mappings', run: () => emit('details') }] },
+    ...stray.length ? [{ title: 'Parts that do not exist', note: 'The file says what fills them, but the interface does not have them.', links: stray.map(id => ({ key: id, text: `Remove ${id}`, run: () => emit('add', editor.clearStray(e, id)) })) }] : [],
+    { title: 'Message parts', note: 'Choose a part to say what fills it.', links: sections.flatMap(s => s.parts.map(p => ({ key: assignmentKey(p.ref), text: [s.label, p.label].filter(Boolean).join(' · '), note: p.origin ?? NOTHING }))), none: 'Its messages have no content.', actions: [{ label: 'Show in Details', title: 'Show this call with its fields and mappings', run: () => emit('details') }] },
   ];
 });
+type Filling = '' | 'mapping' | 'unchanged' | 'notMapped';
+const NOTHING = 'nothing has to fill it';
+/** A definition and its schema, by the versions that a mapping or the integration uses. */
+const typeText = (s: Schemas, r: DefinitionRef) => { const d = s.document(r.document); return `${s.definition(r.definition)?.name ?? r.definition}, ${d ? `${d.name ?? d.id} ${d.version}` : `${r.document} (not found)`}`; };
+const definitionName = (path: string, m: Mapping, id: string) => editor.schemasOf(path, m).definition(id)?.name ?? id;
+/** What fills a message part of a call, and where that comes from. */
+function assignment(e: Of<'assignment'>): Part[] {
+  const now = editor.assignmentOf(e), state = draft.value ?? now.state, origins = model.value.origins(e), byKey = new Map(origins.map(o => [o.key, o.ref]));
+  const kind = sections.flatMap(s => s.parts).find(p => p.ref.part === e.part.id), ref = { call: e.use.id, part: e.part.id };
+  const nameOf = (id?: string) => id === undefined ? 'no schema yet' : schemas.definition(id)?.name ?? id;
+  const others = (list: Of<'assignment'>[]): Link[] => list.map(x => ({ key: x.key, text: model.value.title(x), note: describe(x.use) }));
+  // The choice says which message it is; the system is said here, because the list shows it only when it is open.
+  const from = (r?: { call: string; part: string }) => { const x = r && model.value.entity(assignmentKey(r)); return x?.kind === 'assignment' ? { links: [{ key: x.key, text: `From ${x.use.systemName}`, note: `${callTitle(x.use)}, ${calledBy(x.use)}` }] } : {}; };
+  const lines: Line[] = [{
+    label: 'Filled by', input: {
+      value: state, options: [{ value: '', label: 'Not specified yet' }, { value: 'mapping', label: 'A mapping' }, { value: 'unchanged', label: 'Another part, passed on unchanged' }, { value: 'notMapped', label: 'Nothing, on purpose' }],
+      hint: state !== now.state ? 'Nothing is changed before you complete this.' : !state && !kind?.origin ? 'Nothing has to fill it: the system makes this message itself.' : undefined,
+      async commit(v) {
+        if (v || !now.state) { draft.value = v === now.state ? undefined : v as Filling; return undefined; }
+        // Back from something that was not written yet.
+        if (draft.value) draft.value = undefined;
+        return change(editor.clearAssignment(e));
+      },
+    },
+  }];
+  if (state === 'mapping') {
+    const { fill, mapping, path: at } = now, chosen = mapping && at ? schemaValue(at, mapping.id) : fill?.mapping ?? '', options = mappingOptions(editor, definitionName);
+    lines.push({
+      ...text('Mapping', chosen, v => { const i = v.lastIndexOf('#'); return editor.setMapping(e, { path: v.slice(0, i), mapping: v.slice(i + 1) }); }, {
+        options: [...!chosen ? [{ value: '', label: options.length ? 'Choose a mapping' : 'The project has no mappings yet' }] : !mapping ? [{ value: chosen, label: `${chosen} (not found)` }] : [], ...options],
+        hint: mapping ? `Fills ${typeText(editor.schemasOf(at!, mapping), mapping.output)}` : undefined,
+      }),
+      ...mapping && at && { links: [{ key: 'mapping', text: 'Open the mapping', note: at, run: () => emit('mapping', at, mapping.id) }] },
+    });
+    // Without its definition, the inputs are those that the file mentions.
+    const wanted = mapping?.inputs.map(i => i.name) ?? [];
+    for (const name of new Set([...wanted, ...Object.keys(fill?.inputs ?? {})])) {
+      const origin = fill?.inputs?.[name], input = mapping?.inputs.find(i => i.name === name), extra = mapping && !input;
+      lines.push({
+        ...text(`Input "${name}"`, origin ? assignmentKey(origin) : '', v => editor.setOrigin(e, name, byKey.get(v)), {
+          options: [{ value: '', label: extra ? 'Remove it' : 'Not decided yet' }, ...originOptions(editor, extra ? [] : origins, nameOf, origin)],
+          hint: extra ? 'The mapping has no input with this name.' : input ? `Needs ${typeText(editor.schemasOf(at!, mapping!), input.type)}` : undefined,
+        }), ...from(origin),
+      });
+    }
+  }
+  if (state === 'unchanged') {
+    const origin = now.fill?.unchanged;
+    lines.push({ ...text('Comes from', origin ? assignmentKey(origin) : '', v => editor.setUnchanged(e, byKey.get(v)!), { options: [...origin ? [] : [{ value: '', label: origins.length ? 'Choose a message part' : 'No other part is available here' }], ...originOptions(editor, origins, nameOf, origin)] }), ...from(origin) });
+  }
+  if (state === 'notMapped') lines.push(text('Reason', now.reason, v => editor.setOmitted(e, v), { lines: true }));
+  const contract = model.value.keyOf(e.part.id), schema = e.part.schema, file = schema && editor.schemaList().find(s => s.ref.document === schema.document)?.file;
+  const same = now.fill?.mapping ? model.value.filledBy(now.fill.mapping).filter(x => x.key !== e.key) : [], readers = model.value.readers(ref);
+  return [
+    { title: 'Content', lines, actions: [{ label: 'Show in Details', title: 'Show this part with its fields and mappings', run: () => emit('details') }] },
+    { title: 'Contract', lines: [
+      { label: 'Schema', text: schemaText(schema), quiet: !schema, links: [...file ? [{ key: 'schema', text: 'Show the schema', run: () => emit('schema', file.path, schema!.definition) }] : [], ...contract ? [{ key: contract, text: 'Show the part of the interface' }] : []] },
+      { label: 'Call', links: [{ key: callKey(e.use.id), text: callTitle(e.use), note: calledBy(e.use) }] },
+    ] },
+    { title: 'Goes into', links: others(readers), none: 'No other part uses it.' },
+    ...same.length ? [{ title: 'The same mapping also fills', links: others(same) }] : [],
+  ];
+}
 /** The calls that start the integration. */
 const outermost = (): Part => ({ title: 'First calls', links: model.value.outermost().map(c => callLink(c, false)), none: 'There are no calls yet.', actions: [{ label: 'Add call', title: 'Add a call that the starting system makes', run: () => emit('call', {}) }] });
 function starterLine(): Line {
   const { doc } = model.value, now = doc.systems.find(s => model.value.starts(s));
   return { ...text('Started by', now?.id ?? '', v => editor.setStarter(v), { options: [...now ? [] : [{ value: '', label: 'A system that does not exist' }], ...doc.systems.map(s => ({ value: s.id, label: s.name }))] }), ...now && { links: [{ key: now.id, text: 'Show the system' }] } };
 }
-/** A schema that the integration lists. There is something to choose when the project has other versions or copies of it. */
-function schemaLine(x: ReturnType<IntegrationEditor['schemaList']>[number], i: number): Line {
+interface Listed { ref: FileRef; file?: ListedFile; others: ListedFile[]; parts: number }
+interface ListedFile { path: string; doc: { name?: string; version: string; mappings?: Mapping[] } }
+/** A file that the integration lists. There is something to choose when the project has other versions or copies of it. */
+function fileLine(x: Listed, i: number, kind: 'schema' | 'mapping'): Line {
   const label = x.file?.doc.name ?? x.others[0]?.doc.name ?? x.ref.document, version = (s: { path: string; doc: { version: string } }) => `${s.doc.version}, ${s.path}`, missing = `${x.ref.version} (not found)`;
-  const links = x.file ? [{ key: `schema:${i}`, text: 'Show the schema', note: `used by ${x.parts} ${x.parts === 1 ? 'part' : 'parts'}`, run: () => emit('schema', x.file!.path) }] : undefined;
+  const { file } = x, n = `${x.parts} ${x.parts === 1 ? 'part' : 'parts'}`;
+  const links = !file ? undefined : kind === 'schema' ? [{ key: `schema:${i}`, text: 'Show the schema', note: `used by ${n}`, run: () => emit('schema', file.path) }]
+    : (file.doc.mappings ?? []).map(m => ({ key: m.id, text: m.name ?? m.id, note: `fills ${model.value.filledBy(m.id).length || 'no'} ${model.value.filledBy(m.id).length === 1 ? 'part' : 'parts'}`, run: () => emit('mapping', file.path, m.id) }));
   if (!x.others.length) return { label, input: undefined, text: x.file ? version(x.file) : missing, links };
-  return { ...text(label, x.file?.path ?? '', v => editor.setSchemaFile(i, v), { options: [...x.file ? [{ value: x.file.path, label: version(x.file) }] : [{ value: '', label: missing }], ...x.others.map(s => ({ value: s.path, label: version(s) }))] }), links };
+  return { ...text(label, x.file?.path ?? '', v => kind === 'schema' ? editor.setSchemaFile(i, v) : editor.setMappingFile(i, v), { options: [...x.file ? [{ value: x.file.path, label: version(x.file) }] : [{ value: '', label: missing }], ...x.others.map(s => ({ value: s.path, label: version(s) }))] }), links };
 }
 function schemaChoice(e: Of<'part'>): Line {
   const ref = e.part.schema, options = schemaOptions(editor), file = ref && editor.schemaList().find(s => s.ref.document === ref.document)?.file, exists = file?.doc.definitions.some(d => d.id === ref?.definition);
@@ -141,12 +217,13 @@ function schemaText(ref?: { document: string; definition: string }) {
   return `${definition?.name ?? ref.definition ?? 'unknown'}, ${doc ? `${doc.name ?? doc.id} ${doc.version}` : `${ref.document ?? 'unknown'} (not found)`}`;
 }
 
-const kinds: Record<Entity['kind'], string> = { system: 'System', interface: 'Interface', message: 'Message', part: 'Message part', call: 'Call' };
+const kinds: Record<Entity['kind'], string> = { system: 'System', interface: 'Interface', message: 'Message', part: 'Message part', call: 'Call', assignment: 'Message part of a call' };
 const title = computed(() => item.value ? model.value.title(item.value) : model.value.doc.name ?? 'Integration');
 const kind = computed(() => { const e = item.value; return !e ? 'Integration' : e.kind === 'part' && !e.message ? 'Status of the interface' : kinds[e.kind]; });
 const own = computed(() => item.value ? findingsOf(item.value, findings) : findings.filter(f => f.at.id === model.value.doc.id || !Object.values(f.at).some(x => x !== undefined)));
 const removal = computed(() => {
   const e = item.value;
+  if (e?.kind === 'assignment') return undefined;
   if (e?.kind !== 'call') return e && editor.removal(e);
   const c = editor.removeCall(e), count = (u: typeof e.use): number => u.calls.reduce((n, x) => n + 1 + count(x), 0), n = count(e.use);
   return 'edit' in c ? { what: `Remove this call${n ? ` and the ${n === 1 ? 'call' : `${n} calls`} made during it` : ''}`, edit: c.edit } : { ...c, calls: [] };

@@ -7,7 +7,9 @@ import { omissions, type Filled, type Found } from '../domain/cells';
 import { withText, type Edit } from '../domain/edit';
 import { checkSchema, SchemaModel } from '../domain/schema';
 import type { FileEdit } from '../domain/change';
+import type { PartRef } from '../domain/formats';
 import { IntegrationModel } from '../domain/integration';
+import { describe as describeCall } from '../domain/integrationEdit';
 import type { Platform, ProjectFolder } from '../platform/platform';
 
 export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
@@ -291,6 +293,20 @@ export function createSession(platform: Platform) {
     wanted.value = { doc: docId('schema', path), finding: { severity: 'info', rule: 'reference', message: '', at: { id } } };
   }
 
+  /** Shows a message part of a call in its integration. */
+  function showPart(path: string, at: PartRef) {
+    openDoc('integration', path);
+    wanted.value = { doc: docId('integration', path), finding: { severity: 'info', rule: 'reference', message: '', at: { ...at } } };
+  }
+  /** Where a mapping definition is used in the integrations: the message parts that it fills. */
+  function partsFilledBy(d: Doc): { path: string; ref: PartRef; part: string; where: string; integration: string }[] {
+    if (d.kind !== 'mapping') return [];
+    return (project.value?.units ?? []).filter(u => u.integration && u.mappingFiles.some(f => f.path === d.path)).flatMap(u => {
+      const { path, doc } = u.integration!, model = new IntegrationModel(doc);
+      return model.filledBy(d.mapping!).map(e => ({ path, ref: { call: e.use.id, part: e.part.id }, part: model.title(e), where: describeCall(e.use), integration: doc.name ?? fileName(path) }));
+    });
+  }
+
   function titleOf(d: Doc) {
     const p = project.value;
     return (d.kind === 'integration' ? unitOf(d)?.integration?.doc.name : d.kind === 'mapping' ? mappingOf(d)?.mapping.name ?? d.mapping
@@ -306,7 +322,7 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, openDefinition, titleOf, resultOf,
+    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, openDefinition, showPart, partsFilledBy, titleOf, resultOf,
     active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,

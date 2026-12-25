@@ -17,6 +17,9 @@ export interface Source {
 export type Findings = Finding[] & { progress: Map<string, Partial<Record<State, number>>> };
 export type Folder = { readonly dir: string };
 
+type Nested<C> = { calls?: C[] };
+/** The calls and message kinds that a part of a call can come from. A status counts as a kind of its own. */
+export function originsOf<C extends Nested<C>>(message: string, call: C, parent: C | null | undefined, siblings: C[]): [C, string[]][];
 export const states: Record<State, string>;
 export function open(dir: string, source: Source): Folder;
 export function check(folder: Folder): Findings;

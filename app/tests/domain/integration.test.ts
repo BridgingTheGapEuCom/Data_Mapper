@@ -2,7 +2,7 @@ import { describe, expect, test } from 'vitest';
 import type { Change, FileEdit } from '../../src/domain/change';
 import { withText } from '../../src/domain/edit';
 import type { IntegrationDocument } from '../../src/domain/formats';
-import { callKey, findingsOf, IntegrationModel, openWork, type Of } from '../../src/domain/integration';
+import { assignmentKey, callKey, findingsOf, IntegrationModel, openWork, partsOf, type Of } from '../../src/domain/integration';
 import { IntegrationEditor, messageKinds, partKinds } from '../../src/domain/integrationEdit';
 import { checkUnit, openProject, type Project } from '../../src/domain/project';
 import { callsOf, calledBy, columns, integrationWorkspace, overview } from '../../src/domain/workspace';
@@ -286,5 +286,98 @@ describe('schemas of message parts', () => {
     const p = openProject([...exampleFiles(), { path: old.replace('.udm', '-2.udm'), text: JSON.stringify(next2) }]), e = editor(p), c = done(e.setSchemaFile(2, old.replace('.udm', '-2.udm')));
     expect(JSON.parse(c.text).schemas[2]).toEqual({ document: 'udm_s_customer', version: '0.2', path: 'schemas/system-customers-2.udm.json' });
     expect(c.question!.items).toEqual([expect.stringMatching(/^Will have an error, and is not changed: Request · Payload of "Customer table"/)]);
+  });
+});
+
+describe('what fills a message part', () => {
+  const part = (e: IntegrationEditor, call: string, id: string) => e.model.entity(assignmentKey({ call, part: id })) as Of<'assignment'>;
+  const invoice = (p = examples) => editor(p, INVOICE), BODY = ['call_billing_sapi', 'part_s_invoice_request'] as const;
+  const errors = (p: Project, path = INVOICE) => check(p, path).filter(f => f.severity === 'error').map(f => f.message);
+  const callIn = (p: Project, id: string, path = INVOICE) => calls(docOf(p, path)).find(c => c.id === id)!;
+  const INVOICES = 'bmdl-draft/invoice-integration/mappings/';
+
+  test('exactly the origins that the checker accepts are offered', () => {
+    for (const path of [CUSTOMER, INVOICE]) {
+      const e = editor(examples, path), all = e.model.calls.flatMap(c => partsOf(c.face).map(p => ({ call: c.id, part: p.part.id })));
+      for (const ref of all) {
+        const mine = part(e, ref.call, ref.part), offered = new Set(e.model.origins(mine).map(o => o.key));
+        for (const from of all) {
+          const wrong = errors(next(examples, e.setUnchanged(mine, from)), path).some(m => m.includes('is not available here'));
+          expect([ref, from, wrong]).toEqual([ref, from, !offered.has(assignmentKey(from))]);
+        }
+      }
+    }
+  }, 60000);
+
+  test('every state is written, replaced and taken away without a trace', () => {
+    const e = editor(), mine = part(e, 'call_papi', 'part_p_customer_request'), from = { call: 'call_eapi', part: 'part_e_customer_message' };
+    const origin = e.model.origins(mine).find(o => o.ref.call === 'call_eapi')!.ref;
+    const passed = next(examples, e.setUnchanged(mine, origin));
+    expect(callIn(passed, 'call_papi', CUSTOMER).fills).toEqual([{ part: 'part_p_customer_request', unchanged: origin }]);
+    expect(from.call).toBe(origin.call);
+    const now = editor(passed), left = now.setOmitted(part(now, 'call_papi', 'part_p_customer_request'), ' Not used ');
+    expect(done(left).question).toBeUndefined();
+    const omitted = next(passed, left), call = callIn(omitted, 'call_papi', CUSTOMER);
+    expect(call).not.toHaveProperty('fills');
+    expect(call.notMapped).toEqual([{ part: 'part_p_customer_request', reason: 'Not used' }]);
+    const last = editor(omitted), gone = last.clearAssignment(part(last, 'call_papi', 'part_p_customer_request'));
+    expect(done(gone).question!.items).toEqual(['Will be removed: the reason "Not used"']);
+    expect(done(gone).text).toBe(textOf(examples));
+    expect(e.setOmitted(mine, '  ')).toHaveProperty('refused');
+  });
+
+  test('every named input gets its own origin, and one can stay open', () => {
+    const e = invoice(), mine = part(e, ...BODY), now = e.assignmentOf(mine);
+    expect(now).toMatchObject({ state: 'mapping', mapping: { id: 'map_invoice_body' } });
+    const open = next(examples, e.setOrigin(mine, 'customer', undefined)), opened = invoice(open);
+    expect(callIn(open, BODY[0]).fills![0].inputs).toEqual({ request: { call: 'call_papi', part: 'part_p_invoices_request' } });
+    expect(errors(open)).toEqual([]);
+    expect(findingsOf(part(opened, ...BODY), check(open, INVOICE)).map(f => f.message)).toContainEqual(expect.stringContaining('the origin of "customer" is not decided yet'));
+    const back = next(open, opened.setOrigin(part(opened, ...BODY), 'customer', { call: 'call_crm_sapi', part: 'part_s_customer_response' }));
+    expect(docOf(back, INVOICE)).toEqual(docOf(examples, INVOICE));
+    let p = open;
+    for (const name of ['request']) p = next(p, invoice(p).setOrigin(part(invoice(p), ...BODY), name, undefined));
+    expect(callIn(p, BODY[0]).fills![0]).toEqual({ part: BODY[1], mapping: 'map_invoice_body' });
+  });
+
+  test('another mapping keeps the origins of the same inputs, and says what it does not keep', () => {
+    const e = invoice(), file = e.mappingChoices().find(f => f.doc.mappings.some(m => m.id === 'map_customer_path'))!;
+    const c = e.setMapping(part(e, ...BODY), { path: file.path, mapping: 'map_customer_path' });
+    expect(done(c).question!.items).toEqual(['Will be removed: "customer" comes from Response 200 · Body of "Get customer" of CRM System API, called by Process API']);
+    expect(callIn(next(examples, c), BODY[0]).fills![0]).toEqual({ part: BODY[1], mapping: 'map_customer_path', inputs: { request: { call: 'call_papi', part: 'part_p_invoices_request' } } });
+    // The same mapping again changes nothing.
+    expect(done(e.setMapping(part(e, ...BODY), { path: e.assignmentOf(part(e, ...BODY)).path!, mapping: 'map_invoice_body' })).text).toBe(textOf(examples, INVOICE));
+  });
+
+  test('a mapping file from elsewhere is added to the list, with its version and relative path', () => {
+    const p = changed(d => { delete d.mappingFiles; for (const c of calls(d)) delete c.fills; }, INVOICE), e = invoice(p);
+    expect(e.mappingChoices().every(f => !f.listed)).toBe(true);
+    const file = e.mappingChoices().find(f => f.doc.mappings.some(m => m.id === 'map_invoice_body'))!, after = next(p, e.setMapping(part(e, ...BODY), { path: file.path, mapping: 'map_invoice_body' }));
+    expect(docOf(after, INVOICE).mappingFiles).toEqual([{ document: file.doc.id, version: file.doc.version, path: file.path.replace('bmdl-draft/invoice-integration/', '') }]);
+    expect(errors(after)).toEqual([]);
+    expect(invoice(after).assignmentOf(part(invoice(after), ...BODY)).mapping?.id).toBe('map_invoice_body');
+    expect(file.path.startsWith(INVOICES)).toBe(true);
+  });
+
+  test('two calls that would need each other are named before the change', () => {
+    const e = invoice(), path = part(e, 'call_crm_sapi', 'part_s_customer_path'), c = e.setOrigin(path, 'request', { call: 'call_billing_sapi', part: 'part_s_invoice_created' });
+    expect(done(c).question!.items).toEqual([expect.stringMatching(/^Will be an error: .*"Get customer" of CRM System API.* need each other's results/)]);
+  });
+
+  test('who reads a part, and where else a mapping is used', () => {
+    const { model } = invoice();
+    expect(model.readers({ call: 'call_papi', part: 'part_p_invoices_request' }).map(x => x.key)).toEqual(['call:call_crm_sapi/part_s_customer_path', 'call:call_billing_sapi/part_s_invoice_request']);
+    expect(model.filledBy('map_invoice_body').map(x => x.key)).toEqual([assignmentKey({ call: BODY[0], part: BODY[1] })]);
+  });
+
+  test('an assignment to a part that does not exist can only be taken away', () => {
+    const p = changed(d => { calls(d)[1].fills = [{ part: 'part_old', mapping: 'map_x' }]; }), e = editor(p), call = e.model.entity(callKey('call_papi')) as Of<'call'>;
+    expect(e.strayParts(call.use)).toEqual(['part_old']);
+    expect(docOf(next(p, e.clearStray(call, 'part_old')))).toEqual(docOf(examples));
+  });
+
+  test('an unknown mapping keeps its origins to be seen', () => {
+    const p = changed(d => { calls(d).find(c => c.id === BODY[0])!.fills![0].mapping = 'map_gone'; }, INVOICE), e = invoice(p), now = e.assignmentOf(part(e, ...BODY));
+    expect([now.state, now.mapping, Object.keys(now.fill!.inputs!)]).toEqual(['mapping', undefined, ['request', 'customer']]);
   });
 });

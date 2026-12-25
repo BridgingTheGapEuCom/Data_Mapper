@@ -28,6 +28,9 @@ const heading = computed(() => {
   return m ? { kind: 'Mapping definition', version: m.doc.version, about: m.mapping.description } : { kind: 'Integration', version: session.unitOf(doc)?.integration?.doc.version, about: session.unitOf(doc)?.integration?.doc.description };
 });
 
+/** The message parts that a mapping definition fills, to go back to them. */
+const uses = computed(() => session.partsFilledBy(doc));
+
 // ---- what is related to what ----
 const relations = computed(() => session.relationsOfDoc(doc)), names = computed(() => session.namesOf(doc));
 const every = computed(() => columns(workspace.value, []));
@@ -409,6 +412,10 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       </span>
       <span class="hidden" role="status">{{ said }}</span>
       <slot name="view" />
+      <details v-if="uses.length" @keydown.esc="($event.currentTarget as HTMLDetailsElement).open = false">
+        <summary title="Show the message parts that this mapping fills"><Icon name="chevron" />Used in {{ uses.length }} {{ uses.length === 1 ? 'place' : 'places' }}</summary>
+        <ul class="layers"><li v-for="u in uses" :key="`${u.path}#${u.ref.call}/${u.ref.part}`"><button class="use" @click="session.showPart(u.path, u.ref)"><span>{{ u.part }}</span> <span class="muted">{{ u.where }}, in {{ u.integration }}</span></button></li></ul>
+      </details>
       <fieldset class="modes">
         <legend class="hidden">Connections</legend>
         <span aria-hidden="true" class="muted">Connections</span>
@@ -465,6 +472,9 @@ summary:hover { background: var(--hover); }
 fieldset { margin: 0; padding: 0; border: 0; }
 .layers { position: absolute; right: 0; top: 100%; z-index: 5; display: grid; gap: 2px; margin: 4px 0 0; padding: 8px 12px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
 label { display: flex; align-items: center; gap: 6px; min-height: 26px; }
+ul.layers { width: max-content; max-width: min(640px, 80vw); max-height: 60vh; overflow: auto; list-style: none; }
+.use { min-height: 26px; text-align: left; white-space: normal; }
+.use span:first-child { color: var(--accent); text-decoration: underline; text-underline-offset: 2px; }
 /* Over the lower edge, so that nothing moves while a field is dragged. */
 .hint { position: absolute; left: 50%; bottom: 12px; z-index: 3; transform: translateX(-50%); pointer-events: none; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 4px 6px 4px 12px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
 /* Still in the page, so that a new text is read out. */

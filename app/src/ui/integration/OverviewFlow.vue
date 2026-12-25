@@ -12,7 +12,9 @@ const emit = defineEmits<{ select: [key: string] }>();
 const flow = computed(() => overview(doc));
 /** A call that is selected, or that uses what is selected. */
 const chosen = computed(() => model.entity(selected));
-const uses = (c: PlacedCall) => { const e = chosen.value; return !!e && (e.kind === 'call' ? e.use.id === c.use.id : e.kind === 'system' ? e.system === c.use.system : e.face === c.use.face); };
+/** The call that is selected, itself or through one of its parts. */
+const selectedCall = computed(() => { const e = chosen.value; return e?.kind === 'call' || e?.kind === 'assignment' ? e.use.id : undefined; });
+const uses = (c: PlacedCall) => { const e = chosen.value; return !!e && (e.kind === 'call' || e.kind === 'assignment' ? e.use.id === c.use.id : e.kind === 'system' ? e.system === c.use.system : e.face === c.use.face); };
 const cards = computed(() => flow.value.calls.map(c => {
   const own = findingsOf(model.entity(callKey(c.use.id))!, findings);
   return { ...c, level: worst(own), open: openWork(own) };
@@ -30,10 +32,10 @@ function draw() {
   lines.value = flow.value.calls.flatMap(({ use, lane: to }) => {
     const a = use.caller ? box(use.caller.id) : start, b = box(use.id);
     if (!a || !b) return [];
-    const x = a.offsetLeft + a.offsetWidth, y = a.offsetTop + NAME, end = b.offsetLeft - 1, at = b.offsetTop + NAME, e = chosen.value;
+    const x = a.offsetLeft + a.offsetWidth, y = a.offsetTop + NAME, end = b.offsetLeft - 1, at = b.offsetTop + NAME, chosenId = selectedCall.value;
     // A call back to an earlier system goes between two rows, where no card is.
     const path = to > lane(use.caller) ? `M ${x} ${y} H ${x + TURN} V ${at} H ${end}` : `M ${x} ${y} H ${x + TURN} V ${b.offsetTop - GAP / 2} H ${end - TURN} V ${at} H ${end}`;
-    return [{ id: use.id, path, strong: e?.kind === 'call' && (e.use.id === use.id || e.use.id === use.caller?.id) }];
+    return [{ id: use.id, path, strong: chosenId !== undefined && (chosenId === use.id || chosenId === use.caller?.id) }];
   });
 }
 const observer = new ResizeObserver(draw);
@@ -41,7 +43,7 @@ onMounted(() => { observer.observe(grid.value!); draw(); });
 onBeforeUnmount(() => observer.disconnect());
 watch([cards, chosen], () => nextTick(draw));
 /** Brings a call, or the first one of a system, into view. */
-defineExpose({ show(key: string) { grid.value?.querySelector(`[data-key="${CSS.escape(key)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } });
+defineExpose({ show(key: string) { const e = model.entity(key); grid.value?.querySelector(`[data-key="${CSS.escape(e?.kind === 'assignment' ? callKey(e.use.id) : key)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' }); } });
 </script>
 <template>
   <div class="flow" role="region" aria-label="Systems and calls" tabindex="0">
@@ -55,7 +57,7 @@ defineExpose({ show(key: string) { grid.value?.querySelector(`[data-key="${CSS.e
         <p v-if="l.starts" class="card start" :style="{ gridColumn: 1, gridRow: 2 }"><strong>Starts the integration</strong><span v-if="!flow.calls.length" class="muted">It makes no calls yet</span></p>
         <button
           v-for="c in cards.filter(x => x.lane === i)" :key="c.use.id" class="card" :data-call="c.use.id" :data-key="callKey(c.use.id)" :style="{ gridColumn: i + 1, gridRow: c.row + 2 }"
-          :class="{ on: selected === callKey(c.use.id), uses: uses(c) }" :aria-pressed="selected === callKey(c.use.id)" @click="emit('select', callKey(c.use.id))"
+          :class="{ on: selectedCall === c.use.id, uses: uses(c) }" :aria-pressed="selectedCall === c.use.id" @click="emit('select', callKey(c.use.id))"
         >
           <strong>{{ callTitle(c.use) }}</strong>
           <span v-if="contractOf({ ...c.use.face!, address: undefined })">{{ contractOf({ ...c.use.face!, address: undefined }) }}</span>

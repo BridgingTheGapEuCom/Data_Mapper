@@ -1,6 +1,7 @@
 import { describe, type IntegrationEditor } from '../../domain/integrationEdit';
-import type { Of } from '../../domain/integration';
-import { callKey } from '../../domain/integration';
+import { assignmentKey, callKey, type Of, type Origin } from '../../domain/integration';
+import type { Mapping, PartRef } from '../../domain/formats';
+import { fileName } from '../../domain/project';
 import type { Option } from '../properties/PropertyInput.vue';
 
 /** Every interface, under the system that offers it. The value is its key. */
@@ -19,3 +20,19 @@ export function schemaOptions(editor: IntegrationEditor): Option[] {
   })));
 }
 export const schemaValue = (path: string, definition: string) => `${path}#${definition}`;
+
+/** Every mapping, under its file, with what it reads and fills. */
+export function mappingOptions(editor: IntegrationEditor, definition: (path: string, mapping: Mapping, id: string) => string): Option[] {
+  const all = editor.mappingChoices(), title = (f: typeof all[number]) => `${f.doc.name ?? fileName(f.path)} ${f.doc.version}`;
+  return all.flatMap(f => f.doc.mappings.map(m => ({
+    value: schemaValue(f.path, m.id), label: `${m.name ?? m.id} (${m.inputs.map(i => i.name).join(', ') || 'no inputs'} → ${definition(f.path, m, m.output.definition)})`,
+    group: `${title(f)}${all.some(x => x !== f && title(x) === title(f)) ? `, ${f.path}` : ''}${f.listed ? '' : ' (not used here yet)'}`,
+  })));
+}
+/** Every message part that something can come from, under its call. One that is not available there is still shown. */
+export function originOptions(editor: IntegrationEditor, origins: Origin[], definition: (id?: string) => string, now?: PartRef): Option[] {
+  return [
+    ...now && !origins.some(o => o.key === assignmentKey(now)) ? [{ value: assignmentKey(now), label: `${editor.originText(now)} (not available here)` }] : [],
+    ...origins.map(o => ({ value: o.key, label: `${o.label}, ${definition(o.part.schema?.definition)}`, group: describe(o.use) })),
+  ];
+}

@@ -47,6 +47,17 @@ export function open(dir, source) {
 // The states of the progress counts, in the order in which they are shown.
 export const states = { mapped: 'mapped', unchanged: 'passed on unchanged', some: 'in some cases', described: 'not verifiable', undecided: 'with an open origin', missing: 'required and not mapped', skipped: 'left out on purpose' };
 
+/**
+ * The messages that a part of a call can come from: [call, message kinds]. The caller fills the request from what it
+ * received and from its other calls. The called system fills the response from its request and from the calls it makes
+ * itself. The list says nothing about the order of calls.
+ */
+export const originsOf = (message, call, parent, siblings) => {
+  const all = ['request', 'response', 'error', 'status'];
+  return message === 'request' ? [...parent ? [[parent, ['request']]] : [], ...siblings.filter(e => e !== call).map(e => [e, all])]
+    : [[call, ['request']], ...(call.calls ?? []).map(e => [e, all])];
+};
+
 export function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn }) {
   const findings = [];
   let current = null; // operation, mapping or call being checked: { id, accepted, used, at }
@@ -813,17 +824,13 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       for (const c of list) guard(() => { need(c, ['id', 'interface'], 'call'); own(c.id); calls.set(c.id, c); collect(c.calls ?? []); });
     })(doc.flow.calls);
     const at = (c, kinds) => [...interfaces.get(c.interface) ?? []].filter(([, p]) => kinds.includes(p.message)).map(([id]) => `${c.id}/${id}`);
-    const all = ['request', 'response', 'error', 'status'];
 
     const counts = { mapped: 0, unchanged: 0, undecided: 0, missing: 0, skipped: 0 };
     const needs = new Map(); // call -> calls next to it whose results its request uses
     function visit(c, parent, siblings) {
       const parts = interfaces.get(c.interface);
       if (!parts) return report('error', 'reference', `interface ${c.interface} does not exist`, c.id);
-      // The caller fills the request from what it received and from its other calls. The called system fills the
-      // response from its request and from the calls it makes itself. The list says nothing about the order of calls.
-      const before = [...parent ? at(parent, ['request']) : [], ...siblings.filter(e => e !== c).flatMap(e => at(e, all))];
-      const inside = [...at(c, ['request']), ...(c.calls ?? []).flatMap(e => at(e, all))];
+      const [before, inside] = ['request', 'response'].map(message => originsOf(message, c, parent, siblings).flatMap(([from, kinds]) => at(from, kinds)));
       const done = new Set();
       const claim = id => {
         const part = parts.get(id) ?? stop('reference', `${id} is not a part of ${c.interface}`);

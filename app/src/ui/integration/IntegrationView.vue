@@ -3,7 +3,7 @@
 // workspace with the messages and fields of every call.
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { Change, FileEdit } from '../../domain/change';
-import { callKey, findingsOf, worst } from '../../domain/integration';
+import { assignmentKey, callKey, findingsOf, worst } from '../../domain/integration';
 import { IntegrationEditor } from '../../domain/integrationEdit';
 import { Schemas } from '../../domain/project';
 import type { TreeNode } from '../../domain/tree';
@@ -30,9 +30,11 @@ const root = useTemplateRef('root'), level = computed({ get: () => view.level ??
 const visited = ref(view.level === 'details');
 async function change(to: 'overview' | 'details', focus = true) {
   // The call that is selected in one level is shown in the other one.
-  if (to === 'overview' && view.selected && 'column' in view.selected) {
-    const id = view.selected.column.replace(/^view:/, '').split(/[/:]/)[0];
-    if (model.value?.entity(callKey(id))) view.entity = callKey(id);
+  if (to === 'overview' && view.selected) {
+    const { selected } = view, relation = 'relation' in selected ? session.relationsOfDoc(doc).find(r => r.id === selected.relation) : undefined;
+    const [call, part] = (relation?.part ?? ('key' in selected ? selected.key : '')).split('/'), column = 'column' in selected ? selected.column.replace(/^view:/, '').split(/[/:]/)[0] : call;
+    const key = [part ? assignmentKey({ call, part }) : '', callKey(column)].find(k => model.value?.entity(k));
+    if (key) view.entity = key;
   }
   view.level = to === 'details' ? to : undefined;
   if (to === 'details') visited.value = true;
@@ -40,6 +42,7 @@ async function change(to: 'overview' | 'details', focus = true) {
   if (focus) root.value?.querySelector<HTMLElement>(`.level-${to} .bar .modes input:checked`)?.focus();
   const e = model.value?.entity(view.entity);
   if (to === 'overview' && view.entity) flow.value?.show(view.entity);
+  if (to === 'details' && e?.kind === 'assignment') { session.showPart(doc.path, { call: e.use.id, part: e.part.id }); return; }
   if (to === 'details' && e?.kind === 'call') {
     view.hidden = view.hidden.filter(h => h !== e.use.id);
     await nextTick();
@@ -66,16 +69,19 @@ function select(key: string) {
 async function show(key: string, focus = false) {
   select(key);
   await nextTick();
-  await tree.value?.open(around(key));
-  tree.value?.bring([key], 120);
+  if (model.value?.entity(key)?.kind !== 'assignment') await tree.value?.open(around(key));
+  if (model.value?.entity(key)?.kind !== 'assignment') tree.value?.bring([key], 120);
   flow.value?.show(key);
   if (focus) focusPanel();
 }
-const sections = computed(() => { const e = model.value?.entity(selected.value); return e?.kind === 'call' ? session.workspaceOf(doc)?.layers.find(l => l.id === e.use.id)?.contexts[0]?.sections ?? [] : []; });
+const sections = computed(() => { const e = model.value?.entity(selected.value); return e?.kind === 'call' || e?.kind === 'assignment' ? session.workspaceOf(doc)?.layers.find(l => l.id === e.use.id)?.contexts[0]?.sections ?? [] : []; });
 watch(session.wanted, async w => {
   if (w?.doc !== doc.id) return;
-  const { interface: face, part } = w.finding.at, key = face && (part && model.value?.keyOf(part) || model.value?.keyOf(face));
-  // A finding about a mapping or an assignment is shown in the workspace, which also waits for it.
+  const { interface: face, part, call, mapping } = w.finding.at, key = face && (part && model.value?.keyOf(part) || model.value?.keyOf(face));
+  // What fills a part is chosen in the overview and shown in the workspace, so it is shown in the level that is open.
+  const own = call !== undefined && mapping === undefined && level.value === 'overview' ? [part === undefined ? '' : assignmentKey({ call, part }), callKey(call)].find(k => model.value?.entity(k)) : undefined;
+  if (own) { session.wanted.value = undefined; properties.open = true; await show(own, true); return; }
+  // Everything else about a mapping is shown in the workspace, which also waits for it.
   if (!key) { if (level.value !== 'details') await change('details', false); return; }
   session.wanted.value = undefined;
   if (level.value !== 'overview') await change('overview', false);
@@ -101,7 +107,7 @@ async function apply(edit: FileEdit) {
   if (await session.applyFile(doc, edit) && edit.select) await show(edit.select, true);
 }
 /** The system that gets a new interface: the one that is selected, or that contains what is selected. */
-const owner = computed(() => { const e = model.value?.entity(selected.value); return !e ? undefined : e.kind === 'call' ? e.use.system : e.system; });
+const owner = computed(() => { const e = model.value?.entity(selected.value); return !e ? undefined : e.kind === 'call' || e.kind === 'assignment' ? e.use.system : e.system; });
 function start(system?: string) { adding.value = { system }; properties.open = true; }
 async function add(name: string, protocol: string): Promise<string | undefined> {
   const id = adding.value!.system, system = id === undefined ? undefined : model.value!.entity(id);
@@ -123,8 +129,8 @@ function showSchema(path: string, definition?: string) { if (definition) session
 function showSchemas() { Object.assign(session.layout.sidebar, { open: true, list: 'schema' }); }
 function cancel() { adding.value = undefined; focusPanel(); }
 async function remove() {
-  const key = selected.value!, e = model.value!.entity(key)!, r = e.kind === 'call' ? editor.value!.removeCall(e) : editor.value!.removal(e);
-  if (!('edit' in r) || !await session.applyFile(doc, r.edit)) return;
+  const key = selected.value!, e = model.value!.entity(key)!, r = e.kind === 'call' ? editor.value!.removeCall(e) : e.kind === 'assignment' ? undefined : editor.value!.removal(e);
+  if (!r || !('edit' in r) || !await session.applyFile(doc, r.edit)) return;
   // What was around it is next.
   const next = e.kind === 'call' ? e.use.caller && callKey(e.use.caller.id) : key.includes('/') ? key.slice(0, key.lastIndexOf('/')) : undefined;
   if (next && model.value?.entity(next)) await show(next, true);
@@ -169,7 +175,7 @@ const info = (n: TreeNode) => { const l = mark(n); return { notes: l ? [`has ${l
           <div class="side" :style="{ width: `${properties.width}px` }">
             <NewCall v-if="adding?.call" :key="JSON.stringify(adding.call)" v-bind="adding.call" :callers="callerOptions(editor)" :interfaces="interfaceOptions(editor)" :add="addCall" @cancel="cancel" />
             <NewEntity v-else-if="adding" :key="adding.system ?? ''" :system="adding.system === undefined ? undefined : owner?.name" :add @cancel="cancel" />
-            <IntegrationProperties v-else ref="panel" :key="selected" :editor :selected :findings :names :path="doc.path" :schemas :sections :change="make" @show="show($event)" @add="'edit' in $event && apply($event.edit)" @interface="start(owner!.id)" @call="startCall" @schema="showSchema" @schemas="showSchemas" @remove="remove" @details="change('details')" @close="closeProperties" />
+            <IntegrationProperties v-else ref="panel" :key="selected" :editor :selected :findings :names :path="doc.path" :schemas :sections :change="make" @show="show($event)" @add="'edit' in $event && apply($event.edit)" @interface="start(owner!.id)" @call="startCall" @schema="showSchema" @schemas="showSchemas" @mapping="(path, id) => session.openDoc('mapping', path, id)" @remove="remove" @details="change('details')" @close="closeProperties" />
           </div>
         </template>
       </div>

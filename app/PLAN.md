@@ -40,8 +40,8 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | A. Explore schemas | Structure and Definitions views, Properties panel, findings of the checker | Built |
 | B. Edit schemas | Fields, definitions, types, constraints, promotion, undo and saving | Built |
 | Integration Editor, stage A | Overview, systems, interfaces, message contracts, Properties panel | Built |
-| Integration Editor, stage B | Calls, their relationships, and schema assignments | Built, waiting for review |
-| Integration Editor, stage C | Mapping assignments and the origin of their inputs | Next |
+| Integration Editor, stage B | Calls, their relationships, and schema assignments | Built |
+| Integration Editor, stage C | Mapping assignments and the origin of their inputs | Built, waiting for review |
 
 How phase 2a works, to be judged with the examples:
 
@@ -110,11 +110,22 @@ How stage B works:
 - A schema that is not in the list of the integration is added to it with the assignment. An entry is never removed from the list on its own.
 - An integration uses one version of a schema, so the version is chosen once, for all parts. Another version is not offered for a single part.
 
+How stage C works:
+
+- What fills a part belongs to the call, and the contract belongs to the system. They have separate panels that lead to each other.
+- The four states are the ones of the file: a mapping, passed on unchanged, left out with a reason, or nothing yet. A state is written only when the rest of it is known, so that the file never has half an entry.
+- `originsOf` in the checker says which messages a part can come from. The checker and the lists in the GUI use the same function. An origin that is not available any more is still shown, and marked.
+- An origin is never filled in by the application, also when only one would fit. Another mapping keeps an origin only for an input with the same name and the same definition.
+- Whatever else a change takes away, such as an origin or a reason, is named in a question first. So are errors that it causes at other places. Errors and warnings of the part itself are shown in its panel.
+- A mapping file that is not in the list of the integration is added with the assignment, like a schema.
+- A finding about an assignment is shown in the level that is open.
+- A mapping definition lists the message parts that it fills and leads back to them. Its rules are changed only in the Mapping Editor.
+
 ## Known limits
 
 - New schema files cannot be made in the GUI yet, and fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
-- New mapping files, new inputs and the entry for a field that is left out on purpose cannot be made in the GUI yet.
-- New integration files cannot be made in the GUI. An interface cannot be moved to another system, and messages cannot be put in another order.
+- New inputs and the entry for a field that is left out on purpose cannot be made in the GUI yet.
+- New integration files and new mapping files cannot be made in the GUI. An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.
 - The lanes of the overview have a fixed width.
 - The examples and imported copies can be changed to try things out, but not saved.
 - `unchanged` parts have no field pairs, so they will be connected as a whole.
