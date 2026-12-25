@@ -59,7 +59,7 @@ describe('a schema in several files', () => {
     expect([a.format, a.choices, a.originals.map(o => o.path), a.unused]).toEqual([{ id: 'xsd', label: 'XSD' }, [{ key: 'element Order', label: 'Order' }, { key: 'type Order', label: 'Order (type)' }, { key: 'type Line', label: 'Line' }, { key: 'type Sku', label: 'Sku' }], ['orders.xsd', 'common/types.xsd', 'lines.xsd'], []]);
     expect(shapes(a.conversion.result)).toEqual({
       Order: 'Order type',
-      'Order type': '{@createdBy*: string, @priority=0: int, Number*: string, Date*: date, Customer*: Party, Note?: string, Line*: [Line]1-, Replaces: Order type, Card*: string, Iban*: Iban, Bic: string} none or one of Card | Iban+Bic',
+      'Order type': '{@createdBy*: string, @priority=0: int, Number*: string, Date*: date, Customer*: Party, Note?: string, Line*: [Line]1-, Card*: string, Iban*: Iban, Bic: string, Replaces: Order type} none or one of Card | Iban+Bic',
       Line: '{Sku*: Sku, Quantity*: positiveInteger, Price*: {@currency*: string, #value*: decimal}}', Sku: 'string pattern="[A-Z]{3}\\\\d+" maxLength=12',
       Party: '{Id*: string, BirthDate: date, VatNumber: string}', Iban: 'string minLength=22 maxLength=22', int: 'integer minimum=-2147483648 maximum=2147483647', positiveInteger: 'integer minimum=1',
     });
@@ -142,7 +142,7 @@ describe('what an element contains', () => {
     ['a choice', choice(el('a') + el('b')), '{a*, b*} one of a | b', []], ['an optional choice', choice(el('a') + el('b'), opt), '{a*, b*} none or one of a | b', []], ['a choice where one can be missing', choice(el('a', opt) + el('b')), '{a, b*} none or one of a | b', []],
     ['a choice of groups', choice(seq(el('a') + el('b', opt)) + el('c')), '{a*, b, c*} one of a+b | c', []], ['a choice in a choice', choice(el('a') + choice(el('b') + el('c'))), '{a*, b*, c*} one of a | b | c', []],
     ['a choice in a group of a choice', choice(el('a') + seq(el('x') + choice(el('b') + el('c')))), '{a*, x*, b, c} one of a | x+b+c', ['approximated! choice-inside']],
-    ['two choices', seq(choice(el('a') + el('b')) + el('x') + choice(el('c') + el('d'))), '{x*, a*, b*, c*, d*} one of a | b one of c | d', []],
+    ['two choices', seq(choice(el('a') + el('b')) + el('x') + choice(el('c') + el('d'))), '{a*, b*, x*, c*, d*} one of a | b one of c | d', []],
     ['a choice that repeats', choice(el('a') + el('b'), many), '{a: [string]0-, b: [string]0-}', ['approximated! repeats']], ['a group that repeats', seq(el('a') + el('b', opt), many), '{a*: [string]1-, b: [string]0-}', ['approximated! repeats']],
     ['one element that repeats with its group', seq(el('a'), any), '{a: [string]0-}', []], ['pairs', seq(el('a', 'minOccurs="2" maxOccurs="2"'), 'minOccurs="1" maxOccurs="3"'), '{a*: [string]2-6}', ['approximated! steps']],
     ['together or not at all', seq(seq(el('a') + el('b'), opt)), '{a, b}', ['approximated! together']], ['a group where all can be missing', seq(seq(el('a', opt) + el('b', opt), opt)), '{a, b}', []],
@@ -151,7 +151,7 @@ describe('what an element contains', () => {
     ['different types', choice(seq(el('a') + '<xs:element name="v" type="xs:int"/>') + seq(el('b') + '<xs:element name="v" type="xs:date"/>')), '{a, v*: any, b}', ['approximated! choice', 'approximated! union']],
     ['anything', seq(el('a') + '<xs:any/>'), '{a*}', ['lost! any']], ['any attribute', '<xs:anyAttribute/>', '{}', ['lost! any-attribute']], ['no type', seq('<xs:element name="a"/>'), '{a*: any}', []], ['nothing', '', '{}', []],
     ['null', seq(el('a', 'nillable="true"') + el('b', `nillable="true" ${many}`)), '{a*?, b*: [string]1-}', ['lost! null-in-list']],
-    ['defaults', `${seq('<xs:element name="a" type="xs:int" default="5"/>')}<xs:attribute name="b" type="xs:boolean" default="1"/><xs:attribute name="c" type="xs:int" default="x"/>`, '{@b=true: boolean, @c: int, a*=5: int}', ['approximated empty-default', 'lost default']],
+    ['defaults', `${seq('<xs:element name="a" type="xs:int" default="5"/>')}<xs:attribute name="b" type="xs:boolean" default="1"/><xs:attribute name="c" type="xs:int" default="x"/>`, '{@b=true: boolean, @c: int, a*=5: int}', ['approximated! empty-default', 'lost default']],
     ['one value', '<xs:attribute name="v" type="xs:decimal" fixed="2.0"/><xs:attribute name="w" type="xs:string" fixed="x" use="required"/>', '{@v: decimal enum=[2], @w* enum=["x"]}', ['approximated! fixed']],
     ['a text with attributes', '<xs:simpleContent><xs:extension base="xs:decimal"><xs:attribute name="c" type="xs:string"/></xs:extension></xs:simpleContent>', '{@c, #value*: decimal}', []],
   ])('%s', async (_, inner, shape, notes) => { expect(await type(inner)).toEqual([shape, notes]); });
@@ -160,7 +160,7 @@ describe('what an element contains', () => {
     const base = `<xs:complexType name="B">${seq(el('a'))}<xs:attribute name="x" type="xs:string"/><xs:attribute name="y" type="xs:string"/></xs:complexType>`, from = (kind: string, inner: string, content = 'complexContent') => `<xs:${content}><xs:${kind} base="B">${inner}</xs:${kind}></xs:${content}>`;
     expect(await type(from('extension', `${seq(el('b'))}<xs:attribute name="z" type="xs:string"/>`), base)).toEqual(['{@x, @y, @z, a*, b*}', ['lost! derived']]);
     expect(await type(from('restriction', `${seq(el('a'))}<xs:attribute name="x" type="xs:string" use="required"/><xs:attribute name="y" use="prohibited"/>`), base)).toEqual(['{@x*, a*}', ['lost! derived']]);
-    expect(await type(seq(`<xs:group ref="G" ${opt}/>${el('b')}`) + '<xs:attributeGroup ref="H"/>', `<xs:group name="G">${choice(el('g') + el('h'))}</xs:group><xs:attributeGroup name="H"><xs:attribute name="x" type="xs:string"/></xs:attributeGroup>`)).toEqual(['{@x, b*, g*, h*} none or one of g | h', []]);
+    expect(await type(seq(`<xs:group ref="G" ${opt}/>${el('b')}`) + '<xs:attributeGroup ref="H"/>', `<xs:group name="G">${choice(el('g') + el('h'))}</xs:group><xs:attributeGroup name="H"><xs:attribute name="x" type="xs:string"/></xs:attributeGroup>`)).toEqual(['{@x, g*, h*, b*} none or one of g | h', []]);
     expect((await type(from('extension', ''), `<xs:complexType name="B">${from('extension', '').replaceAll('"B"', '"T"')}</xs:complexType>`))[1]).toContain('blocking circle');
     expect((await type(seq('<xs:group ref="G"/>'), '<xs:group name="G"><xs:sequence><xs:group ref="G"/></xs:sequence></xs:group>'))[1]).toEqual(['blocking circle']);
     const money = '<xs:complexType name="B"><xs:simpleContent><xs:extension base="xs:decimal"><xs:attribute name="c" type="xs:string"/></xs:extension></xs:simpleContent></xs:complexType>';

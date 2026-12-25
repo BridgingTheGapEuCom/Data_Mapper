@@ -165,6 +165,48 @@ test('a schema is exported as a copy, with the same confirmation, and the projec
   await expect(save).toBeEnabled();
 });
 
+test('an imported XSD is exported as XSD and as OpenAPI, with the keyboard, and with its namespace', async ({ page }) => {
+  await start(page);
+  await choose(page, 'Choose a folder', path.join(samples, 'orders-xsd'));
+  await page.getByLabel('Main file').selectOption('orders.xsd');
+  await seen(page).check();
+  await go(page).click();
+  await page.getByRole('button', { name: 'Export this schema' }).press('Enter');
+  const text = page.getByRole('region', { name: 'Exported schema' }), save = page.getByRole('button', { name: 'Save a copy' }), format = page.getByLabel('Format');
+  await expect(format).toBeFocused();
+  await format.selectOption('XSD');
+  await expect(page.getByLabel('Namespace')).toHaveValue('http://shop.example.test/orders');
+  await page.getByLabel('Start with').selectOption({ label: 'Order' });
+  await expect(text).toContainText('targetNamespace="http://shop.example.test/orders"');
+  await expect(text).toContainText('<xs:element name="Order"');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await expect(save).toBeDisabled();
+  await seen(page).press('Space');
+  await expect(save).toBeEnabled();
+  // Another namespace is not another difference, so the confirmation stays. A wrong one is refused.
+  await page.getByLabel('Namespace').fill('urn:a b');
+  await expect(page.getByRole('region', { name: 'Report' })).toContainText('without spaces');
+  await expect(save).toBeDisabled();
+  await page.getByLabel('Namespace').fill('urn:other');
+  await expect(text).toContainText('xmlns:tns="urn:other"');
+  await seen(page).check();
+  let download = page.waitForEvent('download');
+  await save.press('Enter');
+  expect((await download).suggestedFilename()).toBe('orders-0.1.generated.xsd');
+  await format.selectOption('OpenAPI');
+  await expect(page.getByLabel('Namespace')).toHaveCount(0);
+  await expect(text).toContainText('"openapi": "3.1.0"');
+  await expect(page.getByText('It describes no interface.', { exact: false }).first()).toBeVisible();
+  await page.getByLabel('Written as').selectOption('YAML');
+  await expect(text).toContainText('openapi: 3.1.0');
+  await seen(page).check();
+  download = page.waitForEvent('download');
+  await save.press('Enter');
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('orders-0.1.generated.openapi.yaml');
+  expect(fs.readFileSync(await file.path(), 'utf8')).toMatch(/^openapi: 3\.1\.0\n/);
+});
+
 const json = (name: string, v: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(v)) });
 const inReport = (page: Page) => form(page).getByRole('region', { name: 'Report' });
 

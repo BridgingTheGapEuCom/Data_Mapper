@@ -1,6 +1,7 @@
 import type { Adapter, Choice, Decisions, Found, Operation } from './adapter';
 import { areas, OPENAPI_MAPS, references, REMARKS, type Draft } from './jsonDrafts';
 import { Reader } from './jsonRead';
+import { OPENAPI, writer } from './jsonWrite';
 import { isObject, step, steps } from './read';
 import { Blocked, Stop, type Look, type Place, type Report } from './report';
 import type { Sources, Target } from './sources';
@@ -181,7 +182,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
 export const openapi: Adapter = {
   id: 'openapi', label: 'OpenAPI', ending: 'openapi.json', called: v => versionOf(v).label,
   recognises: v => isObject(v) && ('openapi' in v || 'swagger' in v),
-  references: v => references(v, OPENAPI_MAPS), versions: () => undefined, choices, read,
+  references: v => references(v, OPENAPI_MAPS), versions: () => undefined, choices, read, write: writer(OPENAPI),
   areas: (v, main) => {
     const { draft } = versionOf(main), { jsonSchemaDialect: own } = object(main);
     // Another dialect is only known if it is one of the drafts.

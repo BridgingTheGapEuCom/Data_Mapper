@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import { describe, expect, test } from 'vitest';
-import { exportSchema, importSchema, type ImportAnswer, type ImportRequest } from '../../src/domain/convert/convert';
+import { parse } from 'yaml';
+import { exportFile, exportSchema, importSchema, type ImportAnswer, type ImportRequest } from '../../src/domain/convert/convert';
 import { significant, type Conversion } from '../../src/domain/convert/report';
 import { compareVersions } from '../../src/domain/convert/versions';
 import { importedSchema } from '../../src/domain/create';
@@ -10,7 +11,8 @@ import { withInterfaces } from '../../src/domain/integrationEdit';
 import { openProject } from '../../src/domain/project';
 import { checkSchema } from '../../src/domain/schema';
 import { exampleFiles } from './examples';
-import { judge, message, near, Random, randomSchema } from './random';
+import { places } from './places';
+import { judge, message, near, Random, randomSchema, randomUdm } from './random';
 
 type Json = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 const bytes = (v: unknown) => new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v));
@@ -222,4 +224,65 @@ describe('interfaces of an integration', () => {
     const one = await read(V['3.1']({ paths: { [have.address!]: { [have.method!.toLowerCase()]: get } }, components: { schemas: { T: obj({}) } } }));
     expect([add(one, { system: system.id }), add(one, { name: ' ' }), add(one, { system: 'gone' })]).toEqual([{ refused: 'Billing System API has all of these interfaces already' }, { refused: 'Give the system a name' }, { refused: 'This system is not there any more' }]);
   });
+});
+
+describe('the export', () => {
+  const doc = (definitions: Definition[], more: Partial<UdmDocument> = {}): UdmDocument => ({ id: 'udm_x', version: '1.2', name: 'Shop', definitions, ...more }), to = (definition: string): Type => ({ ref: { definition } });
+  const field = (name: string, type: Type, more = {}) => ({ id: `f_${name}`, name, role: 'property', required: false, nullable: false, type, ...more });
+  test('only schemas, with names that OpenAPI allows', async () => {
+    const all: Definition[] = [{ id: 'a', name: 'Order type', type: { object: { elements: [field('lines', to('b'), { nullable: true }), field('price', { builtin: 'float' }), field('on', { builtin: 'dateTime' }, { sensitive: true })] } } }, { id: 'b', name: 'Order_type', type: { object: { elements: [field('again', to('a'))] } } }];
+    const c = exportSchema({ format: 'openapi', doc: doc(all) }), v = JSON.parse(c.result!) as Json;
+    expect(v).toMatchObject({ openapi: '3.1.0', info: { title: 'Shop', version: '1.2', description: expect.stringContaining('Generated from "Shop" 1.2. Not the original contract.') } });
+    expect(v.components.schemas).toEqual({
+      Order_type_2: { type: 'object', properties: { lines: { anyOf: [{ $ref: '#/components/schemas/Order_type' }, { type: 'null' }] }, price: { type: 'number', format: 'double' }, on: { type: 'string', format: 'date-time' } } },
+      Order_type: { type: 'object', properties: { again: { $ref: '#/components/schemas/Order_type_2' } } },
+    });
+    expect(codes(c)).toEqual(['approximated renamed', 'approximated time-zone', 'lost! sensitive']);
+    expect(c.notes.find(n => n.code === 'sensitive')!.text).toContain('OpenAPI');
+    const back = await read(c.result);
+    expect(codes(back.conversion)).toEqual([]);
+    expect(shapes(back.conversion.result)).toMatchObject({ Order_type_2: '{lines?: Order_type, price: float, on: dateTime}' });
+  });
+  test('as YAML, it says the same, and texts stay texts', async () => {
+    const texts = ['yes', 'no', '2026-01-01', '1.0', '0x1F', '012', 'null', '~', ' a', 'a: b', '# c', 'x\ny', '=', '12:30:45'], all: Definition[] = [{ id: 'a', name: 'A', type: { object: { elements: [field('__proto__', to('e')), field('no', to('e'))] } } }, { id: 'e', name: 'yes', type: { builtin: 'string' }, constraints: [{ kind: 'enum', value: texts }] }];
+    const c = await exportFile({ format: 'openapi', doc: doc(all), yaml: true }), plain = exportSchema({ format: 'openapi', doc: doc(all) });
+    expect(c.result).toMatch(/^openapi: 3\.1\.0\n/);
+    for (const version of ['1.1', '1.2'] as const) expect(JSON.stringify(parse(c.result!, { version, schema: version === '1.1' ? 'yaml-1.1' : 'core' })), version).toBe(JSON.stringify(JSON.parse(plain.result!)));
+    const from = (text: string, main: string) => importSchema({ files: [{ path: main, bytes: bytes(text) }], main, used: [] });
+    expect((await from(c.result!, 'a.yaml')).conversion.result).toEqual((await from(plain.result!, 'a.json')).conversion.result);
+    // The other formats have no YAML.
+    expect(JSON.parse((await exportFile({ format: 'json-schema', doc: doc(all), yaml: true })).result!)).toBeDefined();
+  });
+  test('every example schema can be exported', async () => {
+    for (const { doc: d } of openProject(exampleFiles()).schemas) {
+      const c = exportSchema({ format: 'openapi', doc: d });
+      if (!c.result) { expect(codes(c).filter(x => x.startsWith('blocking')).every(x => x === 'blocking same-name'), d.id).toBe(true); continue; }
+      const back = await read(c.result);
+      expect(significant(back.conversion)).toEqual([]);
+      const a = places(d.definitions), b = places(back.conversion.result!), said = new Set(c.notes.map(n => n.at.replaceAll(' / (items)', '')));
+      for (const x of d.definitions) if ('object' in x.type) for (const e of x.type.object.elements) if (e.role === 'text') for (const s of [...said]) if (s.endsWith(' / (text)')) said.add(s.replace('(text)', e.name));
+      for (const k of new Set([...a.keys(), ...b.keys()])) if (!said.has(k)) expect(b.get(k), `${d.id} ${k}`).toEqual(a.get(k));
+    }
+  });
+  test('random: OpenAPI to UDM and back, messages are judged in the same way, unless a note says otherwise', async () => {
+    let exact = 0;
+    for (let i = 0; i < 250; i++) {
+      const r = new Random(i), { $schema: _, $defs, ...top } = randomSchema(r), at = (s: unknown) => JSON.parse(JSON.stringify(s).replaceAll('#/$defs/', '#/components/schemas/')) as Json, before = types('3.1', at({ Top: top, ...$defs as Json })), a = await read(before, { chosen: ['/components/schemas/Top'] });
+      if (!a.conversion.result) continue;
+      const out = exportSchema({ format: 'openapi', doc: doc(a.conversion.result, { source: { format: 'openapi', main: 'x' } }), start: a.conversion.result[0].id }), where = `${i} ${JSON.stringify(before)}`;
+      expect(significant((await read(out.result)).conversion), where).toEqual([]);
+      if (significant(a.conversion).length + significant(out).length) continue;
+      const after = JSON.parse(out.result!) as Json, messages = [...Array.from({ length: 12 }, () => near(r, at(top), before)), ...Array.from({ length: 6 }, () => near(r, after.components.schemas.Top, after)), ...Array.from({ length: 4 }, () => message(r))];
+      expect(await judge(after, messages, '#/components/schemas/Top'), where).toEqual(await judge(before, messages, '#/components/schemas/Top'));
+      exact++;
+    }
+    expect(exact).toBeGreaterThan(30);
+  }, 40_000);
+  test('random: UDM to OpenAPI and back, only the places that a report names are different', async () => {
+    for (let i = 0; i < 300; i++) {
+      const all = randomUdm(new Random(i)), out = exportSchema({ format: 'openapi', doc: doc(all, { source: { format: 'openapi', main: 'x' } }) }), back = await read(out.result), names = new Map(out.notes.filter(n => n.code === 'renamed').map(n => [n.at, /"([^"]*)"\.$/.exec(n.text)![1]]));
+      const a = places(all.map(d => ({ ...d, ...d.name && { name: names.get(d.name) ?? d.name } }))), b = places(back.conversion.result!), said = new Set([...out.notes, ...back.conversion.notes].filter(n => n.code !== 'renamed').map(n => { const at = n.at.replaceAll(' / (items)', ''), old = [...names.keys()].find(k => at === k || at.startsWith(`${k} / `)); return old ? names.get(old) + at.slice(old.length) : at; }));
+      for (const k of new Set([...a.keys(), ...b.keys()])) if (!said.has(k)) expect(b.get(k), `${i} ${k}`).toEqual(a.get(k));
+    }
+  }, 30_000);
 });

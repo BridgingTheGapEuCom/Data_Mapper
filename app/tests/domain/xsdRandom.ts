@@ -2,7 +2,7 @@ import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import type { Definition, Type } from '../../src/domain/formats';
+import type { Definition, Element, Type } from '../../src/domain/formats';
 import type { Node } from '../../src/domain/convert/xml';
 import { XSD } from '../../src/domain/convert/xsdTypes';
 import type { Random } from './random';
@@ -83,7 +83,7 @@ export function fits(definitions: Definition[], start: string, message: Node): b
     const form: Record<string, RegExp> = { integer: /^[+-]?\d+$/, decimal: /^[+-]?(\d+(\.\d*)?|\.\d+)$/, boolean: /^(true|false|0|1)$/, date: /^\d{4}-\d\d-\d\d$/ };
     if (Object.hasOwn(form, b) && !form[b].test(s)) return false;
     if (b === 'date' && new Date(s).toISOString().slice(0, 10) !== s) return false;
-    const v = b === 'integer' || b === 'decimal' ? Number(s) : s, size = [...s].length, n = Number(v);
+    const v = b === 'integer' || b === 'decimal' ? Number(s) : b === 'boolean' ? s === 'true' || s === '1' : s, size = [...s].length, n = Number(v);
     return limits.every(({ kind, value: l }) => kind === 'enum' ? (l as unknown[]).includes(v) : kind === 'pattern' ? new RegExp(`^(?:${l as string})$`, 'u').test(s) : kind === 'minimum' ? n >= (l as number) : kind === 'maximum' ? n <= (l as number) : kind === 'minLength' ? size >= (l as number) : kind === 'maxLength' ? size <= (l as number) : false);
   };
   const type = (m: Node, t: Type): boolean => {
@@ -111,4 +111,45 @@ export function fits(definitions: Definition[], start: string, message: Node): b
     });
   };
   return type(message, by.get(start)!.type);
+}
+
+/** A random schema of UDM for XML, and a function that writes a random message in the order of the fields. */
+export function randomXmlUdm(r: Random): { definitions: Definition[]; message: () => string } {
+  const made: Definition[] = [], by = new Map<string, Definition>();
+  let n = 0;
+  const own = (more: Omit<Definition, 'id'>, id = `d${++n}`): Type => { const d = { id, ...more }; made.push(d); by.set(id, d); return { ref: { definition: id } }; };
+  const VALUES: Record<string, string[]> = { string: ['', 'x', 'AB', 'ABC', 'abcdef', '7'], integer: ['0', '1', '5', '12', 'x', '1.5'], decimal: ['0.5', '1', '-3', 'x'], boolean: ['true', '0', 'x'], date: ['2026-01-31', '2026-02-30'] };
+  const value = (): Type => {
+    const b = r.one(Object.keys(VALUES)), number = b === 'integer' || b === 'decimal', plain = { builtin: b };
+    if (r.chance(0.5)) return plain;
+    const limits: NonNullable<Definition['constraints']> = b === 'string' ? r.some<{ kind: string; value: unknown }>([{ kind: 'minLength', value: r.below(3) }, { kind: 'maxLength', value: 1 + r.below(4) }, { kind: 'pattern', value: r.one(['[A-Z]{2}', 'x|AB', '^[A-Z]+$', '(?:x|[^a-c])*?']) }], 0.4) : number ? r.some([{ kind: 'minimum', value: r.one([0, 0.5, 1]) }, { kind: 'maximum', value: r.one([4.5, 5, 0]) }], 0.6) : [];
+    if (r.chance(0.3) && b !== 'date') limits.push({ kind: 'enum', value: { string: ['x', 'AB', ''], integer: [0, 5, 0.5], decimal: [0.5, 1], boolean: [true] }[b] });
+    const first = own({ ...r.chance(0.4) && { name: `N${++n}` }, type: plain, ...limits.length && { constraints: limits } });
+    return r.chance(0.25) && (number || b === 'string') ? own({ type: first, constraints: [number ? { kind: 'maximum', value: r.one([3, 9]) } : { kind: 'maxLength', value: r.one([1, 5]) }] }) : first;
+  };
+  const object = (depth: number, id?: string): Type => {
+    const elements: Element[] = [], add = (role: string, name: string, type: Type) => elements.push({ id: `f${++n}`, name, role, required: r.chance(0.5), nullable: role === 'element' && r.chance(0.1), type, ...r.chance(0.1) && { description: 'a < b & "c"\n-- d' }, ...'builtin' in type && r.chance(0.2) && { default: { string: 'x', integer: 5, decimal: 0.5, boolean: true, date: '2026-01-31' }[type.builtin] } });
+    for (let i = r.below(3); i > 0; i--) add('attribute', `t${i}`, value());
+    if (r.chance(0.12)) add('text', 'value', value());
+    else for (let i = 1 + r.below(4); i > 0; i--) add('element', `e${++n}`, type(depth + 1));
+    const ids = elements.filter(e => e.role === 'element').map(e => e.id), options = ids.length > 1 && r.chance(0.35) ? ids.length > 3 ? [ids.slice(0, 2), ids.slice(2)] : [[ids[0]], ids.slice(1)] : undefined;
+    return own({ ...id ? { name: 'Root' } : r.chance(0.3) && { name: `N${++n}` }, type: { object: { elements, ...options && { composition: [{ kind: 'oneOf', required: r.chance(0.5), options }] } } } }, id);
+  };
+  const type = (depth: number): Type => {
+    const one = depth < 3 && r.chance(0.4) ? object(depth) : value();
+    if (!r.chance(0.3)) return one;
+    const minItems = r.below(3);
+    return own({ type: { array: { items: one, ...r.chance(0.7) && { minItems }, ...r.chance(0.4) && { maxItems: minItems + r.below(3) + 1 } } } });
+  };
+  object(0, 'root');
+  const text = (t: Type): string => { while ('ref' in t) { const d = by.get(t.ref.definition)!, e = d.constraints?.find(c => c.kind === 'enum'); if (e && r.chance(0.7)) return String(r.one(e.value as unknown[])); t = d.type; } return r.one(VALUES[(t as { builtin: string }).builtin].slice(0, r.chance(0.8) ? 3 : undefined)); };
+  const say = (name: string, t: Type): string => {
+    let x = t;
+    while ('ref' in x) x = by.get(x.ref.definition)!.type;
+    if ('array' in x) { const { items, minItems = 0, maxItems = 4 } = x.array; return Array.from({ length: r.chance(0.1) ? r.below(5) : minItems + r.below(Math.max(1, maxItems - minItems + 1)) }, () => say(name, items)).join(''); }
+    if (!('object' in x)) return `<${name}>${text(t)}</${name}>`;
+    const { elements, composition: [c] = [] } = x.object, used = c && (c.required || r.chance(0.7)) ? r.one(c.options) : [], all = c?.options.flat() ?? [], there = elements.filter(e => r.chance(0.03) || (all.includes(e.id) ? used.includes(e.id) && (e.required || r.chance(0.7)) : r.chance(e.required ? 0.97 : 0.5)));
+    return `<${name}${there.filter(e => e.role === 'attribute').map(e => ` ${e.name}="${text(e.type)}"`).join('')}>${there.filter(e => e.role !== 'attribute').map(e => e.role === 'text' ? text(e.type) : say(e.name, e.type)).join('')}</${name}>`;
+  };
+  return { definitions: [by.get('root')!, ...made.filter(d => d.id !== 'root')], message: () => say('Root', { ref: { definition: 'root' } }) };
 }

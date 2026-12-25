@@ -53,7 +53,8 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Import and export, phase 2 | JSON Schema in both directions, and newer versions of a schema with stable IDs | Built |
 | Import and export, phase 2.1 | References to names and addresses inside a file, in every draft | Built |
 | Import and export, phase 3 | Import of OpenAPI 2.0, 3.0 and 3.1, with interfaces for an integration | Built |
-| Import and export, phase 4 | Import of XSD, in one or several files | Built, waits for its review |
+| Import and export, phase 4 | Import of XSD, in one or several files | Built |
+| Import and export, phase 5 | Export of OpenAPI 3.1 and XSD | Built |
 
 How phase 2a works, to be judged with the examples:
 

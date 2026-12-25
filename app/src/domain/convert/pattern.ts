@@ -4,7 +4,7 @@
 export type Language = 'json' | 'xsd' | undefined;
 export const languageOf = (format: string | undefined): Language => format === 'xsd' ? 'xsd' : format === 'json-schema' || format === 'openapi' ? 'json' : undefined;
 
-const valid = (p: string) => { try { new RegExp(p, 'u'); return true; } catch { return false; } };
+export const valid = (p: string) => { try { new RegExp(p, 'u'); return true; } catch { return false; } };
 /** Goes through a pattern outside of its escapes and sets. */
 function outside(p: string, see: (char: string, i: number, depth: number) => void) {
   let depth = 0, set = false;
@@ -23,7 +23,7 @@ function outline(p: string) {
   return { alternatives, start: p.startsWith('^'), end: last === p.length - 1 && last >= 0, /** All of it is in one group. */ group: p.startsWith('(?:') && closed === p.length - 1 };
 }
 /** Without the anchors around the whole pattern, if there are both. */
-function inner(p: string): string | undefined {
+export function inner(p: string): string | undefined {
   const o = outline(p);
   if (o.alternatives || !o.start || !o.end) return undefined;
   const rest = p.slice(1, -1);

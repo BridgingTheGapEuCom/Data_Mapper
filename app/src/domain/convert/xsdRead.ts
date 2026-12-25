@@ -14,7 +14,7 @@ type Limits = Map<string, unknown>;
 interface Simple { builtin: string; limits: Limits; list?: boolean; of?: () => Type }
 interface Where { label: string; path: string; holder: string; udm: Place['udm']; depth: number }
 /** A field that can occur between min and max times. */
-interface Field { role: 'element' | 'attribute' | 'text'; name: string; uri: string; min: number; max: number; node: Node; file: File; /** Its descriptions in several alternatives. */ versions?: Field[]; choice?: Alternatives; /** For a text: what it is. */ simple?: (w: Where) => Type; /** For the names of XML itself. */ fixed?: Type }
+interface Field { /** Its place in the order of the file. */ nr?: number; role: 'element' | 'attribute' | 'text'; name: string; uri: string; min: number; max: number; node: Node; file: File; /** Its descriptions in several alternatives. */ versions?: Field[]; choice?: Alternatives; /** For a text: what it is. */ simple?: (w: Where) => Type; /** For the names of XML itself. */ fixed?: Type }
 interface Choice { required: boolean; options: Field[][] }
 /** What is in an object. A field is in "fields", or in one option of one choice. */
 interface Group { fields: Field[]; choices: Choice[] }
@@ -35,6 +35,7 @@ const equal = (a: Node, b: Node): boolean => a === b || (a.uri === b.uri && a.lo
   && Object.entries(a.attrs).every(([k, v]) => b.attrs[k] === v) && a.nodes.every((n, i) => equal(n, b.nodes[i])));
 
 export class XsdReader {
+  private count = 0;
   private readonly definitions: Definition[] = [];
   private readonly byId = new Map<string, Definition>();
   private readonly known = new Map<string, string>();
@@ -425,7 +426,7 @@ export class XsdReader {
       return this.inside(g, `"${g.local}"`, () => this.particle(g.node, g.file, w));
     }
     if (isXs(n, 'element')) {
-      const { ref, name } = n.attrs, one = (name: string, uri: string, node = n, file = f): Group => ({ fields: [{ role: 'element', name, uri, min: 1, max: 1, node, file }], choices: [] });
+      const { ref, name } = n.attrs, one = (name: string, uri: string, node = n, file = f): Group => ({ fields: [{ nr: ++this.count, role: 'element', name, uri, min: 1, max: 1, node, file }], choices: [] });
       if (ref === undefined) { if (!name) throw new Blocked('not-a-schema', 'An element has no name'); return one(name, (n.attrs.form ?? f.root.attrs.elementFormDefault) === 'qualified' ? f.uri : ''); }
       const head = this.find('element', ref, n, f), can = (c: Component) => valueOf(c.node.attrs.abstract ?? 'false', 'boolean')?.value !== true, instead = this.instead(head), options = [head, ...instead].filter(can);
       if (!options.length) throw new Blocked('abstract', `"${head.local}" is abstract, and the files have no element that can take its place`);
@@ -553,7 +554,7 @@ export class XsdReader {
 
   private object(g: Group, w: Where): ObjectType {
     if (w.depth >= LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`);
-    const elements: Element[] = [], ids = new Map<Field, string>(), fields = all(g);
+    const elements: Element[] = [], ids = new Map<Field, string>(), rank = (x: Field) => x.role === 'attribute' ? 0 : x.role === 'text' ? 2 : 1, fields = all(g).sort((a, b) => rank(a) - rank(b) || (a.nr ?? 0) - (b.nr ?? 0));
     for (const x of fields) {
       this.report.field();
       const twice = fields.slice(0, fields.indexOf(x)).filter(y => y.name === x.name && y.role === x.role).length, own = step(`${x.role === 'attribute' ? '@' : ''}${x.name}${twice ? ` ${twice + 1}` : ''}`);
@@ -590,7 +591,7 @@ export class XsdReader {
     if (preset !== undefined) {
       if (list) this.say(n, f, w, 'lost', 'type-default', 'UDM has a default only for a field', false);
       else this.defaults.push({ element: e, raw: preset, place: this.at(n, f, w), node: n });
-      if (x.role === 'element') this.say(n, f, w, 'approximated', 'empty-default', 'In XML, the default of an element is used if the element is empty, not if it is missing', false);
+      if (x.role === 'element' && list) this.emptyDefault(this.at(n, f, w), false);
     }
   }
   /** The simple value of an element or attribute. Nothing if it is not simple. */
@@ -621,13 +622,19 @@ export class XsdReader {
     return this.value(this.oneOf(each as Simple[], x.node, x.file, w), w);
   }
 
+  /** An empty element is then allowed, even if its type is not a text. */
+  private emptyDefault(place: Place, significant: boolean) {
+    this.report.note({ outcome: 'approximated', code: 'empty-default', text: `In XML, the default of an element is used if the element is empty, not if it is missing${significant ? '. UDM does not say that it can be empty.' : ''}`, significant, ...place });
+  }
   /** The type can lead to another definition, so this comes last. */
   private checkDefaults() {
     const all = new Map(this.definitions.map(d => [d.id, d]));
     for (const { element: e, raw, place } of this.defaults) {
       let t = e.type;
       const values: unknown[][] = [], seen = new Set<string>();
-      while ('ref' in t && !seen.has(t.ref.definition)) { seen.add(t.ref.definition); const d = all.get(t.ref.definition)!; values.push(...(d.constraints ?? []).filter(c => c.kind === 'enum').map(c => c.value as unknown[])); t = d.type; }
+      let limited = false;
+      while ('ref' in t && !seen.has(t.ref.definition)) { seen.add(t.ref.definition); const d = all.get(t.ref.definition)!; limited ||= Boolean(d.constraints?.length); values.push(...(d.constraints ?? []).filter(c => c.kind === 'enum').map(c => c.value as unknown[])); t = d.type; }
+      if (e.role === 'element') this.emptyDefault(place, 'builtin' in t && (t.builtin !== 'string' || limited));
       const v = 'builtin' in t && t.builtin !== 'any' ? valueOf(raw, t.builtin) : undefined;
       if (v && values.every(l => l.includes(v.value))) { e.default = v.value; this.report.preserved++; } else this.report.note({ outcome: 'lost', code: 'default', text: `The default "${raw.slice(0, 60)}" does not fit, or is no simple value`, significant: false, ...place });
     }

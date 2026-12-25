@@ -4,7 +4,7 @@ import { languageOf, toJson } from './pattern';
 import { step } from './read';
 import { Blocked, LIMITS, type Look, type Place, type Report } from './report';
 
-// UDM to JSON Schema 2020-12.
+// UDM to JSON Schema 2020-12, which is also the language of the schemas in OpenAPI 3.1.
 
 const DRAFT = 'https://json-schema.org/draft/2020-12/schema';
 const TYPES: Record<string, Record<string, unknown>> = {
@@ -14,11 +14,34 @@ const TYPES: Record<string, Record<string, unknown>> = {
 const LENGTHS = ['minLength', 'maxLength'], AMOUNTS = ['minimum', 'maximum'], NOT_NULL = ['string', 'number', 'boolean', 'object', 'array'];
 type Schema = Record<string, unknown>;
 
-/** A reference is an address, so a space and other special signs in a name are written as codes. */
-const refTo = (name: string) => `#/$defs${encodeURI(step(name)).replaceAll('#', '%23')}`;
-export function write(doc: UdmDocument, start: string | undefined, report: Report): string {
+/** What is different between a file that is only a schema, and one that has schemas in it. */
+interface Kind { label: string; at: string; /** Signs that a name cannot have. */ not?: RegExp; float: Schema; file: (doc: UdmDocument, said: string, first: string | undefined, schemas: Schema) => Schema }
+export const JSON_SCHEMA: Kind = { label: 'JSON Schema', at: '/$defs', float: TYPES.float, file: (_, $comment, first, $defs) => ({ $schema: DRAFT, $comment, ...first !== undefined && { $ref: first }, $defs }) };
+export const OPENAPI: Kind = {
+  label: 'OpenAPI', at: '/components/schemas', not: /[^\w.-]/g, float: { type: 'number', format: 'double' },
+  file: (doc, description, _, schemas) => ({ openapi: '3.1.0', info: { title: doc.name ?? doc.id, version: doc.version, description: `${description} It has only schemas, and describes no interface.` }, components: { schemas } }),
+};
+
+export const writer = (kind: Kind) => (doc: UdmDocument, start: string | undefined, report: Report) => write(kind, doc, start, report);
+function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: string | undefined, report: Report): string {
   const model = new SchemaModel(doc), all = new Map(doc.definitions.map(d => [d.id, d])), made = new Map<string, unknown>(), wanted: Definition[] = [], listed = new Set<Definition>(), language = languageOf(doc.source?.format);
   const add = (d: Definition) => { if (!listed.has(d)) { listed.add(d); wanted.push(d); } };
+  const names = new Map<string, string>(), taken = new Set(doc.definitions.map(d => d.name)), seen = new Set<string>();
+  /** The name in the file. */
+  const nameOf = (d: Definition) => {
+    let name = names.get(d.id);
+    if (name === undefined) {
+      const base = name = not ? d.name!.replace(not, '_') : d.name!;
+      if (name !== d.name) {
+        for (let n = 2; taken.has(name); n++) name = `${base}_${n}`;
+        report.note({ outcome: 'approximated', code: 'renamed', text: `${label} does not allow this name. It becomes "${name}".`, significant: false, at: d.name!, udm: { definition: d.id } });
+      }
+      taken.add(name); names.set(d.id, name);
+    }
+    return name;
+  };
+  /** A reference is an address, so a space and other special signs in a name are written as codes. */
+  const refTo = (d: Definition) => `#${at}${encodeURI(step(nameOf(d))).replaceAll('#', '%23')}`;
   report.look(doc as unknown as Schema, { at: doc.name ?? doc.id, external: { pointer: '' } }).skip('udmVersion', 'id', 'version', 'name', 'source', 'definitions');
 
   /** What a type is in the end, behind its references. */
@@ -33,7 +56,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     if ('ref' in t) {
       const d = all.get(t.ref?.definition);
       if (!d) throw new Blocked('missing-definition', 'Its type is not in this schema');
-      if (d.name) { add(d); return { $ref: refTo(d.name) }; }
+      if (d.name) { add(d); return { $ref: refTo(d) }; }
       if (inside.includes(d.id)) throw new Blocked('circle', 'It contains itself, and has no name to refer to');
       return definition(d, look.place.external!.pointer, [...inside, d.id]);
     }
@@ -47,9 +70,9 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     }
     if (!Object.hasOwn(TYPES, t.builtin)) throw new Blocked('unknown-type', `The type "${t.builtin}" is not known`);
     const remark = (code: string, words: string) => report.note({ outcome: 'approximated', code, text: words, significant: false, ...look.place });
-    if (t.builtin === 'float') remark('float', 'JSON Schema does not tell "float" from other numbers');
-    if (t.builtin === 'time' || t.builtin === 'dateTime') remark('time-zone', 'JSON Schema expects a time zone here. UDM does not say if there is one.');
-    return { ...TYPES[t.builtin] };
+    if (t.builtin === 'float' && !float.format) remark('float', 'JSON Schema does not tell "float" from other numbers');
+    if (t.builtin === 'time' || t.builtin === 'dateTime') remark('time-zone', `${label} expects a time zone here. UDM does not say if there is one.`);
+    return { ...t.builtin === 'float' ? float : TYPES[t.builtin] };
   }
 
   function definition(d: Definition, pointer: string, inside: string[]): Schema {
@@ -64,9 +87,9 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
       else if (c.kind in out) lost('second-limit', `The limit "${c.kind}" is there twice`);
       else if (c.kind === 'pattern') {
         const p = toJson(v as string, language);
-        if (!p) { lost('pattern', 'It is not certain what this pattern means in JSON Schema, so it is left out'); continue; }
+        if (!p) { lost('pattern', `It is not certain what this pattern means in ${label}, so it is left out`); continue; }
         out.pattern = p.text; l.skip('kind');
-        if (p.differs) l.note('value', 'approximated', 'pattern-signs', 'The pattern has signs such as "\\d", "\\s" or "." that can stand for other characters in JSON Schema', true); else l.take('value');
+        if (p.differs) l.note('value', 'approximated', 'pattern-signs', `The pattern has signs such as "\\d", "\\s" or "." that can stand for other characters in ${label}`, true); else l.take('value');
       } else { out[c.kind] = v; l.skip('kind'); l.take('value'); }
     }
     return out;
@@ -92,8 +115,8 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
         else if (e.role === 'element') l.note('role', 'approximated', 'role-element', 'An XML element becomes a property', false);
         else if (e.role === 'attribute') l.note('role', 'approximated', 'role-attribute', 'An XML attribute becomes a property', true);
         else if (e.role === 'text') l.note('role', 'approximated', 'role-text', 'The text of an XML element becomes a property', true);
-        if (e.sensitive === true) l.note('sensitive', 'lost', 'sensitive', 'JSON Schema cannot say that a field is sensitive', true);
-        else l.note('sensitive', 'lost', 'not-sensitive', 'JSON Schema cannot say that a field is not sensitive', false);
+        if (e.sensitive === true) l.note('sensitive', 'lost', 'sensitive', `${label} cannot say that a field is sensitive`, true);
+        else l.note('sensitive', 'lost', 'not-sensitive', `${label} cannot say that a field is not sensitive`, false);
         if (names.has(e.name)) throw new Blocked('same-name', `Two fields of this object are called "${e.name}". JSON allows only one.`);
         names.add(e.name);
         const s = type(e.type, l, inside), any = behind(e.type) === 'any';
@@ -130,15 +153,14 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   }
   // The list grows while it is worked on.
   for (const d of wanted) {
-    const pointer = `/$defs${step(d.name!)}`, place: Place = { at: d.name!, external: { pointer }, udm: { definition: d.id } };
+    const pointer = at + step(nameOf(d)), place: Place = { at: d.name!, external: { pointer }, udm: { definition: d.id } };
     report.attempt(place, () => {
-      if (made.has(d.name!)) throw new Blocked('same-name', `Two definitions are called "${d.name}"`);
-      made.set(d.name!, undefined);
-      made.set(d.name!, definition(d, pointer, [d.id]));
+      if (seen.has(d.name!)) throw new Blocked('same-name', `Two definitions are called "${d.name}"`);
+      seen.add(d.name!);
+      // The place in the order is kept.
+      made.set(nameOf(d), undefined);
+      made.set(nameOf(d), definition(d, pointer, [d.id]));
     });
   }
-  return `${JSON.stringify({
-    $schema: DRAFT, $comment: `Generated from "${doc.name ?? doc.id}" ${doc.version}. Not the original contract.`,
-    ...first && { $ref: refTo(first.name!) }, $defs: Object.fromEntries(made),
-  }, null, 2)}\n`;
+  return `${JSON.stringify(file(doc, `Generated from "${doc.name ?? doc.id}" ${doc.version}. Not the original contract.`, first && refTo(first), Object.fromEntries(made)), null, 2)}\n`;
 }

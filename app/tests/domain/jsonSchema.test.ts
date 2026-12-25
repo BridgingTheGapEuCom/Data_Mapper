@@ -9,6 +9,7 @@ import type { Definition, Type, UdmDocument } from '../../src/domain/formats';
 import { openProject } from '../../src/domain/project';
 import { checkSchema } from '../../src/domain/schema';
 import { exampleFiles } from './examples';
+import { places } from './places';
 import { judge, message, near, Random, randomSchema, randomUdm } from './random';
 
 const NOW = 'https://json-schema.org/draft/2020-12/schema', bytes = (v: unknown) => new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v));
@@ -17,22 +18,6 @@ const write = (definitions: Definition[], more: Partial<UdmDocument> = {}, start
 const obj = (properties: object, more: object = {}) => ({ type: 'object', properties, ...more });
 const codes = (c: Conversion<unknown>) => c.notes.map(n => `${n.outcome}${n.significant && n.outcome !== 'blocking' ? '!' : ''} ${n.code}`).sort();
 
-/** Each definition and field by its place, without IDs. */
-function places(definitions: Definition[]) {
-  const all = new Map(definitions.map(d => [d.id, d])), out = new Map<string, unknown>();
-  const type = (t: Type, at: string): unknown => {
-    if ('ref' in t) { const d = all.get(t.ref.definition)!; return d.name ? { uses: d.name } : one(d, at); }
-    if ('array' in t) return { ...t.array, items: type(t.array.items, at) };
-    if (!('object' in t)) return t.builtin;
-    // A field that is alone in its option is there when the option is used, whatever it says itself.
-    const name = new Map(t.object.elements.map(e => [e.id, e.name])), alone = new Set(t.object.composition?.flatMap(c => c.options.filter(o => o.length === 1).flat()));
-    for (const e of t.object.elements) { const p = `${at} / ${e.name}`; out.set(p, [e.role, alone.has(e.id) || e.required, e.nullable, e.description, e.default, e.sensitive, type(e.type, p)]); }
-    return { fields: [...name.values()].sort(), ...t.object.composition && { groups: t.object.composition.map(c => [c.required, c.options.map(o => o.map(i => name.get(i)).sort())]) } };
-  };
-  const one = (d: Definition, at: string): unknown => { const t = type(d.type, at), limits = Object.fromEntries([...d.constraints ?? []].sort((a, b) => a.kind.localeCompare(b.kind)).map(c => [c.kind, c.value])); return Object.keys(limits).length ? { is: t, ...limits } : t; };
-  for (const d of definitions) if (d.name) out.set(d.name, one(d, d.name));
-  return out;
-}
 /** What a field with this schema becomes: its type, and what the report says. */
 async function field(schema: unknown, more: object = {}, options: Partial<ImportRequest> = {}) {
   const { conversion } = await read({ $schema: NOW, ...obj({ f: schema }), ...more }, { chosen: [''], ...options }), f = conversion.result && places(conversion.result).get('root / f') as unknown[];

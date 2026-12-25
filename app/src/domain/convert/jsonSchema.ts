@@ -2,7 +2,7 @@ import { fileName } from '../project';
 import type { Adapter, Choice, Decisions, Found } from './adapter';
 import { areas, draftOf, drafts, LISTS, references, REMARKS, sameInAll, says } from './jsonDrafts';
 import { nameAt, Reader } from './jsonRead';
-import { write } from './jsonWrite';
+import { JSON_SCHEMA, writer } from './jsonWrite';
 import { isObject, step, valueAt } from './read';
 import type { Place, Report } from './report';
 import type { Sources } from './sources';
@@ -47,7 +47,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
 export const jsonSchema: Adapter = {
   id: 'json-schema', label: 'JSON Schema', ending: 'schema.json',
   recognises: v => isObject(v) && !('openapi' in v) && !('swagger' in v) && (['$schema', ...LISTS].some(k => Object.hasOwn(v, k)) || says(v)),
-  references, versions, choices, read, write,
+  references, versions, choices, read, write: writer(JSON_SCHEMA),
   // A file that does not say its draft is read like the main one.
   areas: (v, main, version) => { const asked = drafts.find(d => d.value === version)?.draft; let first = asked; try { first = draftOf(main) ?? asked; } catch { /* This is said when it is read. */ } return areas(v, first); },
 };

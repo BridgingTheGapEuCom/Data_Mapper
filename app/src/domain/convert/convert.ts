@@ -85,18 +85,24 @@ export async function importSchema({ files, main, chosen, used, version, picked 
   return answer;
 }
 
-export interface ExportRequest { format: FormatId; doc: UdmDocument; start?: string }
-export function exportSchema({ format, doc, start }: ExportRequest): Conversion<string> {
+export interface ExportRequest { format: FormatId; doc: UdmDocument; start?: string; /** For XSD. */ namespace?: string; /** For OpenAPI: as YAML instead of JSON. */ yaml?: boolean }
+export function exportSchema({ format, doc, start, namespace }: ExportRequest): Conversion<string> {
   const report = new Report(key => `"${key}" cannot be exported yet`);
   try {
-    const { write, label } = adapters.find(a => a.id === format)!;
-    if (!write) throw new Stop('format', `${label} cannot be exported yet`);
-    const text = write(doc, start, report);
+    const text = adapters.find(a => a.id === format)!.write(doc, start, report, namespace);
     if (text.length > LIMITS.output) throw new Stop('too-large', `The file would have more than ${LIMITS.output / 1e6} MB. Start with one definition.`);
     return report.finish(text);
   } catch (e) {
     const stopped = blocked<string>(e, { at: doc.name ?? doc.id });
     return { preserved: report.preserved, notes: [...stopped.notes, ...report.notes] };
   }
+}
+/** The same as a text to save. YAML is loaded only when it is used. */
+export async function exportFile(request: ExportRequest): Promise<Conversion<string>> {
+  const c = exportSchema(request);
+  if (!request.yaml || request.format !== 'openapi' || c.result === undefined) return c;
+  const { stringify } = await import('yaml');
+  // Older readers take more texts for dates, numbers or yes and no, so those are in quotes.
+  return { ...c, result: stringify(JSON.parse(c.result), { compat: 'yaml-1.1', aliasDuplicateObjects: false, lineWidth: 0 }) };
 }
 export { Blocked, isBlocked };

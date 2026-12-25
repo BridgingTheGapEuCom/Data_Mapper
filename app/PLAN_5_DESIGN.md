@@ -1,6 +1,6 @@
 # Import and export of schemas: design
 
-**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phases 1, 2, 2.1, 3 and 4 are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has), [what phase 3 has](#what-phase-3-has) and [what phase 4 has](#what-phase-4-has).
+**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). All phases are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has), [what phase 3 has](#what-phase-3-has), [what phase 4 has](#what-phase-4-has) and [what phase 5 has](#what-phase-5-has).
 
 **Contents:** [1 Agreed](#1-what-is-agreed) · [2 Conversion result](#2-the-result-of-a-conversion) · [3 Import](#3-the-import-step-by-step) · [4 Approximations](#4-rules-for-approximations) · [5 Origin](#5-where-a-schema-came-from) · [6 Originals](#6-keeping-the-originals) · [7 Newer versions](#7-newer-versions-and-stable-ids) · [8 Import tables](#8-what-each-format-becomes) · [9 Export](#9-export) · [10 Tests](#10-tests) · [11 References and safety](#11-references-and-safety) · [12 Large files](#12-large-files) · [13 Phases](#13-phases) · [14 Decisions](#14-decisions)
 
@@ -442,7 +442,7 @@ If the schema has a `source`, the tab says at the top: "This schema was imported
 | UDM | JSON Schema 2020-12, OpenAPI 3.1 | XSD 1.0 |
 | --- | --- | --- |
 | Fields, lists, limits, descriptions, defaults | Preserved | Preserved, with the exceptions below |
-| Reusable definition | `$defs`, `components.schemas` | Named type |
+| Reusable definition | `$defs`, `components.schemas` | Named type. An element, if no other definition uses it or if the export starts with it |
 | Definition without a name | Written in place | Written in place |
 | `float` | `number`, in OpenAPI with `format`. Approximated in JSON Schema | `xs:double` |
 | `binary` | Text with `contentEncoding: base64` | `xs:base64Binary` |
@@ -450,14 +450,17 @@ If the schema has a `source`, the tab says at the top: "This schema was imported
 | Role `property` | Preserved | Element. Approximated, M |
 | Role `element` | Property. Approximated | Preserved |
 | Role `attribute` | Property. Approximated, M | Preserved. Blocking if it is an object or a list |
-| Role `text` | Property. Approximated, M | Text of a type with attributes. Beside elements: mixed content, approximated, M |
+| Role `text` | Property. Approximated, M | Text of a type with attributes. Beside elements: mixed content, approximated, M. One that can be missing is an empty text: approximated, M if its type does not allow that |
+| Default | Preserved | Attribute: preserved. Element: approximated, because it counts when the element is empty, M if its type does not allow that. A field that has to be there as an attribute, a text, a list or an object: lost |
 | `oneOf` | Preserved: each option forbids the fields of the others | `xs:choice`. With an attribute in it: lost, M |
 | Nullable | Type or null | `nillable`. For an attribute: lost, M |
 | "Sensitive" | Lost, M | Lost, M |
 | `any` | No type | `xs:anyType` |
 | Attribute and element with the same name | Blocking | Preserved |
 | List directly in a list | Preserved | Blocking: XML needs a name for the inner list |
-| Name that the format does not allow | Changed only for a definition in OpenAPI, and approximated | Blocking for a field, such as `order id` |
+| Name that the format does not allow | Changed only for a definition in OpenAPI, and approximated | Blocking for a field, such as `order id`. Changed for a definition: approximated, M if it becomes an element |
+| Fields that are not described | UDM does not say if they are allowed. JSON allows them | XSD forbids them. Approximated, M |
+| Reusable list | Preserved | Written where it is used, approximated. Lost, M if nothing uses it |
 | Unknown role, limit or composition | Lost, M | Lost, M |
 
 "Sensitive" does not change which messages are valid. It still counts as M, because it matters when data leaves the company.
@@ -468,6 +471,8 @@ If the schema has a `source`, the tab says at the top: "This schema was imported
 - **Namespace.** The architect enters one, or none. The field starts with the namespace of the original, if there is one. An original with several namespaces cannot be made again, because UDM does not know which field was in which.
 - **An empty list.** In XML, an empty list and no list look the same. A required list without a minimum becomes optional, and is reported.
 - **Structure.** Extensions and groups do not come back. Their fields are in each type.
+
+- **Limits.** XSD only allows a limit that is stricter than the one of the type before. One that is looser says nothing new and is left out. A list of allowed values keeps only those that fit the other limits.
 
 **OpenAPI** contains only `components`, with an `info` part. It is a valid file, but it describes no interface: no paths, no servers, no security. The tab says so. A full description from an integration is separate work. It is saved as JSON or YAML.
 
@@ -688,7 +693,34 @@ What it cannot do, and says so:
 - For a group that repeats as a whole, it is not kept which entries belong together.
 - A pattern of a type that is made from another one with a pattern: only the first is kept.
 
-Phases 2 to 4 should also be tried with real files. The project has no real JSON Schema or OpenAPI file, and only the two XSD files of the example. A few without confidential content would help.
+### What phase 5 has
+
+| Part | State |
+| --- | --- |
+| XSD 1.0 | Everything in the table of section 9. The namespace starts with the one of the original, and can be changed |
+| OpenAPI 3.1 | Only the schemas, as JSON or YAML. The writer of JSON Schema is used, so both say the same |
+| Patterns for XSD | Signs such as `\d` are written out, because they stand for more characters in XSD. What is not certain is left out and reported |
+| The import of XSD | Fields now have the order of the file. Before, those of an `xs:choice` came last |
+
+How it was tested:
+
+- **XSD to UDM and back, with messages:** `xmllint` judges the same messages with the original and with the export. Where it disagrees, a significant note has to exist.
+- **UDM to XSD, with messages:** every file has to be valid for `xmllint`, and it has to accept what the UDM accepts. Then the file is imported again and compared with the start.
+- The test suite has 200 random schemas for each direction. A longer run had 4,000 for each.
+- **OpenAPI:** the same with `@hyperjump/json-schema`, and with 300 random UDM schemas out and back.
+- **Example schemas:** each object with a name is exported as XSD, and read again. The two example messages fit the XSD files made from the hand-made UDM files.
+- **Patterns:** 1,000 random ones mean the same before and after. `xmllint` judges the single signs only, because it makes mistakes with some longer patterns: it says that `-` does not fit `[^a]*[^b]`.
+- 4,000 types with 40,000 fields need 0.2 seconds as XSD, and 0.5 seconds as YAML.
+
+What it cannot do, and says so:
+
+- An XSD with several namespaces does not come back as one with several namespaces.
+- A list directly in a list is refused for XSD, and so are field names that XML does not allow.
+- A list with one entry at most looks like a single element in XML, and comes back as one.
+- A list that can be left out, but needs two or more entries if it is there, is exported exactly. When it is read again, only "none or more" is kept.
+- If it is not certain that allowed values fit the pattern of their type, the values are left out of an XSD.
+
+The import and export should also be tried with real files. The project has no real JSON Schema or OpenAPI file, and only the two XSD files of the example. A few without confidential content would help.
 
 **Not part of this:** running mappings, or making them automatically; moving mappings to a new version automatically; downloading or watching schemas; WSDL, RAML, Avro, Protobuf, GraphQL and databases; a publishing process; full OpenAPI files from an integration; changes to the application's layout.
 

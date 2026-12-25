@@ -1,3 +1,4 @@
+import { write } from './xsdWrite';
 import { fileName } from '../project';
 import type { Adapter, Choice, Decisions, Found } from './adapter';
 import { Blocked, Stop, type Report } from './report';
@@ -90,8 +91,14 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
   return { definitions: reader.run([...tops.filter(c => c.kind === 'element'), ...tops.filter(c => c.kind === 'type')]) };
 }
 
+/** The namespace that a file is for, to begin with. A look is enough, because the architect sees it and can change it. */
+export function namespaceOf(text: string): string {
+  const found = /<(?:[\w.-]+:)?schema\b[^>]*?\stargetNamespace\s*=\s*(["'])(.*?)\1/s.exec(text.replace(/<!--.*?-->/gs, ''))?.[2] ?? '';
+  return found.trim().replaceAll('&amp;', '&');
+}
+
 export const xsd: Adapter = {
-  id: 'xsd', label: 'XSD', ending: 'xsd', recognises: isXml, references, versions: () => undefined, choices, read,
+  id: 'xsd', label: 'XSD', ending: 'xsd', recognises: isXml, references, versions: () => undefined, choices, read, write,
   areas: v => {
     const n = v as Node;
     if (!isXsd(n, 'schema')) throw new Stop('format', `This is XML, but not an XSD. It starts with "${n.local}".`);

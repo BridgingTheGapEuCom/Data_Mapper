@@ -35,6 +35,6 @@ export interface Adapter {
   choices: (sources: Sources) => Choice[];
   /** The IDs in the result are only different from each other. They get their final form afterwards. */
   read: (sources: Sources, chosen: Set<string>, report: Report, decided: Decisions) => Found;
-  /** The start is the ID of a definition. Without it, all are written. */
-  write?: (doc: UdmDocument, start: string | undefined, report: Report) => string;
+  /** The start is the ID of a definition. Without it, all are written. The namespace is only for XML. */
+  write: (doc: UdmDocument, start: string | undefined, report: Report, namespace?: string) => string;
 }
