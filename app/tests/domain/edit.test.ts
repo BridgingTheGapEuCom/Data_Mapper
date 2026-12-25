@@ -40,7 +40,8 @@ test('removing and adding again gives the same relationship, for every simple co
       // Valid JSON, and only lines of the operation are gone.
       const next = JSON.parse(gone.edit.text), before = JSON.parse(text);
       expect(next.mappings.length).toBe(before.mappings.length);
-      expect(lost(gone.edit.text, text), r.id).toEqual([]);
+      // A branch that keeps its place becomes empty.
+      expect(lost(gone.edit.text, text).filter(l => !r.conditional || l.trim() !== '"then": ['), r.id).toEqual([]);
       if (r.kind !== 'map' || r.conditional || r.via.length || r.sources.length !== 1 || !/^input:.+\//.test(r.sources[0].key) || !r.target.includes('/')) continue;
       const without = { project: withText(project, gone.edit.path, gone.edit.text) }, unitNow = without.project.units.find(u => u.folder === unit.folder && u.integration?.path === unit.integration?.path)!;
       const start: Place = { ...without, unit: unitNow, mapping: id }, plan = connect(start, r.sources[0].key, r.target);
@@ -100,8 +101,12 @@ test('removing: one field of a copy, a loop with its content, and a condition as
   expect(relations(removed(p, 'el_inv_address/el_inv_street')).map(r => r.target)).toContain('output/el_inv_address/el_inv_city');
   expect(what(p, 'el_inv_lines')).toBe('Remove the loop and the 3 operations in it');
   const c = place('map_consignee');
-  expect(what(c, 'el_d_full_street')).toBe('Remove the condition with all its branches');
-  expect(relations(removed(c, 'el_d_full_street')).some(r => r.target.endsWith('el_d_full_street'))).toBe(false);
+  // One branch after the other; the condition goes with the last one.
+  expect(what(c, 'el_d_full_street')).toBe('Remove this mapping for this case');
+  const one = removed(c, 'el_d_full_street');
+  expect(mapping(one).mapping.operations.find(o => o.if && JSON.stringify(o).includes('el_d_full_street'))).not.toHaveProperty('else');
+  expect(what(one, 'el_d_full_street')).toBe('Remove this mapping and its condition');
+  expect(relations(removed(one, 'el_d_full_street')).some(r => r.target.endsWith('el_d_full_street'))).toBe(false);
 });
 
 test('in an integration, the mapping behind the message part is changed', () => {

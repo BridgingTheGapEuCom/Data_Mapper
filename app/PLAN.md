@@ -43,7 +43,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Integration Editor, stage B | Calls, their relationships, and schema assignments | Built |
 | Integration Editor, stage C | Mapping assignments and the origin of their inputs | Built |
 | New files | Creating integrations, mappings and schemas | Built |
-| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Stage A built, stage B in progress |
+| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Stages A and B built, stage C in progress |
 
 How phase 2a works, to be judged with the examples:
 
@@ -141,10 +141,18 @@ How phase 2c works, stage A:
 - Filling a field that was left out on purpose takes that entry away in the same step.
 - A mapping that the integration beside it does not list is checked like one without an integration.
 
+How phase 2c works, stage B:
+
+- A condition is made for one rule. A new rule says when it applies: always, with a condition of its own, or in a branch of one that is there. Other fields join a condition in the same way. The application never merges conditions.
+- A field that is filled in some cases can only be filled in the cases that are left. A new branch before "otherwise" names the fields that are then filled in fewer cases.
+- The form of a condition has the tests of all its branches and names the fields that it decides about. The rules in the branches are not changed there. `tests.ts` turns a test into a draft and back; one that the editor does not know is not opened.
+- Removing the rule of one branch never changes when the other branches apply. A branch in the middle therefore stays, without operations. The last rule takes the condition with it.
+- Removing a condition asks what happens to its rules, and names the fields. They can stay only when there is one branch, because the rules of several branches cannot all apply always.
+
 ## Known limits
 
 - Fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
-- Conditions, named values, reused mappings, copies of several fields and new inputs of a mapping that is there cannot be written in the GUI yet. The description of such a rule cannot be changed there either.
+- Named values, reused mappings, copies of several fields and new inputs of a mapping that is there cannot be written in the GUI yet. The description of such a rule cannot be changed there either.
 - An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.
 - The lanes of the overview have a fixed width.
 - The examples and imported copies can be changed to try things out, but not saved.

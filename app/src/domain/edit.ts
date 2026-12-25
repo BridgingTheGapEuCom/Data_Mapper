@@ -213,15 +213,18 @@ export function remove(place: Place, relation: Relation, title: string): Removal
     const i = map.fields.findIndex(f => relation.target.endsWith(`/${[...map.target ?? [], ...f.target].join('/')}`));
     return i < 0 ? { refused: 'This field cannot be found in the copy' } : done('Remove this field from the copy', [...spot.at, 'map', 'fields', i]);
   }
-  // A branch must not stay empty, so the last operation of one goes together with its condition.
+  // The other branches keep their meaning, so a branch in the middle stays, without operations. A condition without any goes too.
   let whole = spot;
-  if (!spot.siblings) for (const outer of [...spot.ifs].reverse()) {
-    const inside = lineage({ ...found.mapping, let: [], operations: [outer.op] }, []).map(l => l.target.join('/'));
-    if (new Set(inside).size > 1) return { refused: 'This is the only operation in a branch of a condition that also fills other fields. It cannot be removed here yet' };
+  for (const outer of [...spot.ifs].reverse()) {
+    if (whole.siblings) break;
+    const { then = [], elseIf = [], else: rest = [] } = outer.op, step = whole.at.slice(outer.at.length), last = elseIf.length - 1;
+    if (then.length + elseIf.reduce((n, b) => n + b.then.length, 0) + rest.length > 1) {
+      const at = step[0] === 'else' ? [...outer.at, 'else'] : step[0] === 'elseIf' && step[1] === last && !rest.length ? [...outer.at, 'elseIf', ...last ? [last] : []] : whole.at;
+      return done('Remove this mapping for this case', at);
+    }
     whole = outer;
-    if (outer.siblings) break;
   }
-  if (whole !== spot) return done('Remove the condition with all its branches', whole.at);
+  if (whole !== spot) return done('Remove this mapping and its condition', whole.at);
   const inside = forEach ? (function count(list: Operation[]): number { return list.reduce((n, o) => n + 1 + count([...o.forEach?.operations ?? [], ...o.then ?? [], ...(o.elseIf ?? []).flatMap(x => x.then), ...o.else ?? []]), 0); })(forEach.operations) : 0;
-  return done(forEach ? `Remove the loop${inside ? ` and the ${inside} ${inside === 1 ? 'operation' : 'operations'} in it` : ''}` : 'Remove this mapping', spot.at);
+  return done(spot.ifs.length && !forEach ? 'Remove this mapping for this case' : forEach ? `Remove the loop${inside ? ` and the ${inside} ${inside === 1 ? 'operation' : 'operations'} in it` : ''}` : 'Remove this mapping', spot.at);
 }

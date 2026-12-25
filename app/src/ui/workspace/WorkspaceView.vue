@@ -7,7 +7,8 @@ import { describe, findingText } from '../../domain/describe';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { mappingsOf } from '../../domain/project';
 import type { Operand } from '../../domain/formats';
-import { accept, acceptedOf, acceptNoMore, fillAgain, readAs, ruleAt, writeRule, type Draft, type RuleAt } from '../../domain/ruleEdit';
+import { conditionAt, conditionsAround, removeCondition, writeCondition, type ConditionAt, type ConditionDraft } from '../../domain/conditionEdit';
+import { accept, acceptedOf, acceptNoMore, fillAgain, readAs, ruleAt, writeRule, type Draft, type RuleAt, type Written } from '../../domain/ruleEdit';
 import { columns, firstExpanded, type Column } from '../../domain/workspace';
 import type { Drag, TreeNode } from '../../domain/tree';
 import { useSession, type Doc, type Mode } from '../session';
@@ -187,12 +188,14 @@ const nodes = computed(() => {
 });
 
 // ---- selection and the card ----
-const open = ref<{ at: { x: number; y: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string } }>(), large = ref(false);
+const open = ref<{ at: { x: number; y: number; right?: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string } }>(), large = ref(false);
 const cardRelations = computed(() => open.value?.list ?? (open.value?.from ? ofRow(open.value.from.column, open.value.from.key) : relations.value));
 /** To the right of a place or, without room there, to the left of it, so that the card does not cover it. */
 function beside(left: number, right: number, y: number, width = 400) {
   const r = root.value!.getBoundingClientRect(), x = right - r.left + 12;
-  return { x: Math.max(8, x + width + 8 <= r.width ? x : left - r.left - width - 12), y: Math.max(42, Math.min(y - r.top, r.height * 0.45)) };
+  // On the left, the right edge stays where it is when the card becomes wider.
+  const fits = x + width + 8 <= r.width, before = left - r.left - width - 12;
+  return { x: Math.max(8, fits ? x : before), ...!fits && left - r.left > 480 && { right: r.width - (left - r.left - 12) }, y: Math.max(42, Math.min(y - r.top, r.height * 0.45)) };
 }
 function select(c: Column, n: TreeNode) {
   if (asking.value) return void answer(n);
@@ -200,7 +203,7 @@ function select(c: Column, n: TreeNode) {
   message.value = '';
   view.selected = { column: c.id, key: n.key };
   // A form that is being filled in stays.
-  if (open.value && !large.value && !rule.value) open.value = undefined;
+  if (open.value && !large.value && !writing.value) open.value = undefined;
 }
 function showOf(c: Column, n: TreeNode, el: HTMLElement) {
   if (asking.value) return void answer(n);
@@ -320,7 +323,7 @@ async function finish(node: TreeNode) {
   message.value = warnings.length ? `Added, with a warning: ${findingText(warnings[0], names.value)}` : '';
 }
 const drag: Drag = {
-  can: n => n.kind === 'field' && Boolean(place.value) && !rule.value,
+  can: n => n.kind === 'field' && Boolean(place.value) && !writing.value,
   start: n => { cancel(); if (!large.value) open.value = undefined; picked.value = n.key; },
   over: n => {
     if (!picked.value || n.kind !== 'field') { goal.value = undefined; return false; }
@@ -342,17 +345,17 @@ async function removeChosen() {
 
 // ---- writing rules ----
 /** The rule that is being written in the open card. */
-const rule = shallowRef<RuleAt>();
+const rule = shallowRef<RuleAt>(), condition = shallowRef<ConditionAt>(), writing = computed(() => rule.value ?? condition.value);
 let formCard: typeof open.value;
-watch(open, o => { if (rule.value && o !== formCard) { rule.value = undefined; asking.value = undefined; } }, { flush: 'sync' });
+watch(open, o => { if (writing.value && o !== formCard) { rule.value = condition.value = undefined; asking.value = undefined; } }, { flush: 'sync' });
 const opened = computed(() => open.value && relations.value.find(x => x.id === chosen.value));
-const editable = computed(() => opened.value && place.value && !rule.value ? ruleAt(place.value, opened.value.target, opened.value) : undefined);
+const editable = computed(() => opened.value && place.value && !writing.value ? ruleAt(place.value, opened.value.target, opened.value) : undefined);
 const accepted = computed(() => opened.value && place.value && acceptedOf(place.value, opened.value));
 const writable = computed(() => mappable.value && !counts.value.filled.has(mappable.value.key) && typeof goalOf(place.value!, mappable.value.key) !== 'string' ? mappable.value : undefined);
 /** The change that takes away the entry of a field that is left out, when its card is open. */
 const left = computed(() => open.value?.note && open.value.from && place.value ? fillAgain(place.value, open.value.from.key, shortName(open.value.from.key)!) : undefined);
-function startRule() {
-  const { column, key } = writable.value ?? open.value!.from!, r = ruleAt(place.value!, key);
+function startRule(at?: { column: string; key: string }) {
+  const { column, key } = at ?? writable.value ?? open.value!.from!, r = ruleAt(place.value!, key);
   if ('refused' in r) { message.value = r.refused; return; }
   message.value = '';
   const c = box.value!.querySelector(`[data-column="${CSS.escape(column)}"]`)!.getBoundingClientRect(), y = point(key)?.y ?? 0;
@@ -368,19 +371,41 @@ function changeRule() {
   rule.value = r;
 }
 function cancelRule() {
-  const again = rule.value?.operation;
-  rule.value = undefined;
+  const again = rule.value?.operation ?? condition.value;
+  rule.value = condition.value = undefined;
   if (again) nextTick(() => card.value?.focus()); else closeCard();
 }
-async function write(d: Draft): Promise<string | undefined> {
-  const at = rule.value!, from = place.value!, w = writeRule(from, at, d);
+const write = (d: Draft) => finishForm(rule.value!.key, writeRule(place.value!, rule.value!, d));
+const writeTest = (d: ConditionDraft) => finishForm(condition.value!.key, writeCondition(place.value!, condition.value!, d));
+async function finishForm(key: string, w: Written): Promise<string | undefined> {
+  const from = place.value!;
   if ('refused' in w) return w.refused;
   if (w.edit.text !== from.project.files.get(w.edit.path)?.text && !await session.apply(doc, w.edit)) return 'Nothing was changed';
   large.value = false;
-  rule.value = open.value = undefined;
-  await goTo(at.key);
+  rule.value = condition.value = open.value = undefined;
+  await goTo(key);
   message.value = w.warnings.length ? `Written, with a warning: ${findingText(w.warnings[0], names.value)}` : '';
   return undefined;
+}
+const around = computed(() => opened.value && place.value && !writing.value ? conditionsAround(place.value, opened.value) : undefined);
+function startCondition(id?: string) {
+  const c = conditionAt(place.value!, opened.value!, id);
+  if ('refused' in c) { message.value = c.refused; return; }
+  formCard = open.value;
+  condition.value = c;
+}
+/** A rule for the cases in which nothing fills the field yet. */
+function otherCases() {
+  const at = whereIs(opened.value?.target ?? cardRelations.value[0].target);
+  if (at) startRule(at);
+}
+async function uncondition(id: string) {
+  const { fields, single } = around.value!.find(a => a.id === id)!, r = opened.value!, from = place.value!, keep = 'Keep the rules, always use them', drop = 'Remove the rules too';
+  const answer = await session.ask({ text: single ? 'The condition is removed. What happens to its rules?' : 'The condition is removed with the rules in all its branches. These fields are then not filled by them:', items: fields }, ...single ? [keep] : [], drop);
+  if (!answer || place.value !== from) return;
+  const w = removeCondition(from, r, id, answer === keep);
+  if ('refused' in w) { message.value = w.refused; return; }
+  await finishForm(r.target, w);
 }
 async function fill() {
   const edit = left.value, key = open.value!.from!.key;
@@ -401,11 +426,11 @@ const asking = shallowRef<(o: Operand) => void>();
 function ask(done: (o: Operand) => void) {
   message.value = '';
   asking.value = done;
-  const at = whereIs(rule.value!.key);
+  const at = whereIs(writing.value!.key);
   if (at) layers.get(at.column)?.reveal(at.key, []);
 }
 async function answer(n: TreeNode) {
-  const done = asking.value!, r = n.kind === 'field' ? readAs(place.value!, rule.value!, n.key) : { refused: 'Choose a field, not a whole part' };
+  const done = asking.value!, r = n.kind === 'field' ? readAs(place.value!, writing.value!, n.key) : { refused: 'Choose a field, not a whole part' };
   if ('refused' in r) { message.value = r.refused; return; }
   let [way] = r.options;
   if (r.options.length > 1) {
@@ -498,7 +523,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       <span v-else class="about">
         <button v-if="selection" class="selection cut" :disabled="Boolean(asking)" :title="`Show the mapping. ${selection}`" @click="showSelected($event.currentTarget as HTMLElement)">{{ selection }}</button>
         <button v-if="mappable" class="bordered" :title="`Connect ${shortName(mappable.key)} with a field that you choose next`" @click="pick">Map to another field</button>
-        <button v-if="writable" class="bordered" :title="`Write how ${shortName(writable.key)} is filled, or that it is left out`" @click="startRule">Write a rule</button>
+        <button v-if="writable" class="bordered" :title="`Write how ${shortName(writable.key)} is filled, or that it is left out`" @click="startRule()">Write a rule</button>
         <button v-if="selection" class="bordered" title="Scroll the columns so that the connected fields are visible together" @click="together">Reveal related fields</button>
       </span>
       <span class="hidden" role="status">{{ said }}</span>
@@ -540,7 +565,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       <p role="status">{{ hint }}</p>
       <button v-if="hint" class="icon" :aria-label="picked || asking ? 'Cancel' : 'Close this message'" :title="picked || asking ? 'Cancel (Esc)' : 'Close'" @click="cancel"><Icon name="close" /></button>
     </div>
-    <OperationCard v-if="open" v-show="!asking" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :rule :write :unchangeable="editable && ('refused' in editable ? editable.refused : '')" :left="Boolean(left)" :accepted :accept="acceptWarning" :subject="open.subject" :at="open.at" @remove="removeChosen" @change="changeRule" @fill="fill" @cancel="cancelRule" @pick="ask" @unaccept="unaccept" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
+    <OperationCard v-if="open" v-show="!asking" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :rule :write :condition :write-condition="writeTest" :around :unchangeable="editable && ('refused' in editable ? editable.refused : '')" :left="Boolean(left)" :accepted :accept="acceptWarning" :subject="open.subject" :at="open.at" @remove="removeChosen" @change="changeRule" @condition="startCondition" @other="otherCases" @uncondition="uncondition" @fill="fill" @cancel="cancelRule" @pick="ask" @unaccept="unaccept" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
   </div>
 </template>
 <style scoped>

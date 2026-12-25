@@ -180,6 +180,82 @@ test('a warning is accepted with a reason, and that is taken back', async ({ pag
   await expect(button(page, 'Accept…')).toBeVisible();
 });
 
+const combo = async (page: Page, name: string, value: string) => { await box(page, name).fill(value); await page.keyboard.press('Enter'); };
+
+test('a condition is written with a rule, gets other cases, and is changed and removed', async ({ page }) => {
+  await free(page);
+  await button(page, 'Write a rule').click();
+  await box(page, 'Filled with').selectOption('value');
+  await box(page, 'Fixed value').fill('EUR');
+  await box(page, 'When').selectOption('new');
+  await button(page, 'Add rule').click();
+  await expect(card(page).getByRole('alert')).toHaveText('Choose the field that is tested');
+  await combo(page, 'Field', 'order.currency');
+  await box(page, 'Value').fill('E');
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'currency')).toHaveText('if order.currency = "E" → "EUR"');
+  // The other cases, from the card of the rule.
+  await cell(page, 'currency').getByRole('button').click();
+  await button(page, 'Fill it in other cases').click();
+  await box(page, 'Filled with').selectOption('value');
+  await box(page, 'Fixed value').fill('USD');
+  await button(page, 'Add rule').click();
+  await expect(card(page).getByRole('alert')).toContainText('Choose when this rule applies');
+  await box(page, 'When').selectOption({ label: 'if order.currency = "E": otherwise' });
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'currency')).toHaveText('if order.currency = "E" → "EUR"; else → "USD"');
+  // A case between them, from the list of branches.
+  await cell(page, 'currency').getByRole('button').click();
+  await button(page, 'Fill it in other cases').click();
+  await box(page, 'Filled with').selectOption('value');
+  await box(page, 'Fixed value').fill('GBP');
+  await box(page, 'When').selectOption({ label: 'if order.currency = "E": otherwise when…' });
+  await expect(card(page)).toContainText('then applies in fewer cases: currency');
+  await box(page, 'Test').selectOption('notExists');
+  await combo(page, 'Field', 'order.currency');
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'currency')).toHaveText('if order.currency = "E" → "EUR"; else if order.currency does not exist → "GBP"; else → "USD"');
+  // The tests are changed together, and a test becomes the first one of a group.
+  await cell(page, 'currency').getByRole('button').click();
+  await card(page).getByRole('listitem').first().getByRole('button').click();
+  await button(page, 'Change the condition').click();
+  await expect(box(page, 'Test').first()).toBeFocused();
+  await box(page, 'Test').first().selectOption('or');
+  await box(page, 'Test 2').selectOption('instruction');
+  await box(page, 'In words').fill('The order is from Germany');
+  await button(page, 'Change condition').click();
+  await expect(cell(page, 'currency')).toContainText('if order.currency = "E" or "The order is from Germany" → "EUR"; else if');
+  await expect(footer(page)).toContainText('0 errors');
+  const op = await saved(page, 'op_currency_condition');
+  expect(op).toMatchObject({ if: { or: [{ equals: [{ from: 'order' }, { literal: 'E' }] }, { instruction: 'The order is from Germany' }] }, elseIf: [{ then: [{ transform: { literal: 'GBP' } }] }], else: [{ transform: { literal: 'USD' } }] });
+  // With several branches, the rules cannot stay without the condition.
+  await cell(page, 'currency').getByRole('button').click();
+  await card(page).getByRole('listitem').first().getByRole('button').click();
+  await button(page, 'Remove the condition…').click();
+  await expect(page.getByRole('alertdialog').getByRole('button', { name: /^Keep/ })).toHaveCount(0);
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Remove the rules too' }).click();
+  await expect(cell(page, 'currency')).toHaveText('not mapped');
+});
+
+test('a rule that is there gets a condition with a picked field, and keeps its rule without it', async ({ page }) => {
+  await start(page);
+  await cell(page, 'currency').getByRole('button').click();
+  const right = async () => { const b = (await card(page).boundingBox())!; return Math.round(b.x + b.width); }, before = await right();
+  await button(page, 'Only when…').click();
+  // The wider form does not cover the field.
+  expect(await right()).toBe(before);
+  await box(page, 'Test').selectOption('exists');
+  await button(page, 'Pick field in a schema').click();
+  await field(page, 'input:order', 'currency').click();
+  await expect(box(page, 'Field')).toHaveValue('order.currency');
+  await button(page, 'Add condition').click();
+  await expect(cell(page, 'currency')).toHaveText('if order.currency exists → order.currency');
+  await cell(page, 'currency').getByRole('button').click();
+  await button(page, 'Remove the condition…').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: /^Keep/ }).click();
+  await expect(cell(page, 'currency')).toHaveText('← order.currency');
+});
+
 for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility problems, ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await free(page);
@@ -193,5 +269,14 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   for (const f of ['concat', 'default', 'lookup', 'itemAt']) { await box(page, 'Function').selectOption(f); await scan(); }
   await box(page, 'Filled with').selectOption('words');
   await button(page, 'Add value').click();
+  await scan();
+  await box(page, 'When').selectOption('new');
+  await box(page, 'Test').selectOption('and');
+  await box(page, 'Test 2').selectOption('or');
+  await button(page, 'Add test to test 2').click();
+  await scan();
+  await button(page, 'Cancel').click();
+  await cell(page, 'orderReference').getByRole('button').click();
+  await button(page, 'Only when…').click();
   await scan();
 });

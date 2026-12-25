@@ -1,6 +1,6 @@
 # Phase 2c: writing complete mapping rules
 
-**Status:** agreed. Stage A is built, stage B is being built.
+**Status:** agreed. Stage A is built. Stage B is built. The first half of stage C is being built: the list of named values, with `find`, `filter` and `split`.
 
 ## Goal
 

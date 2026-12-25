@@ -12,17 +12,21 @@ import Icon from '../Icon.vue';
 import { useSession, type Doc } from '../session';
 import { checkOf, type Accepted, type Draft, type RuleAt } from '../../domain/ruleEdit';
 import type { Operand } from '../../domain/formats';
+import type { Around, ConditionAt, ConditionDraft } from '../../domain/conditionEdit';
+import ConditionForm from './ConditionForm.vue';
 import RuleForm from './RuleForm.vue';
 
 export interface FieldName { field: string; place: string }
-const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, removal, rule, write, unchangeable, left, accepted, accept, subject, at } = defineProps<{
+const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, removal, rule, write, condition, writeCondition, around, unchangeable, left, accepted, accept, subject, at } = defineProps<{
   doc: Doc; relations: Relation[]; chosen?: string; names: Map<string, string>; findings: Map<string, Finding[]>;
   fieldName: (key: string) => FieldName; titleOf: (r: Relation) => string; textOf: (r: Relation) => string; note?: { title: string; text: string }; branches?: Branch[]; removal?: Removal; /** The rule that is being written. */ rule?: RuleAt; write: (draft: Draft) => Promise<string | undefined>;
+  /** The condition that is being written. */ condition?: ConditionAt; writeCondition: (draft: ConditionDraft) => Promise<string | undefined>;
+  /** The conditions around a rule that can be changed here, from the outside in. */ around?: Around[];
   /** Why the rule cannot be changed here; an empty text when it can. */ unchangeable?: string; /** The field is left out by an entry of its own. */ left?: boolean;
-  /** The accepted warnings of a rule that can be changed here. */ accepted?: { entry: Accepted; index: number }[]; accept: (f: Finding, reason: string) => Promise<string | undefined>; subject?: string; at: { x: number; y: number };
+  /** The accepted warnings of a rule that can be changed here. */ accepted?: { entry: Accepted; index: number }[]; accept: (f: Finding, reason: string) => Promise<string | undefined>; subject?: string; at: { x: number; y: number; right?: number };
 }>();
 const large = defineModel<boolean>('large', { required: true });
-const emit = defineEmits<{ close: []; choose: [relation: string | undefined]; field: [key: string]; together: []; remove: []; change: []; fill: []; cancel: []; pick: [done: (o: Operand) => void]; unaccept: [index: number] }>();
+const emit = defineEmits<{ close: []; choose: [relation: string | undefined]; field: [key: string]; together: []; remove: []; change: []; fill: []; cancel: []; condition: [id?: string]; other: []; uncondition: [id: string]; pick: [done: (o: Operand) => void]; unaccept: [index: number] }>();
 const session = useSession(), box = useTemplateRef('box');
 
 const relation = computed(() => relations.find(r => r.id === chosen));
@@ -30,7 +34,7 @@ const unit = computed(() => session.unitOf(doc));
 const found = computed(() => unit.value && mappingsOf(unit.value).find(m => m.mapping.id === relation.value?.mapping));
 const about = computed(() => relation.value && found.value && describe(relation.value.operations, found.value.mapping, found.value.doc.mappings, names));
 const uses = computed(() => found.value && doc.kind === 'integration' ? session.usesOf(found.value.path, found.value.mapping.id) : 0);
-const heading = computed(() => rule ? `${rule.operation || rule.draft.kind === 'omit' ? 'Rule' : 'New rule'} for ${fieldName(rule.key).field.split(' / ').at(-1)}` : relation.value ? titleOf(relation.value) : note?.title ?? (branches ? `Condition for ${fieldName(branches[0].relation.target).field.split(' / ').at(-1)}` : `Mappings of ${subject}`));
+const heading = computed(() => condition ? `${condition.condition ? 'Condition' : 'New condition'} for ${condition.fields[0]}${condition.fields.length > 1 ? ` and ${condition.fields.length - 1} more` : ''}` : rule ? `${rule.operation || rule.draft.kind === 'omit' ? 'Rule' : 'New rule'} for ${fieldName(rule.key).field.split(' / ').at(-1)}` : relation.value ? titleOf(relation.value) : note?.title ?? (branches ? `Condition for ${fieldName(branches[0].relation.target).field.split(' / ').at(-1)}` : `Mappings of ${subject}`));
 // The other fields of the same copy.
 const others = computed(() => relation.value ? relations.filter(r => r.part === relation.value!.part && r.operations.join() === relation.value!.operations.join() && r !== relation.value && r.operations.length) : []);
 const byRole = (role: string) => relation.value?.sources.filter(s => s.role === role) ?? [];
@@ -50,23 +54,25 @@ async function start(f: Finding) { accepting.value = f.message; reason.value = w
 async function give(f: Finding) { wrong.value = await accept(f, reason.value) ?? ''; if (!wrong.value) { accepting.value = undefined; focus(); } }
 </script>
 <template>
-  <div class="card" :class="{ large, writing: rule }" role="dialog" :aria-label="heading" :style="large ? {} : { left: `${at.x}px`, top: `${at.y}px`, maxHeight: `calc(100% - ${at.y + 8}px)` }" @keydown.esc.stop="escape">
+  <div class="card" :class="{ large, writing: rule || condition }" role="dialog" :aria-label="heading" :style="large ? {} : { ...at.right === undefined ? { left: `${at.x}px` } : { right: `${at.right}px` }, top: `${at.y}px`, maxHeight: `calc(100% - ${at.y + 8}px)` }" @keydown.esc.stop="escape">
     <header>
-      <button v-if="!rule && relation && subject && relations.length > 1" class="icon" aria-label="Back to the list" title="Back to the list" @click="pick()"><Icon name="chevron" class="back" /></button>
+      <button v-if="!rule && !condition && relation && subject && relations.length > 1" class="icon" aria-label="Back to the list" title="Back to the list" @click="pick()"><Icon name="chevron" class="back" /></button>
       <h2 class="cut">{{ heading }}</h2>
-      <button v-if="!rule && relation && !large" class="icon" aria-label="Reveal related fields" title="Reveal related fields" @click="emit('together')"><Icon name="together" /></button>
+      <button v-if="!rule && !condition && relation && !large" class="icon" aria-label="Reveal related fields" title="Reveal related fields" @click="emit('together')"><Icon name="together" /></button>
       <button class="icon" :aria-expanded="large" :aria-label="large ? 'Collapse the card' : 'Expand the card'" :title="large ? 'Collapse' : 'Expand'" @click="large = !large"><Icon :name="large ? 'smaller' : 'larger'" /></button>
       <button class="icon" aria-label="Close the card" title="Close" @click="emit('close')"><Icon name="close" /></button>
     </header>
     <div ref="box" class="content" tabindex="-1">
       <RuleForm v-if="rule" :at="rule" :write @cancel="emit('cancel')" @pick="emit('pick', $event)" />
+      <ConditionForm v-else-if="condition" :at="condition" :write="writeCondition" @cancel="emit('cancel')" @pick="emit('pick', $event)" />
       <template v-else-if="!relation && note">
         <p>{{ note.text }}</p>
         <div v-if="left" class="foot"><button class="bordered" @click="emit('change')">Change this rule</button><button class="bordered" @click="emit('fill')">No longer leave it out</button></div>
       </template>
-      <ol v-else-if="!relation && branches" class="choice" aria-label="Branches, of which one is used">
+      <template v-else-if="!relation && branches"><ol class="choice" aria-label="Branches, of which one is used">
         <li v-for="b in branches" :key="b.relation.id"><button @click="pick(b.relation.id)"><strong class="word">{{ b.word }}</strong> {{ b.test }} → {{ b.text }}</button></li>
       </ol>
+      <div class="foot"><button class="bordered" @click="emit('other')">Fill it in other cases</button></div></template>
       <ul v-else-if="!relation" class="choice">
         <li v-for="r in relations" :key="r.id"><button @click="pick(r.id)"><strong>{{ titleOf(r) }}</strong> <span class="muted">{{ fieldName(r.target).field.split(' / ').at(-1) }}</span> {{ textOf(r) }}</button></li>
       </ul>
@@ -109,6 +115,14 @@ async function give(f: Finding) { wrong.value = await accept(f, reason.value) ??
           <h3>In the file</h3>
           <pre tabindex="0" role="region" aria-label="The operation in the file">{{ JSON.stringify(about.source, null, 2) }}</pre>
         </template>
+        <div v-if="around" class="foot">
+          <button v-if="!around.length" class="bordered" title="Use this rule only when a test is true" @click="emit('condition')">Only when…</button>
+          <template v-for="(a, i) in around" :key="a.id">
+            <button class="bordered" @click="emit('condition', a.id)">{{ i === around.length - 1 ? 'Change the condition' : 'Change the outer condition' }}</button>
+            <button v-if="i === around.length - 1" class="bordered" @click="emit('uncondition', a.id)">Remove the condition…</button>
+          </template>
+          <button v-if="around.length && relation.kind !== 'use'" class="bordered" @click="emit('other')">Fill it in other cases</button>
+        </div>
         <div v-if="removal" class="foot">
           <button v-if="unchangeable === ''" class="bordered" @click="emit('change')">Change this rule</button>
           <button v-if="'edit' in removal" class="bordered" @click="emit('remove')">{{ removal.what }}</button>

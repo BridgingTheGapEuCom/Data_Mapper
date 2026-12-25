@@ -1,10 +1,13 @@
 <script setup lang="ts">
 // The rule of one field: a copy, a fixed value, a function or words. The file changes only when all of it is there.
-import { computed, nextTick, onMounted, reactive, ref, toRaw, useId, useTemplateRef } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, useId, useTemplateRef } from 'vue';
+import { plain } from '../plain';
 import { fallbackCases, functions, generated } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { cases } from '../../domain/describe';
 import type { Operand } from '../../domain/formats';
 import { inputLabels, operandText, ruleFunctions, type Draft, type RuleAt, type RuleKind } from '../../domain/ruleEdit';
+import AboutValues from './AboutValues.vue';
+import TestEditor from './TestEditor.vue';
 import LiteralInput from './LiteralInput.vue';
 import ValueInput from './ValueInput.vue';
 
@@ -44,12 +47,6 @@ async function less(list: unknown[], i: number, button: string) {
   await nextTick();
   root.value!.querySelector<HTMLElement>(button)?.focus();
 }
-/** A name for a value of a rule in words. It follows the choice until it is written by hand. */
-function named(a: Draft['about'][number], o: Operand | undefined) {
-  const auto = (x?: Operand) => x?.from ? text(x).split('.').at(-1)! : '';
-  if (!a.name || a.name === auto(a.value)) a.name = auto(o);
-  a.value = o;
-}
 const unhappy: Record<string, string> = { onNoMatch: 'If nothing matches', onInvalid: 'If it is invalid', onOutOfRange: 'If there is no such item' };
 const notes = computed(() => info.value?.options?.filter(o => unhappy[o]) ?? []);
 const isLiteral = (v: unknown): v is { literal: unknown } => Boolean(v) && typeof v === 'object' && 'literal' in v!;
@@ -58,14 +55,14 @@ const setAnswer = (o: string, v: string) => { d.options[o] = v === '' ? undefine
 const when = computed(() => [d.options.when ?? []].flat() as string[]);
 const toggle = (c: string, on: boolean) => { d.options.when = on ? fallbackCases.filter(x => x === c || when.value.includes(x)) : when.value.filter(x => x !== c); };
 
+const branch = computed(() => at.cases.find(c => c.key === d.when));
+
 let busy = false;
 async function submit() {
   if (busy) return;
   busy = true;
-  problem.value = await write(structuredClone(plain(d))).finally(() => { busy = false; }) ?? '';
+  problem.value = await write(plain(d)).finally(() => { busy = false; }) ?? '';
 }
-/** Without the proxies that watch the form. */
-const plain = (x: Draft): Draft => { const go = (v: unknown): unknown => { v = toRaw(v); return Array.isArray(v) ? v.map(go) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, y]) => [k, go(y)])) : v; }; return go(x) as Draft; };
 </script>
 <template>
   <form ref="root" class="rule" @submit.prevent="submit" @keydown.esc.stop="emit('cancel')">
@@ -118,19 +115,16 @@ const plain = (x: Draft): Draft => { const go = (v: unknown): unknown => { v = t
     </template>
     <template v-else-if="d.kind === 'words'">
       <label :for="`${id}-text`">Rule</label><textarea :id="`${id}-text`" v-model="d.text" rows="3" />
-      <div class="inputs">
-        <p v-if="!d.about.length" class="muted">Add the fields that the text is about, so that they stay visible as connections.</p>
-        <fieldset v-for="(a, i) in d.about" :key="i" class="line">
-          <legend class="hidden">Value {{ i + 1 }}</legend>
-          <ValueInput :model-value="a.value" :label="`Value ${i + 1}`" :fixed="a.value && 'literal' in a.value ? {} : undefined" :readable="at.readable" :text @update:model-value="named(a, $event)" @pick="emit('pick', $event)" />
-          <label :for="`${id}-about-${i}`">Its name</label><input :id="`${id}-about-${i}`" v-model="a.name" type="text" autocomplete="off" spellcheck="false" />
-          <button class="bordered less" type="button" :aria-label="`Remove value ${i + 1}`" @click="less(d.about, i, '.more')">Remove</button>
-        </fieldset>
-        <button class="bordered more" type="button" @click="more(d.about, { name: '' }, '.line')">Add value</button>
-      </div>
+      <AboutValues v-model="d.about" :readable="at.readable" :text @pick="emit('pick', $event)" />
     </template>
     <template v-else><label :for="`${id}-reason`">Reason</label><textarea :id="`${id}-reason`" v-model="d.reason" rows="2" /></template>
 
+    <template v-if="d.kind !== 'omit' && !at.operation">
+      <label :for="`${id}-when`">When</label>
+      <select :id="`${id}-when`" v-model="d.when"><option v-if="at.partly" value="" disabled>Choose the case</option><option v-else value="">Always</option><option v-if="!at.partly" value="new">Only when…</option><option v-for="c in at.cases" :key="c.key" :value="c.key">{{ c.label }}</option></select>
+      <TestEditor v-if="d.when === 'new' || branch?.test" v-model="d.test" :readable="at.readable" :text @pick="emit('pick', $event)" />
+      <p v-if="branch?.fewer" class="note">What is under “otherwise” now then applies in fewer cases: {{ branch.fewer.join(', ') }}.</p>
+    </template>
     <template v-if="d.kind !== 'omit'"><label :for="`${id}-about`">Description</label><input :id="`${id}-about`" v-model="d.description" type="text" autocomplete="off" placeholder="Optional, for the developer" /></template>
     <p v-if="problem" class="wrong" role="alert">{{ problem }}</p>
     <div class="buttons"><button class="bordered" type="submit">{{ at.operation || at.draft.kind === 'omit' ? 'Change rule' : 'Add rule' }}</button><button class="bordered" type="button" @click="emit('cancel')">Cancel</button></div>
@@ -142,7 +136,7 @@ const plain = (x: Draft): Draft => { const go = (v: unknown): unknown => { v = t
 label { color: var(--muted); padding-top: 4px; }
 select, textarea, .rule > input, .line > input { width: 100%; }
 textarea { resize: vertical; }
-.inputs, fieldset, .wrong, .buttons { grid-column: 1 / -1; }
+.inputs, fieldset, .wrong, .note, .buttons { grid-column: 1 / -1; }
 .inputs { display: grid; gap: 8px; }
 .inputs > button { justify-self: start; }
 fieldset:not(.line) { grid-template-columns: minmax(0, 1fr); }

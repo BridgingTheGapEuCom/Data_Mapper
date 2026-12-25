@@ -5,11 +5,11 @@ import type { Operand } from '../../domain/formats';
 import type { Readable } from '../../domain/ruleEdit';
 import LiteralInput from './LiteralInput.vue';
 
-const { label, readable, fixed, text } = defineProps<{ label: string; readable: Readable[]; /** The type of a fixed value, when one is possible. */ fixed?: { builtin?: string; values?: unknown[] }; text: (o: Operand) => string }>();
+const { label, readable, fixed, text, start = 'field' } = defineProps<{ /** What is offered first when nothing is chosen. */ start?: 'field' | 'fixed'; label: string; readable: Readable[]; /** The type of a fixed value, when one is possible. */ fixed?: { builtin?: string; values?: unknown[] }; text: (o: Operand) => string }>();
 const model = defineModel<Operand | undefined>({ required: true });
 const emit = defineEmits<{ pick: [done: (o: Operand) => void] }>();
 const MOST = 60, id = useId(), input = useTemplateRef('input'), list = useTemplateRef('list');
-const isFixed = ref(Boolean(model.value && 'literal' in model.value));
+const isFixed = ref(model.value ? 'literal' in model.value : start === 'fixed');
 const typed = ref<string>(), active = ref(0), open = ref(false);
 const shown = computed(() => typed.value ?? (model.value && !('literal' in model.value) ? text(model.value) : ''));
 const matches = computed(() => { const parts = (typed.value ?? '').toLowerCase().split(/[\s.]+/).filter(Boolean); return readable.filter(r => parts.every(p => r.label.toLowerCase().includes(p))); });
@@ -35,7 +35,7 @@ defineExpose({ focus: () => input.value?.focus() });
   <div class="value">
     <div class="row">
       <select v-if="fixed" class="kind" :aria-label="`Sort of ${label.toLowerCase()}`" :value="isFixed ? 'fixed' : 'field'" @change="change"><option value="field">Field</option><option value="fixed">Fixed</option></select>
-      <LiteralInput v-if="isFixed" :id="id" :builtin="fixed?.builtin" :values="fixed?.values" :model-value="model?.literal" @update:model-value="model = $event === undefined ? undefined : { literal: $event }" />
+      <LiteralInput v-if="isFixed" :id="id" :key="`${fixed?.builtin} ${Boolean(fixed?.values)}`" :builtin="fixed?.builtin" :values="fixed?.values" :model-value="model?.literal" @update:model-value="model = $event === undefined ? undefined : { literal: $event }" />
       <template v-else>
         <input :id="id" ref="input" type="text" role="combobox" autocomplete="off" spellcheck="false" aria-autocomplete="list" :aria-expanded="open" :aria-controls="open ? `${id}-list` : undefined" :aria-activedescendant="open && matches.length ? `${id}-${active}` : undefined" placeholder="Write part of a name" :value="shown" :title="shown" @input="typed = ($event.target as HTMLInputElement).value; show()" @click="show" @keydown="key" @blur="close" />
         <button class="bordered" type="button" :aria-label="`Pick ${label.toLowerCase()} in a schema`" title="Choose the field in a schema" @click="emit('pick', o => { model = o; })">Pick</button>

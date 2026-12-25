@@ -119,6 +119,7 @@ A condition is shown as one operation with its branches.
 - **Connect two fields** by dragging one onto the other. Or select one, choose **Map to another field**, and click the second or press Enter on it. The order does not matter.
 - **Two lists of objects** make a loop. Map the lists first, and then the fields inside them.
 - **Write a rule** for a selected field that nothing fills. **Filled with** says how: a copy of a field, a fixed value, a function, words, or left out on purpose with a reason. **Change this rule** in the card of a rule opens the same form.
+- **Conditions** are described below.
 - **Accept…** beside a warning in a card records why it is right. **No longer accept** takes that back.
 - **Remove** an operation with the button in its card. The button says what goes with it.
 
@@ -138,6 +139,18 @@ In the form, write part of a name to find a value that can be read there, or cho
 While you drag, a message says whether the fields can be connected, or why not. A mapping that would add an error is refused. One that only adds a warning is made, and the warning is shown. When a value can be read in several ways, the application asks which one you mean.
 
 A mapping that is used in several places is changed only after a question that says in how many.
+
+### Conditions
+
+| To | Use |
+| --- | --- |
+| Fill a field only in some cases | **When** in the form of a new rule: **Only when…**, or a branch of a condition that is there |
+| Put a condition around a rule | **Only when…** in its card |
+| Say what happens otherwise | **Fill it in other cases** in the card, and then **When** |
+| Change the tests or the description | **Change the condition** in the card. It names the fields that the condition decides about. |
+| Take the condition away | **Remove the condition…** in the card. A question asks whether its rules stay. |
+
+A test compares two values, checks whether a field is there, or is written in words. **All of these** and **Any of these** combine tests, also inside each other. Removing the rule of one branch does not change when the others apply.
 
 ## Exploring schemas
 
@@ -194,7 +207,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 ## Not possible yet
 
-- **Mappings:** conditions, named values, reused mappings, copies of several fields, and functions that make lists (`find`, `filter`, `split`, `flatten`, `group`) are shown, but have to be written in the file. The same goes for adding an input to a mapping that is there.
+- **Mappings:** named values, reused mappings, copies of several fields, and functions that make lists (`find`, `filter`, `split`, `flatten`, `group`) are shown, but have to be written in the file. The same goes for adding an input to a mapping that is there.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** OpenAPI, XSD and JSON Schema.

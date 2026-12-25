@@ -2,12 +2,13 @@ import type { JSONPath } from 'jsonc-parser';
 import { functions, type Finding, type ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { refuse, Refusal } from './change';
 import type { Relation } from './connections';
-import { findingText } from './describe';
+import { conditionText, findingText } from './describe';
 import { added, ends, freeId, goalOf, listAround, listAt, look, operationsAt, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
 import type { Omission, Operand, Operation, Type } from './formats';
 import { append, cut, put, update } from './json';
 import { lineage, type OperationList } from './lineage';
 import { checkUnit, folderOf, Schemas } from './project';
+import { conditionOf, emptyTest, namedInputs, type TestDraft } from './tests';
 import { typeOf } from './tree';
 
 // A rule for one field, while it is being written. The form changes a draft; the file changes only when all of it is
@@ -32,24 +33,33 @@ export interface Draft {
   about: { name: string; value?: Operand }[];
   /** For a field that is left out on purpose. */
   reason: string;
+  /** When a new rule applies: always, "new" for a condition of its own, or the key of a case. */
+  when: string;
+  test: TestDraft;
 }
+
+/** A branch of a condition that is there, in which a new rule can be put. */
+export interface Case { key: string; label: string; /** The branch does not exist yet and needs a test. */ test?: boolean; /** Fields that are then filled in fewer cases. */ fewer?: string[] }
 
 /** What is known about the field that is filled. */
 export interface FieldInfo { builtin?: string; list: boolean; object: boolean; nullable: boolean; /** The only values that are allowed. */ values?: unknown[] }
 /** A value that can be read at a place. */
-export interface Readable { key: string; label: string; detail: string; operand: Operand }
+export interface Readable { key: string; label: string; detail: string; operand: Operand; builtin?: string; values?: unknown[] }
 
-export interface RuleAt {
-  key: string;
+/** A place in a mapping, with what can be read there. */
+export interface Reading { key: string; list: OperationList; readable: Readable[]; names: Map<string, string> }
+
+export interface RuleAt extends Reading {
   found: Found;
-  list: OperationList;
   /** Of a rule that is there. */
   operation?: string;
   /** The target, relative to the loop around it. */
   goal: string[];
   field: FieldInfo;
-  readable: Readable[];
-  names: Map<string, string>;
+  /** The conditions that a new rule can use. */
+  cases: Case[];
+  /** The field is filled in other cases already, so this rule cannot always apply. */
+  partly: boolean;
   draft: Draft;
 }
 type Refused = { refused: string };
@@ -57,7 +67,7 @@ type Refused = { refused: string };
 /** The functions that make one value for a field. The others make lists and rows, which need a name. */
 export const ruleFunctions = ['concat', 'default', 'lookup', 'formatDate', 'toInteger', 'toString', 'multiply', 'itemAt', 'generate'];
 
-export const emptyDraft = (kind: RuleKind = 'copy'): Draft => ({ kind, description: '', function: '', inputs: {}, options: {}, table: [], text: '', about: [], reason: '' });
+export const emptyDraft = (kind: RuleKind = 'copy'): Draft => ({ kind, description: '', function: '', inputs: {}, options: {}, table: [], text: '', about: [], reason: '', when: '', test: emptyTest() });
 const listOf = <T>(x: T | T[] | undefined): T[] => x === undefined ? [] : [x].flat() as T[];
 const isObject = (x: unknown): x is Record<string, unknown> => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 
@@ -81,17 +91,19 @@ const KNOWN = new Set(['function', 'instruction', 'expression', 'literal', 'inpu
 
 // ---- where a rule is ----
 
-function fieldInfo(found: Found, target: string[], schemas: Schemas): FieldInfo {
-  const all = types(typeOf(found.mapping.output), target, schemas), l = look(all.at(-1), schemas), outer = look(all.at(-2) ?? typeOf(found.mapping.output), schemas);
-  let values: unknown[] | undefined, type = all.at(-1);
+/** The only values that a type allows, when it says so. */
+function valuesOf(type: Type | undefined, schemas: Schemas): unknown[] | undefined {
   for (const seen = new Set<string>(); type && 'ref' in type && !seen.has(type.ref.definition);) {
     seen.add(type.ref.definition);
-    const d = schemas.definition(type.ref.definition);
-    const only = d?.constraints?.find(c => c.kind === 'enum')?.value;
-    if (Array.isArray(only)) values ??= only;
+    const d = schemas.definition(type.ref.definition), only = d?.constraints?.find(c => c.kind === 'enum')?.value;
+    if (Array.isArray(only)) return only;
     type = d?.type;
   }
-  return { builtin: l.builtin, list: l.list, object: l.object, values, nullable: outer.definition ? elementsOf(schemas.definition(outer.definition)?.type, schemas).find(e => e.id === target.at(-1))?.nullable ?? false : false };
+  return undefined;
+}
+function fieldInfo(found: Found, target: string[], schemas: Schemas): FieldInfo {
+  const all = types(typeOf(found.mapping.output), target, schemas), l = look(all.at(-1), schemas), outer = look(all.at(-2) ?? typeOf(found.mapping.output), schemas);
+  return { builtin: l.builtin, list: l.list, object: l.object, values: valuesOf(all.at(-1), schemas), nullable: outer.definition ? elementsOf(schemas.definition(outer.definition)?.type, schemas).find(e => e.id === target.at(-1))?.nullable ?? false : false };
 }
 function elementsOf(type: Type | undefined, schemas: Schemas): { id: string; type: Type; nullable: boolean }[] {
   for (const seen = new Set<string>(); type && 'ref' in type;) {
@@ -102,12 +114,15 @@ function elementsOf(type: Type | undefined, schemas: Schemas): { id: string; typ
   return type && 'object' in type ? type.object.elements : [];
 }
 
+/** What the operations of a list can read. */
+export const readableAt = (place: Place, found: Found, list: OperationList, schemas: Schemas, names: ReadonlyMap<string, string>) => readableIn(checkUnit(place.project, place.unit).scopes.get(list.loop ?? found.mapping.id), schemas, names);
+
 /** Everything that can be read with these names. The types come from the checker, so that nothing is worked out twice. */
 function readableIn(scope: Record<string, ValueType> | undefined, schemas: Schemas, names: ReadonlyMap<string, string>): Readable[] {
   const out: Readable[] = [];
   function visit(type: ValueType, from: string, path: string[], seen: string[]) {
     const row = type && 'row' in type ? type.row : undefined, rows = type && 'array' in type && type.array.items && 'row' in type.array.items, l = type && !row && !rows ? look(type as Type, schemas) : undefined;
-    out.push({ key: [from, ...path].join('/'), label: operandText({ from, path }, names), detail: row ? 'row' : rows ? 'list of rows' : !l ? '' : `${l.list ? 'list of ' : ''}${l.object ? 'object' : l.builtin ?? 'unknown'}`, operand: { from, ...path.length && { path } } });
+    out.push({ key: [from, ...path].join('/'), label: operandText({ from, path }, names), detail: row ? 'row' : rows ? 'list of rows' : !l ? '' : `${l.list ? 'list of ' : ''}${l.object ? 'object' : l.builtin ?? 'unknown'}`, operand: { from, ...path.length && { path } }, ...l && !l.list && !l.object && { builtin: l.builtin, values: valuesOf(type as Type, schemas) } });
     if (row) { for (const [name, t] of Object.entries(row)) visit(t, `${from}.${name}`, path, seen); return; }
     let now = type as Type | null;
     // A definition that contains itself is followed once.
@@ -125,33 +140,64 @@ function readableIn(scope: Record<string, ValueType> | undefined, schemas: Schem
 /** "order.customer.name", as in the Mapping column. */
 export const operandText = (o: Operand, names: ReadonlyMap<string, string>) => 'literal' in o ? JSON.stringify(o.literal) : [o.from, ...(o.path ?? []).map(id => names.get(id) ?? id)].join('.');
 
+/** The list of operations that a rule is in: of its innermost loop, or of the mapping. */
+export function listOfRule(found: Found, relation: Relation): OperationList {
+  const lists: OperationList[] = [], id = relation.operations.at(-1);
+  lineage(found.mapping, found.doc.mappings, l => lists.push(l));
+  const loop = relation.operations.findLast(o => o !== id && spotOf(found.mapping.operations, o, [])?.op.forEach);
+  return lists.find(l => l.loop === loop)!;
+}
+/** The targets that operations fill, relative to the list that they are in. */
+export const targetsOf = (found: Found, operations: Operation[]) => [...new Map(lineage({ ...found.mapping, let: [], operations }, found.doc.mappings).map(l => [l.target.join('/'), l.target])).values()];
+/** The names of these targets, without those inside one of the others. */
+export const fieldNames = (targets: string[][], names: ReadonlyMap<string, string>) => [...new Set(targets.filter(t => !targets.some(o => o.length < t.length && starts(t, o))).map(t => names.get(t.at(-1) ?? '') ?? 'the whole item'))];
+
+/** The branches in which this target can still be filled. When it is filled already, only those of the same conditions. */
+function casesFor(found: Found, list: OperationList, goal: string[], names: ReadonlyMap<string, string>, partly: boolean): Case[] {
+  const out: Case[] = [], own = list.loop ? spotOf(found.mapping.operations, list.loop, [])!.op.forEach!.operations : found.mapping.operations;
+  const fills = (ops: Operation[]) => targetsOf(found, ops).some(t => starts(t, goal) || starts(goal, t));
+  const visit = (ops: Operation[], outer: string, root: boolean) => {
+    for (const op of ops) {
+      if (!op.if || (root && partly && !fills([op]))) continue;
+      const all = [{ if: op.if, then: op.then ?? [] }, ...op.elseIf ?? []], text = (c: typeof op.if) => conditionText(c, names, o => operandText(o, names)), first = `${outer}if ${text(op.if)}`, rest = op.else ?? [];
+      const branch = (list: Operation[], i: number, label: string) => {
+        if (!fills(list)) out.push({ key: `in:${op.id}:${i}`, label });
+        visit(list, `${label}, `, false);
+      };
+      all.forEach((b, i) => branch(b.then, i, i ? `${first}: otherwise if ${text(b.if)}` : first));
+      branch(rest, all.length, `${first}: otherwise`);
+      out.push({ key: `next:${op.id}`, label: `${first}: otherwise when…`, test: true, ...rest.length && { fewer: fieldNames(targetsOf(found, rest), names) } });
+    }
+  };
+  visit(own, '', true);
+  return out;
+}
+
 /** Where a field gets its rule: a new one, or with "relation" the one that is there. */
 export function ruleAt(place: Place, key: string, relation?: Relation): RuleAt | Refused {
   const goal = goalOf(place, key);
   if (typeof goal === 'string') return { refused: goal };
   const { found, target } = goal, schemas = new Schemas(place.project, found.mapping.schemas, folderOf(found.path)), names = schemas.names(), name = (id: string) => names.get(id) ?? id;
-  const done = (list: OperationList, own: string[], draft: Draft, operation?: string): RuleAt => ({
-    key, found, list, operation, goal: own, names, draft, field: fieldInfo(found, target, schemas),
-    readable: readableIn(checkUnit(place.project, place.unit).scopes.get(list.loop ?? found.mapping.id), schemas, names),
+  const done = (list: OperationList, own: string[], draft: Draft, operation?: string, partly = false): RuleAt => ({
+    key, found, list, operation, goal: own, names, draft, partly, cases: operation === undefined ? casesFor(found, list, own, names, partly) : [], field: fieldInfo(found, target, schemas),
+    readable: readableAt(place, found, list, schemas, names),
   });
   if (relation) {
     const id = relation.operations.at(-1), spot = id === undefined ? undefined : spotOf(found.mapping.operations, id, []);
     if (!spot) return { refused: 'This rule belongs to a reused mapping. Open that mapping to change it' };
-    const draft = draftOf(spot.op), lists: OperationList[] = [];
+    const draft = draftOf(spot.op);
     if (!draft) return { refused: 'This sort of rule cannot be changed here yet' };
-    lineage(found.mapping, found.doc.mappings, l => lists.push(l));
-    const loop = relation.operations.findLast(o => o !== id && spotOf(found.mapping.operations, o, [])?.op.forEach);
-    return done(lists.find(l => l.loop === loop)!, spot.op.map?.target ?? spot.op.transform?.target ?? [], draft, id);
+    return done(listOfRule(found, relation), spot.op.map?.target ?? spot.op.transform?.target ?? [], draft, id);
   }
   if (!target.length) return { refused: 'Choose a field, not a whole part' };
-  const left = omissionOf(found, target);
-  const taken = left ? undefined : takenBy(found, target, name), around = taken ? undefined : listAround(found, target, schemas, name);
+  const left = omissionOf(found, target), here = lineage(found.mapping, found.doc.mappings).filter(l => l.target.join('/') === target.join('/')), partly = here.length > 0 && here.every(l => l.conditional && l.kind !== 'use');
+  const taken = left || partly ? undefined : takenBy(found, target, name), around = taken ? undefined : listAround(found, target, schemas, name);
   if (taken || typeof around !== 'object') return { refused: taken ?? around as string };
-  return done(around.list, target.slice(around.depth), left ? { ...emptyDraft('omit'), reason: left.entry.reason } : emptyDraft());
+  return done(around.list, target.slice(around.depth), left ? { ...emptyDraft('omit'), reason: left.entry.reason } : emptyDraft(), undefined, partly);
 }
 
 /** The values that a field in a schema stands for here. Usually there is one. */
-export function readAs(place: Place, at: RuleAt, key: string): { options: { name: string; operand: Operand }[] } | Refused {
+export function readAs(place: Place, at: Reading, key: string): { options: { name: string; operand: Operand }[] } | Refused {
   const e = ends(place, key, at.key);
   if (typeof e === 'string') return { refused: e };
   const ways = waysTo(at.list.scope, e.inputs, e.source), known = new Set(at.readable.map(r => r.key));
@@ -170,10 +216,7 @@ function calculationOf(d: Draft, old: Record<string, unknown> | undefined): Reco
   if (d.kind === 'value') return { literal: d.literal === undefined ? refuse('Write the value') : d.literal };
   if (d.kind === 'words') {
     if (!d.text.trim()) refuse('Write the rule');
-    const names = d.about.map(a => a.name.trim());
-    if (names.some(n => !n)) refuse('Give each value a name, so that the text can mention it');
-    if (new Set(names).size < names.length) refuse('Two values have the same name');
-    const inputs = Object.fromEntries(d.about.map((a, i) => [names[i], a.value ?? refuse(`Choose what "${names[i]}" is`)]));
+    const inputs = namedInputs(d.about);
     return { instruction: d.text === old?.instruction ? d.text : d.text.trim(), ...(d.about.length || old?.inputs !== undefined) && { inputs } };
   }
   const f = functions[d.function] ?? refuse('Choose a function'), before = old?.function === d.function ? old : undefined, was = isObject(before?.inputs) ? before.inputs : {};
@@ -213,10 +256,27 @@ function operationOf(d: Draft, at: RuleAt, old: Operation | undefined, id: strin
   return sorted(old, { id, ...description !== undefined && { description }, ...body, ...rest }) as unknown as Operation;
 }
 
+/** The text with a new operation, always or in one case only. */
+function putIn(text: string, found: Found, at: RuleAt, d: Draft, op: Operation, condition: string): string {
+  const list = listAt(found, at.list), [sort, id, branch] = d.when.split(':');
+  if (!d.when) return at.partly ? refuse('This field is filled in other cases already. Choose when this rule applies') : append(text, list, op);
+  if (sort === 'new') return append(text, list, { id: condition, if: conditionOf(d.test), then: [op] });
+  const spot = spotOf(found.mapping.operations, id, operationsAt(found));
+  if (!spot?.op.if) return refuse('This condition is not there any more');
+  const { elseIf = [] } = spot.op, order = ['id', 'description', 'if', 'then', 'elseIf', 'else'];
+  if (sort === 'next') {
+    const next = { if: conditionOf(d.test), then: [op] };
+    return elseIf.length ? append(text, [...spot.at, 'elseIf'], next) : put(text, spot.at, 'elseIf', [next], order);
+  }
+  const i = Number(branch);
+  if (i > elseIf.length) return spot.op.else?.length ? append(text, [...spot.at, 'else'], op) : put(text, spot.at, 'else', [op], order);
+  return append(text, [...spot.at, ...i ? ['elseIf', i - 1] : [], 'then'], op);
+}
+
 export type Written = Refused | { edit: Edit; warnings: Finding[] };
 
 /** The checker decides: a rule that would add an error is not made, and the first reason is given. */
-function checked(place: Place, at: Pick<RuleAt, 'names'>, edit: Edit): Written {
+export function checked(place: Place, at: Pick<RuleAt, 'names'>, edit: Edit): Written {
   const { errors, warnings } = added(place, edit);
   return errors.length ? { refused: findingText(errors[0], at.names) } : { edit, warnings };
 }
@@ -242,7 +302,7 @@ export function writeRule(place: Place, at: RuleAt, d: Draft): Written {
       return checked(place, at, edit(owner.notMapped?.length ? append(text, [...list, 'notMapped'], entry) : put(text, list, 'notMapped', [entry], [...Object.keys(owner), 'notMapped'])));
     }
     const id = freeId(place.project, path, field), base = left ? withoutOmission(text, left) : text;
-    return checked(place, at, edit(append(base, listAt(found, at.list), operationOf(d, at, undefined, id)), id));
+    return checked(place, at, edit(putIn(base, found, at, d, operationOf(d, at, undefined, id), freeId(place.project, path, `${field} condition`)), id));
   } catch (e) {
     if (e instanceof Refusal) return { refused: e.message };
     throw e;
