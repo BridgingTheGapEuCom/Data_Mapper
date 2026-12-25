@@ -64,7 +64,7 @@ describe('every line of the tables, in', () => {
       return [k, { ...base, [k]: value }, expect.anything(), [`lost! no-${k}`]];
     }),
     ['if, then and else', { type: 'string', if: {}, then: {}, else: {} }, 'string', ['lost! no-else', 'lost! no-if', 'lost! no-then']], ['a remark', { type: 'string', title: 'x', $comment: 'x', examples: ['x'], deprecated: true }, 'string', Array(4).fill('lost remark')],
-    ['a moving reference', { $dynamicRef: '#x' }, undefined, ['blocking dynamic']],
+    ['a moving reference to nothing', { $dynamicRef: '#x' }, undefined, ['blocking missing-definition']],
   ])('%s', async (_, schema, type, notes) => {
     const text = typeof schema === 'string' ? `{"$schema":"${NOW}","type":"object","properties":{"f":${schema}}}` : { $schema: NOW, ...obj({ f: schema }) }, { conversion: c } = await read(text);
     expect(codes(c)).toEqual([...notes].sort());

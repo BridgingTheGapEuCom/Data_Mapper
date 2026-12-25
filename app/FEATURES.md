@@ -247,7 +247,7 @@ These are the first two of five steps, see the [design](./PLAN_5_DESIGN.md). For
 
 **Import**, beside **New schema**, opens a tab.
 
-1. Choose a file and the files that it refers to, or their folder. A missing file is named. Nothing is downloaded.
+1. Choose a file and the files that it refers to, or their folder. A missing file is named. Nothing is downloaded. References can use a path, a name (`#address`) or an address (`$id`).
 2. Choose what to take over. What it uses comes with it.
 3. Look at the result and the report. Each entry leads to its field. If a field can be of several kinds, such as a text or an object, choose one in the report.
 4. **Import** adds the schema and its originals as one step, which undo takes back. **Save** writes them.

@@ -1,5 +1,6 @@
-import { isObject } from './read';
+import { isObject, step } from './read';
 import { Blocked } from './report';
+import type { Area, Reference } from './sources';
 
 // What the drafts of JSON Schema have in common, and where they differ.
 
@@ -21,10 +22,13 @@ export const LISTS = ['$defs', 'definitions'];
 /** Says something about the file or for a reader, and nothing about a message. */
 export const REMARKS = ['title', '$comment', 'examples', 'example', 'deprecated', 'contentMediaType', 'contentSchema', '$vocabulary'];
 export const ADDRESS = ['$schema', '$id', 'id', '$anchor'];
+/** Give a place a name, so that a reference finds it. */
+export const NAMES = ['$anchor', '$dynamicAnchor', '$recursiveAnchor'];
+export const REFERENCES = ['$ref', '$dynamicRef', '$recursiveRef'];
 /** The first and the last draft that knows a keyword. A validator ignores it in another one. */
 const KNOWN: Record<string, [Draft, Draft?]> = {
   const: [6], contains: [6], propertyNames: [6], examples: [6], if: [7], then: [7], else: [7], readOnly: [7], writeOnly: [7], contentEncoding: [7], contentMediaType: [7],
-  dependentRequired: [2019], dependentSchemas: [2019], minContains: [2019], maxContains: [2019], unevaluatedProperties: [2019], unevaluatedItems: [2019], deprecated: [2019], $anchor: [2019], $recursiveRef: [2019, 2019],
+  dependentRequired: [2019], dependentSchemas: [2019], minContains: [2019], maxContains: [2019], unevaluatedProperties: [2019], unevaluatedItems: [2019], deprecated: [2019], $anchor: [2019], $recursiveAnchor: [2019, 2019], $recursiveRef: [2019, 2019],
   prefixItems: [2020], $dynamicRef: [2020], $dynamicAnchor: [2020], additionalItems: [4, 2019], dependencies: [4, 7],
 };
 export const means = (key: string, draft: Draft) => { const k = Object.hasOwn(KNOWN, key) ? KNOWN[key] : undefined; return !k || (draft >= k[0] && draft <= (k[1] ?? 2020)); };
@@ -45,11 +49,15 @@ export const says = (s: Record<string, unknown>) => Object.keys(s).some(k => RUL
 
 /** Says that a file means the same in every draft. */
 export function sameInAll(value: unknown): boolean {
-  let same = true;
-  visit(value, s => {
+  let same = true, addresses = false, refers = false;
+  visit(value, (s, at) => {
+    const id = at.length ? [s.$id, s.id].find(x => typeof x === 'string') as string | undefined : undefined;
+    if (id && !id.startsWith('#')) addresses = true;
+    if (typeof s.$ref === 'string') refers = true;
+    if (NAMES.some(k => Object.hasOwn(s, k)) || (id && /^#[^/]/.test(id))) same = false;
     if (Object.keys(s).some(k => Object.hasOwn(KNOWN, k) && !REMARKS.includes(k) && !ADDRESS.includes(k)) || 'exclusiveMinimum' in s || 'exclusiveMaximum' in s || Array.isArray(s.items) || (typeof s.$ref === 'string' && Object.keys(s).some(k => k !== '$ref' && RULES.has(k)))) same = false;
   });
-  return same;
+  return same && !(addresses && refers);
 }
 /** Visits every object that can be a schema, also in files that have another structure around them. */
 export function visit(value: unknown, see: (schema: Record<string, unknown>, pointer: string[]) => void) {
@@ -59,4 +67,34 @@ export function visit(value: unknown, see: (schema: Record<string, unknown>, poi
     if (isObject(o.x) && !o.named) see(o.x, o.at);
     for (const [k, v] of Object.entries(o.x)) if (typeof v === 'object' && v !== null && (o.named || !DATA.includes(k))) open.push({ x: v, named: !o.named && isObject(v) && MAPS.includes(k), at: [...o.at, k] });
   }
+}
+
+export function references(value: unknown): Reference[] {
+  const all: Reference[] = [];
+  visit(value, (s, at) => { for (const k of REFERENCES) { const reference = s[k]; if (typeof reference === 'string') all.push({ reference, at: at.map(step).join('') }); } });
+  return all;
+}
+
+/** The parts of a file that have an address of their own, and the names in them. How both are written depends on the draft. Without one, every way counts. */
+export function areas(value: unknown, fallback?: Draft): Area[] {
+  const all = new Map<string, Area>();
+  visit(value, (s, at) => {
+    const root = !at.length, text = (k: string) => typeof s[k] === 'string' ? s[k] as string : undefined;
+    if (!root && !['$id', 'id', ...NAMES].some(k => Object.hasOwn(s, k))) return;
+    const pointer = at.map(step).join('');
+    let around: Area | undefined, unknown: Blocked | undefined;
+    for (let p = pointer; p && !around; ) { p = p.slice(0, p.lastIndexOf('/')); around = all.get(p); }
+    let draft = around?.draft ?? fallback;
+    if (root || text('$id') || text('id')) try { draft = draftOf(s) ?? draft; } catch (e) { if (!(e instanceof Blocked)) throw e; unknown = e; }
+    // Beside a reference, the older drafts ignore everything. For the file itself, its address is still the only one that it has.
+    const id = root ? text('$id') ?? text('id') : draft && draft <= 7 && '$ref' in s ? undefined : draft === 4 ? text('id') : draft ? text('$id') : text('$id') ?? text('id'), [address, ...rest] = (id ?? '').split('#'), name = rest.join('#');
+    const area = root || address || !around ? { pointer, ...address && { id: address }, names: new Map<string, string[]>(), moving: new Set<string>(), draft, unknown } : around;
+    all.set(area.pointer, area);
+    const called = (n: string | undefined) => { if (n && !area.names.get(n)?.includes(pointer)) area.names.set(n, [...area.names.get(n) ?? [], pointer]); };
+    if ((!draft || draft <= 7) && !name.startsWith('/')) { let n = name; try { n = decodeURIComponent(name); } catch { /* It stays as it is written. */ } called(n); }
+    if (!draft || draft >= 2019) called(text('$anchor'));
+    if (!draft || draft === 2020) { const n = text('$dynamicAnchor'); called(n); if (n) area.moving.add(n); }
+    if (draft === 2019 && s.$recursiveAnchor === true && pointer === area.pointer) area.moving.add('');
+  });
+  return all.size ? [...all.values()] : [{ pointer: '', names: new Map(), moving: new Set(), draft: fallback }];
 }

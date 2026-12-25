@@ -19,7 +19,7 @@ export class Random {
 let count = 0;
 /** Says of each message if a schema allows it. */
 export async function judge(schema: unknown, messages: unknown[], ref = ''): Promise<boolean[]> {
-  const id = `https://random.test/${++count}.json`;
+  const own = schema as { $id?: string; id?: string }, id = own?.$id ?? own?.id ?? `https://random.test/${++count}.json`;
   registerSchema(schema as SchemaObject, id);
   try { const check = await validate(`${id}${ref}`); return messages.map(m => check(m as never).valid); } finally { unregisterSchema(id); }
 }

@@ -14,6 +14,8 @@ const TYPES: Record<string, Record<string, unknown>> = {
 const LENGTHS = ['minLength', 'maxLength'], AMOUNTS = ['minimum', 'maximum'], NOT_NULL = ['string', 'number', 'boolean', 'object', 'array'];
 type Schema = Record<string, unknown>;
 
+/** A reference is an address, so a space and other special signs in a name are written as codes. */
+const refTo = (name: string) => `#/$defs${encodeURI(step(name)).replaceAll('#', '%23')}`;
 export function write(doc: UdmDocument, start: string | undefined, report: Report): string {
   const model = new SchemaModel(doc), all = new Map(doc.definitions.map(d => [d.id, d])), made = new Map<string, unknown>(), wanted: Definition[] = [], listed = new Set<Definition>(), language = languageOf(doc.source?.format);
   const add = (d: Definition) => { if (!listed.has(d)) { listed.add(d); wanted.push(d); } };
@@ -31,7 +33,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     if ('ref' in t) {
       const d = all.get(t.ref?.definition);
       if (!d) throw new Blocked('missing-definition', 'Its type is not in this schema');
-      if (d.name) { add(d); return { $ref: `#/$defs${step(d.name)}` }; }
+      if (d.name) { add(d); return { $ref: refTo(d.name) }; }
       if (inside.includes(d.id)) throw new Blocked('circle', 'It contains itself, and has no name to refer to');
       return definition(d, look.place.external!.pointer, [...inside, d.id]);
     }
@@ -137,6 +139,6 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   }
   return `${JSON.stringify({
     $schema: DRAFT, $comment: `Generated from "${doc.name ?? doc.id}" ${doc.version}. Not the original contract.`,
-    ...first && { $ref: `#/$defs${step(first.name!)}` }, $defs: Object.fromEntries(made),
+    ...first && { $ref: refTo(first.name!) }, $defs: Object.fromEntries(made),
   }, null, 2)}\n`;
 }

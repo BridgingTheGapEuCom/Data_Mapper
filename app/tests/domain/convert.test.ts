@@ -138,7 +138,7 @@ describe('references between files', () => {
   test.each([
     ['b.json#/$defs/T', 'missing-file'], ['#/$defs/None', 'missing-definition'], ['#/$defs/toString', 'missing-definition'], ['#/constructor', 'missing-definition'],
     ['https://example.test/b.json', 'not-fetched'], ['file:///etc/passwd', 'unsafe-reference'], ['/etc/passwd', 'unsafe-reference'], ['C:\\b.json', 'unsafe-reference'], ['C:/b.json', 'unsafe-reference'],
-    ['..\\b.json', 'unsafe-reference'], ['../b.json', 'unsafe-reference'], ['%2e%2e/b.json', 'unsafe-reference'], ['//host/b.json', 'unsafe-reference'], ['%zz.json', 'bad-reference'], ['#name', 'bad-reference'], ['#/%zz', 'bad-reference'],
+    ['..\\b.json', 'unsafe-reference'], ['../b.json', 'unsafe-reference'], ['%2e%2e/b.json', 'unsafe-reference'], ['//host/b.json', 'unsafe-reference'], ['%zz.json', 'bad-reference'], ['#name', 'missing-definition'], ['#/%zz', 'bad-reference'],
   ])('%s is blocking and is never replaced', async (ref, code) => {
     const { conversion } = await run([file('a.json', main(ref))]);
     expect([conversion.result, blocking(conversion)]).toEqual([undefined, [code]]);

@@ -1,6 +1,6 @@
 import type { Definition, Element, ObjectType, Type } from '../formats';
 import { fileName } from '../project';
-import { ABOUT, CANNOT, LISTS, means, REMARKS, RULES, says, visit, type Draft, type Kind } from './jsonDrafts';
+import { ABOUT, CANNOT, LISTS, means, NAMES, REFERENCES, REMARKS, RULES, says, type Draft, type Kind } from './jsonDrafts';
 import { fromJson } from './pattern';
 import { isObject, step, steps } from './read';
 import { Blocked, LIMITS, type Look, type Place, type Report } from './report';
@@ -12,10 +12,12 @@ import type { Sources, Target } from './sources';
 type Limits = Map<string, unknown>;
 /** A schema at its place in a file. "mixed" is made here: the versions of one field in several alternatives. */
 interface Part { schema: unknown; place: string; pointer: string; mixed?: Part[][] }
-interface Where { label: string; path: string; /** The definition that holds an object which is found here. */ holder: string; udm: Place['udm']; depth: number; /** Inside alternatives, a reference is copied. */ copy?: boolean; inside: string[]; /** What is known about the kind of value from around the alternatives. */ base?: Set<Kind> }
+interface Where { label: string; path: string; /** The definition that holds an object which is found here. */ holder: string; udm: Place['udm']; depth: number; /** Inside alternatives, a reference is copied. */ copy?: boolean; /** What was copied on the way here, and how often. */ inside: Map<string, number>; /** What is known about the kind of value from around the alternatives. */ base?: Set<Kind>; /** It is a definition with this name already. */ name?: string }
 interface OneOf { kind: 'oneOf' | 'anyOf'; options: Part[][]; key?: string; place: Place }
 interface Flat { looks: { look: Look; schema: Record<string, unknown>; part: Part }[]; alternatives: OneOf[]; ref?: Target; description?: string }
-interface Solved { type: Type; limits: Limits; nullable: boolean; /** It is anything, so null needs no word where null is allowed, and one where it is not. */ any: boolean; description?: string; default?: unknown }
+interface Solved { type: Type; limits: Limits; nullable: boolean; /** It is anything, so null needs no word where null is allowed, and one where it is not. */ any: boolean; description?: string; default?: unknown; /** It contains itself, so it has to be a definition with a name. */ name?: string }
+/** What is being converted. "name" is there as soon as something in it leads back to it. */
+interface Working { where: Where; flat?: Flat; name?: string }
 interface Fields { properties: Map<string, Part[]>; required: Set<string>; composition: { kind: string; required: boolean; options: string[][] }[]; must: Set<string> }
 
 const KINDS: Record<string, Kind> = { string: 'string', integer: 'integer', number: 'decimal', boolean: 'boolean', object: 'object', array: 'array' };
@@ -32,8 +34,10 @@ function both(a: Set<Kind> | undefined, b: Set<Kind> | undefined): Set<Kind> | u
   const has = (s: Set<Kind>, k: Kind) => s.has(k) || (k === 'integer' && s.has('decimal'));
   return new Set([...a, ...b].filter(k => has(a, k) && has(b, k)));
 }
-/** If something in it is a reference. */
-const refers = (x: unknown) => { let found = false; visit(x, s => { if (typeof s.$ref === 'string') found = true; }); return found; };
+/** What a value is made of. The same parts always give the same result. */
+const keyOf = (parts: Part[]): string => [...new Set(parts.map(p => p.mixed ? `(${p.mixed.map(keyOf).join('|')})` : `${p.place}#${p.pointer}`))].sort().join(' & ');
+/** How often something can be copied into itself, before it is certain that this does not end. */
+const AGAIN = 3;
 
 const contradiction = () => new Blocked('contradiction', 'Its rules contradict each other, so nothing is allowed');
 
@@ -47,11 +51,14 @@ export class Reader {
   readonly definitions: Definition[] = [];
   private readonly known = new Map<string, string>();
   private readonly names = new Set<string>();
+  private readonly working = new Map<string, Working>();
   private readonly open: { target: Target; definition: Definition }[] = [];
   private readonly closed = new Map<string, number>();
   private readonly defaults: { element: Element; value: unknown; place: Place }[] = [];
   private readonly effective = new WeakMap<object, Record<string, unknown>>();
-  constructor(private readonly sources: Sources, private readonly report: Report, private readonly draft: (place: string) => Draft, private readonly picked: Record<string, number>, private readonly tops: Set<string>) {}
+  constructor(private readonly sources: Sources, private readonly report: Report, private readonly picked: Record<string, number>, private readonly tops: Set<string>) {}
+
+  private draft(p: Part): Draft { const a = this.sources.areaOf(p.place, p.pointer); if (a.unknown) throw a.unknown; return a.draft ?? 2020; }
 
   // ---- definitions ----
 
@@ -60,10 +67,7 @@ export class Reader {
     const key = `${target.place}#${target.pointer}`, there = this.known.get(key);
     if (there !== undefined) return there;
     const wanted = nameAt(target);
-    let name = wanted;
-    for (let n = 2; this.names.has(name); n++) name = `${wanted} ${n}`;
-    this.names.add(name);
-    const definition: Definition = { id: `def ${step(name)}`, name, type: { builtin: 'any' } };
+    const name = this.free(wanted), definition: Definition = { id: `def ${step(name)}`, name, type: { builtin: 'any' } };
     this.known.set(key, definition.id);
     if (name !== wanted) this.report.note({ outcome: 'approximated', code: 'renamed', text: `Two things are called "${wanted}". This one becomes "${name}".`, significant: false, ...this.at(target, name, { definition: definition.id }) });
     this.definitions.push(definition);
@@ -78,7 +82,7 @@ export class Reader {
       const { target, definition: d } = x, name = d.name!, place = this.at(target, name, { definition: d.id });
       this.report.attempt(place, () => {
         const part: Part = { schema: target.value, place: target.place, pointer: target.pointer };
-        const s = this.solve([part], { label: name, path: step(name), holder: d.id, udm: place.udm, depth: 0, inside: [] });
+        const s = this.solve([part], { label: name, path: step(name), holder: d.id, udm: place.udm, depth: 0, inside: new Map(), name });
         d.type = s.type;
         if (s.limits.size) d.constraints = [...s.limits].map(([kind, value]) => ({ kind, value }));
         const lost = (code: string, text: string, significant = false) => this.report.note({ outcome: 'lost', code, text, significant, ...place });
@@ -113,15 +117,32 @@ export class Reader {
     if (!isObject(p.schema)) return {};
     let e = this.effective.get(p.schema);
     if (!e) {
-      const draft = this.draft(p.place), old = draft <= 7 && typeof p.schema.$ref === 'string';
+      const draft = this.draft(p), old = draft <= 7 && typeof p.schema.$ref === 'string';
       e = Object.fromEntries(Object.entries(p.schema).filter(([k]) => means(k, draft) && (!old || k === '$ref' || !RULES.has(k))));
       this.effective.set(p.schema, e);
     }
     return e;
   }
-  private follow(p: Part, reference: unknown): Part | undefined {
+  /** What a reference means. */
+  private meant(p: Part, key: string, reference: string): Target {
+    if (key === '$recursiveRef' && reference !== '#') throw new Blocked('bad-reference', `"$recursiveRef" can only be "#", not "${reference}"`);
+    return key === '$ref' ? this.sources.target(p.place, p.pointer, reference) : this.sources.moving(p.place, p.pointer, reference);
+  }
+  private follow(p: Part, key: string): Part | undefined {
+    const reference = this.rules(p)[key];
     if (typeof reference !== 'string') return undefined;
-    try { const t = this.sources.target(p.place, reference); return { schema: t.value, place: t.place, pointer: t.pointer }; } catch (e) { if (e instanceof Blocked) return undefined; throw e; }
+    try { const t = this.meant(p, key, reference); return { schema: t.value, place: t.place, pointer: t.pointer }; } catch (e) { if (e instanceof Blocked) return undefined; throw e; }
+  }
+  /** Two schemas say the same. References are compared by what they lead to, because the same text can mean something else at another place. */
+  private alike(p: Part, q: Part): boolean {
+    if (p.mixed || q.mixed) return keyOf([p]) === keyOf([q]);
+    const to = (p: Part, at: string, k: string, x: string) => { try { const t = this.meant({ ...p, pointer: p.pointer + at }, k, x); return `${t.place}#${t.pointer}`; } catch (e) { if (e instanceof Blocked) return undefined; throw e; } };
+    const equal = (a: unknown, b: unknown, at: string): boolean => typeof a !== 'object' || typeof b !== 'object' || a === null || b === null ? a === b
+      : Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => {
+        const w = Object.hasOwn(b, k) ? (b as Record<string, unknown>)[k] : undefined;
+        return REFERENCES.includes(k) && typeof v === 'string' && typeof w === 'string' ? ((t = to(p, at, k, v)) => t !== undefined && t === to(q, at, k, w))() : equal(v, w, at + step(k));
+      });
+    return equal(p.schema, q.schema, '');
   }
   private children(p: Part, key: string): Part[] {
     const list = this.rules(p)[key];
@@ -145,11 +166,11 @@ export class Reader {
       const key = `${p.place}#${p.pointer}`, s = this.rules(p);
       if (p.schema === false) return false;
       if (seen.includes(key)) return undefined;
-      const inner = [...seen, key], target = this.follow(p, s.$ref), found: (boolean | undefined)[] = [];
+      const inner = [...seen, key], found: (boolean | undefined)[] = [];
       if (s.type !== undefined) found.push([s.type].flat().includes('null'));
       if (Array.isArray(s.enum)) found.push(s.enum.includes(null));
       if ('const' in s) found.push(s.const === null);
-      if (target) found.push(this.allowsNull([target], inner));
+      for (const k of REFERENCES) { const target = this.follow(p, k); if (target) found.push(this.allowsNull([target], inner)); }
       if (Array.isArray(s.allOf)) found.push(this.allowsNull(this.children(p, 'allOf'), inner));
       for (const k of ['oneOf', 'anyOf'] as const) if (Array.isArray(s[k]) && s[k].length) { const r = this.options(p, k).map(o => this.allowsNull([o], inner)); found.push(r.includes(true) ? true : r.every(x => x === false) ? false : undefined); }
       return found.includes(false) ? false : found.includes(true) ? true : undefined;
@@ -168,8 +189,7 @@ export class Reader {
       if (s.type !== undefined) result = both(result, new Set([s.type].flat().flatMap(t => typeof t === 'string' && Object.hasOwn(KINDS, t) ? [KINDS[t]] : [])));
       const values = 'const' in s ? [s.const] : Array.isArray(s.enum) ? s.enum : undefined;
       if (values) result = both(result, new Set(values.flatMap(v => { const k = kindOfValue(v); return k === 'integer' && [s.type].flat().includes('number') ? ['decimal'] : k ?? []; })));
-      const target = this.follow(p, s.$ref);
-      if (target) result = both(result, this.kinds([target], implied, inner));
+      for (const k of REFERENCES) { const target = this.follow(p, k); if (target) result = both(result, this.kinds([target], implied, inner)); }
       if (Array.isArray(s.allOf)) result = both(result, this.kinds(this.children(p, 'allOf'), implied, inner));
       for (const k of ['oneOf', 'anyOf'] as const) if (Array.isArray(s[k])) result = both(result, any(this.options(p, k).map(o => [o]), inner));
       if (implied && s.type === undefined && !values) { const about = new Set(Object.keys(s).flatMap(k => Object.hasOwn(ABOUT, k) ? [ABOUT[k]] : [])); if (about.size && !result) result = about; }
@@ -177,12 +197,13 @@ export class Reader {
     return result;
   }
   private isNull(o: Part[]): boolean {
-    return o.length === 1 && !o[0].mixed && (() => { const s = this.rules(o[0]), t = this.follow(o[0], s.$ref); return (s.type === 'null' || ('const' in s && s.const === null) || (Array.isArray(s.enum) && s.enum.length === 1 && s.enum[0] === null)) || (t !== undefined && t.pointer !== o[0].pointer && !this.rules(t).$ref && this.isNull([t])); })();
+    return o.length === 1 && !o[0].mixed && (() => { const s = this.rules(o[0]), t = REFERENCES.map(k => this.follow(o[0], k)).find(Boolean); return (s.type === 'null' || ('const' in s && s.const === null) || (Array.isArray(s.enum) && s.enum.length === 1 && s.enum[0] === null)) || (t !== undefined && t.pointer !== o[0].pointer && !REFERENCES.some(k => k in this.rules(t)) && this.isNull([t])); })();
   }
   private title(o: Part[]): string {
     const p = o[0], s = p && isObject(p.schema) ? p.schema : {};
     if (typeof s.title === 'string' && s.title.trim()) return s.title.trim();
-    if (typeof s.$ref === 'string') return s.$ref.split(/[/#]/).filter(Boolean).at(-1) ?? s.$ref;
+    const ref = REFERENCES.map(k => s[k]).find(x => typeof x === 'string') as string | undefined;
+    if (ref !== undefined) return ref.split(/[/#]/).filter(Boolean).at(-1) ?? ref;
     const own = isObject(s.properties) ? Object.keys(s.properties) : strings(s.required);
     return own?.length ? `with ${own.slice(0, 4).join(', ')}${own.length > 4 ? ' and more' : ''}` : 'const' in s ? JSON.stringify(s.const) : s.type !== undefined ? [s.type].flat().join(' or ') : 'another form';
   }
@@ -190,28 +211,26 @@ export class Reader {
   // ---- collecting ----
 
   private flatten(parts: Part[], w: Where): Flat {
-    const flat: Flat = { looks: [], alternatives: [] }, open = [...parts], followed = [...w.inside];
+    const flat: Flat = { looks: [], alternatives: [] }, open = [...parts], followed = new Map(w.inside);
     for (let p = open.shift(); p; p = open.shift()) {
       const place = this.at(p, w.label, w.udm);
       if (p.mixed) { flat.alternatives.push({ kind: 'anyOf', options: p.mixed, place }); continue; }
       if (p.schema === true) { this.report.preserved++; continue; }
       if (p.schema === false) throw new Blocked('nothing', 'Nothing is allowed here, so there is nothing to map');
       if (!isObject(p.schema)) throw new Blocked('not-a-schema', 'This is not a schema');
-      const look = this.report.look(p.schema, place), schema = this.rules(p), draft = this.draft(p.place), first = parts.includes(p);
-      look.skip(...LISTS, '$anchor', '$dynamicAnchor');
-      if (p.pointer === '') look.skip('$schema');
+      const look = this.report.look(p.schema, place), schema = this.rules(p), draft = this.draft(p), first = parts.includes(p);
+      look.skip(...LISTS, ...NAMES);
+      if (this.sources.areaOf(p.place, p.pointer).pointer === p.pointer) look.skip('$schema');
       for (const k of ['$id', 'id']) if (look.get(k) !== undefined) {
         const own = look.get(k);
         if (typeof own !== 'string') continue;
         if (own.startsWith('#')) look.skip(k);
-        else if (p.pointer !== '' && refers(p.schema)) throw new Blocked('own-address', 'This part of the file has an address of its own. References cannot be followed there yet.');
         else look.note(k, 'lost', 'address', 'UDM does not keep the address of a schema', false);
       }
       for (const k of Object.keys(p.schema)) if (!Object.hasOwn(schema, k)) {
         if (!means(k, draft)) look.note(k, 'lost', 'other-draft', `"${k}" means nothing in this draft`, false);
         else look.note(k, 'lost', 'beside-ref', `"${k}" beside "$ref" does not count in this draft`, false);
       }
-      for (const k of ['$dynamicRef', '$recursiveRef']) if (schema[k] !== undefined) throw new Blocked('dynamic', `"${k}" means something else depending on where it is used`);
       for (const k of REMARKS) look.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false);
       for (const k of Object.keys(schema).filter(k => k.startsWith('x-'))) look.note(k, 'lost', 'extension', `"${k}" is an addition to the standard`, false);
       if (typeof schema.description === 'string') { if (first && flat.description === undefined) { flat.description = schema.description; look.take('description'); } else look.note('description', 'lost', 'inner-description', 'Only the description of the field itself is kept', false); }
@@ -228,17 +247,19 @@ export class Reader {
         } else flat.alternatives.push({ kind, options: left, key, place });
       }
       flat.looks.push({ look, schema, part: p });
-      if (schema.$ref === undefined) continue;
-      if (typeof schema.$ref !== 'string') throw new Blocked('bad-reference', '"$ref" is not a text');
-      const target = this.sources.target(p.place, schema.$ref), key = `${target.place}#${target.pointer}`;
-      look.take('$ref');
+      for (const k of REFERENCES) {
+      if (!(k in schema)) continue;
+      if (typeof schema[k] !== 'string') throw new Blocked('bad-reference', `"${k}" is not a text`);
+      const target = this.meant(p, k, schema[k]), key = `${target.place}#${target.pointer}`, times = (followed.get(key) ?? 0) + 1;
+      look.take(k);
       // A reference alone stays a reference. With other rules beside it, what it leads to is copied.
       const alone = !w.copy && !flat.ref && !flat.alternatives.length && open.every(o => !o.mixed && isObject(o.schema) && !says(this.rules(o))) && flat.looks.every(l => l.look.rest().every(k => !RULES.has(k)));
       if (alone) { flat.ref = target; continue; }
-      if (followed.includes(key)) throw new Blocked('circle', 'It is made of itself, so it has no end');
-      followed.push(key);
+      if (times > AGAIN) throw new Blocked('circle', 'It is made of itself, so it has no end');
+      followed.set(key, times);
       this.report.note({ outcome: 'lost', code: 'copied', text: `What "${nameAt(target)}" says is copied here, because there is more than the reference`, significant: false, ...place });
       open.push({ schema: target.value, place: target.place, pointer: target.pointer });
+      }
     }
     w.inside = followed;
     return flat;
@@ -246,8 +267,28 @@ export class Reader {
 
   // ---- deciding ----
 
+  /** Something that contains itself refers to itself, instead of being copied without end. */
   private solve(parts: Part[], where: Where): Solved {
+    const key = keyOf(parts), around = this.working.get(key);
+    if (around?.flat && !where.copy) {
+      if (!around.name) {
+        const wanted = steps(around.where.path).at(-1)!;
+        around.name = this.free(wanted);
+        this.report.note({ outcome: 'approximated', code: 'recursive', text: `It contains itself, so it becomes a definition called "${around.name}"`, significant: false, ...this.at(parts[0].mixed ? { place: this.sources.main, pointer: '' } : parts[0], around.where.label, around.where.udm) });
+      }
+      const said = around.flat.looks.find(l => 'default' in l.schema);
+      return { type: { ref: { definition: around.where.holder } }, limits: new Map(), nullable: this.allowsNull(parts) === true, any: false, description: around.flat.description, default: said?.schema.default };
+    }
+    if (around || where.copy) return this.decide(parts, where);
+    const own: Working = { where, name: where.name };
+    this.working.set(key, own);
+    try { const r = this.decide(parts, where, own); return own.name ? { ...r, name: own.name } : r; } finally { this.working.delete(key); }
+  }
+  private free(wanted: string) { let name = wanted; for (let n = 2; this.names.has(name); n++) name = `${wanted} ${n}`; this.names.add(name); return name; }
+
+  private decide(parts: Part[], where: Where, own?: Working): Solved {
     const w = { ...where }, flat = this.flatten(parts, w), nullable = this.allowsNull(parts), { description } = flat;
+    if (own) own.flat = flat;
     if (flat.ref) return { type: { ref: { definition: this.definition(flat.ref) } }, limits: new Map(), nullable: nullable ?? !this.kinds(parts, true), any: ((k = this.kinds(parts, true)) => !k || ALL.every(x => k.has(x)))(), description, default: this.defaultOf(flat) };
     const note = (outcome: 'approximated' | 'lost', code: string, text: string, significant = true) => this.report.note({ outcome, code, text, significant, ...this.at(parts.find(p => !p.mixed) ?? flat.looks[0]?.part ?? { place: this.sources.main, pointer: '' }, w.label, w.udm) });
     let kinds = both(this.kinds(parts, false), w.base);
@@ -356,7 +397,7 @@ export class Reader {
         }
       }
       if (only === 'integer' || only === 'decimal') for (const [k, x, low] of [['minimum', 'exclusiveMinimum', true], ['maximum', 'exclusiveMaximum', false]] as const) {
-        const draft4 = this.draft(part.place) === 4, limit = number(k, isNumber), without = draft4 ? schema[x] === true ? limit : undefined : number(x, isNumber);
+        const draft4 = this.draft(part) === 4, limit = number(k, isNumber), without = draft4 ? schema[x] === true ? limit : undefined : number(x, isNumber);
         if (draft4 && typeof schema[x] === 'boolean' && (limit !== undefined || !schema[x])) look.skip(x);
         if (limit !== undefined && !(draft4 && without !== undefined)) { stricter(k, only === 'integer' ? low ? Math.ceil(limit) : Math.floor(limit) : limit, low); look.take(k); }
         if (without === undefined) continue;
@@ -428,10 +469,10 @@ export class Reader {
       const lists = all.map(x => x.items);
       min = Math.max(min ?? 0, Math.min(...all.map(x => x.min ?? 0))) || min;
       if (all.every(x => x.max !== undefined)) max = Math.min(max ?? Infinity, Math.max(...all.map(x => x.max!)));
-      if (lists.every(l => l.length)) items.push(lists.every(l => same(l.map(p => p.schema), lists[0].map(p => p.schema))) ? lists[0][0] : { schema: undefined, place: this.sources.main, pointer: '', mixed: lists });
+      if (lists.every(l => l.length)) items.push(lists.every(l => l.length === lists[0].length && l.every((p, i) => this.alike(p, lists[0][i]))) ? lists[0][0] : { schema: undefined, place: this.sources.main, pointer: '', mixed: lists });
       if (all.length > 1) this.report.note({ outcome: 'approximated', code: a.kind, text: `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these has to fit: ${this.titles(a)}. Only what they have in common is kept.`, significant: true, ...a.place });
     }
-    const inner: Where = { ...w, path: `${w.path} item`, holder: `def ${w.path} item`, depth: this.deeper(w) }, index = this.definitions.length, r = items.length ? this.solve(items, inner) : undefined;
+    const inner: Where = { ...w, path: `${w.path} item`, holder: `def ${w.path} item`, depth: this.deeper(w), name: undefined }, index = this.definitions.length, r = items.length ? this.solve(items, inner) : undefined;
     if (r && r.nullable !== r.any) note('lost', 'null-in-list', `The entries of the list ${r.nullable ? 'can' : 'cannot'} be null. UDM can only say this about a field.`);
     if (r?.description !== undefined) note('lost', 'item-description', 'UDM has no description of the entries of a list', false);
     if (r?.default !== undefined) note('lost', 'type-default', 'UDM has a default only for a field', false);
@@ -459,7 +500,7 @@ export class Reader {
   /** The type for one place. Limits, lists and objects need a definition, which belongs to this place only. */
   private use(r: Solved, w: Where, index: number): Type {
     if (!r.limits.size && !('object' in r.type) && !('array' in r.type)) return r.type;
-    this.definitions.splice(index, 0, { id: w.holder, type: r.type, ...r.limits.size && { constraints: [...r.limits].map(([kind, value]) => ({ kind, value })) } });
+    this.definitions.splice(index, 0, { id: w.holder, ...r.name !== undefined && { name: r.name }, type: r.type, ...r.limits.size && { constraints: [...r.limits].map(([kind, value]) => ({ kind, value })) } });
     return { ref: { definition: w.holder } };
   }
 
@@ -473,7 +514,8 @@ export class Reader {
       if ('enum' in schema || 'const' in schema) throw new Blocked('not-yet', 'The allowed values are objects or lists');
       if ('properties' in schema) {
         if (!isObject(schema.properties)) throw new Blocked('not-a-schema', '"properties" is not an object');
-        for (const [k, s] of Object.entries(schema.properties)) f.properties.set(k, [...f.properties.get(k) ?? [], { schema: s, place: part.place, pointer: `${part.pointer}/properties${step(k)}` }]);
+        // Something that is reached in two ways says the same twice.
+        for (const [k, s] of Object.entries(schema.properties)) { const there = f.properties.get(k) ?? [], pointer = `${part.pointer}/properties${step(k)}`; if (!there.some(p => p.place === part.place && p.pointer === pointer)) f.properties.set(k, [...there, { schema: s, place: part.place, pointer }]); }
         look.skip('properties');
       }
       if ('required' in schema) {
@@ -532,16 +574,17 @@ export class Reader {
       if (flat.description !== undefined) note('lost', 'inner-description', 'Only the description of the field itself is kept', false);
       return { ...inner, inside: x.inside };
     });
+    w.inside = new Map(w.inside);
     const names = [...new Set(all.flatMap(o => [...o.properties.keys()]))];
     if (all.length > 20 && !names.some(n => all.every(o => o.properties.has(n)))) throw new Blocked('too-many-alternatives', `These are ${all.length} alternatives without a common field. One object with all of them would only be a list of unrelated fields.`, a.key ? { key: a.key, options: a.options.map(o => this.title(o)) } : undefined);
     for (const n of names) {
       // What is said around the alternatives counts for all of them. What only some of them add does not.
       if (f.properties.has(n) && !all.every(o => o.properties.has(n))) { note('approximated', 'only-in-some', `Only some of the alternatives say more about "${n}". This is not kept.`); continue; }
-      const versions = all.flatMap(o => o.properties.has(n) ? [o.properties.get(n)!] : []), one = versions.every(v => v.length === versions[0].length && v.every((p, i) => p.place === versions[0][i].place && same(p.schema, versions[0][i].schema)));
+      const versions = all.flatMap(o => o.properties.has(n) ? [o.properties.get(n)!] : []), one = versions.every(v => v.length === versions[0].length && v.every((p, i) => this.alike(p, versions[0][i])));
       f.properties.set(n, [...f.properties.get(n) ?? [], ...one ? versions[0] : [{ schema: undefined, place: a.place.external!.file!, pointer: a.place.external!.pointer, mixed: versions }]]);
     }
     for (const n of new Set(all.flatMap(o => [...o.required]))) if (all.every(o => o.required.has(n))) f.required.add(n);
-    w.inside = [...new Set([...w.inside, ...all.flatMap(o => o.inside)])];
+    for (const o of all) for (const [k, n] of o.inside) w.inside.set(k, Math.max(n, w.inside.get(k) ?? 0));
     if (all.length > 1) this.report.note({ outcome: 'approximated', code: a.kind, text: `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these has to fit: ${this.titles(a)}. Their fields are in one object, and what only one of them requires is optional.`, significant: true, ...a.place });
   }
 
@@ -555,7 +598,7 @@ export class Reader {
       elements.push(e); ids.set(name, id);
       this.report.preserved++;
       this.report.attempt(place, () => {
-        const inner: Where = { label, path, holder: `def ${path}`, udm, depth, inside: parts.some(p => p.mixed) || w.copy ? w.inside : [] }, index = this.definitions.length, r = this.solve(parts, inner);
+        const inner: Where = { label, path, holder: `def ${path}`, udm, depth, inside: parts.some(p => p.mixed) || w.copy ? w.inside : new Map() }, index = this.definitions.length, r = this.solve(parts, inner);
         e.type = this.use(r, inner, index);
         e.nullable = r.nullable;
         if (r.description !== undefined) e.description = r.description;

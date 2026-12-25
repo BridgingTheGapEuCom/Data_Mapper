@@ -162,6 +162,10 @@ test('limits, defaults, null, required and alternatives are compared', () => {
   Object.assign(fields(old).elements[0], { default: 'x', nullable: true }); Object.assign(fields(next).elements[0], { required: true });
   for (const [side, all, max] of [['o', old, 3], ['n', next, 4]] as const) { all.push({ id: `${side}#9`, type: { builtin: 'string' }, constraints: [{ kind: 'maxLength', value: max }] }); fields(all).elements[1].type = { ref: { definition: `${side}#9` } }; }
   fields(next).composition = [{ kind: 'oneOf', required: true, options: [['n:A/b'], ['n:A/c']] }];
+  const c = structuredClone([old, next]);
+  for (const [i, value] of ['^a+$', 'a+'].entries()) c[i][c[i].length - 1].constraints = [{ kind: 'pattern', value }];
+  // Only the text is known to be different, not the meaning.
+  expect(say(compareVersions(c[0], c[1])).different).toContain('A / b pattern is written in another way: was ^a+$, is a+ (this can still mean the same)');
   expect(say(compareVersions(old, next)).different).toEqual(['A / a is required now; cannot be null any more; default "x" is gone', 'A / b maxLength was 3, is 4', 'A oneOf one of b, c is new']);
 });
 

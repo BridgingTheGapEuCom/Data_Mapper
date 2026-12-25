@@ -1,6 +1,6 @@
 # Import and export of schemas: design
 
-**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phases 1 and 2 are built. Phase 2 waits for its review, see [what phase 2 has](#what-phase-2-has).
+**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phases 1, 2 and 2.1 are built, see [what phase 2 has](#what-phase-2-has) and [what phase 2.1 has](#what-phase-21-has).
 
 **Contents:** [1 Agreed](#1-what-is-agreed) · [2 Conversion result](#2-the-result-of-a-conversion) · [3 Import](#3-the-import-step-by-step) · [4 Approximations](#4-rules-for-approximations) · [5 Origin](#5-where-a-schema-came-from) · [6 Originals](#6-keeping-the-originals) · [7 Newer versions](#7-newer-versions-and-stable-ids) · [8 Import tables](#8-what-each-format-becomes) · [9 Export](#9-export) · [10 Tests](#10-tests) · [11 References and safety](#11-references-and-safety) · [12 Large files](#12-large-files) · [13 Phases](#13-phases) · [14 Decisions](#14-decisions)
 
@@ -603,10 +603,31 @@ How it was tested:
 
 What it cannot do, and says so:
 
-- Follow references to a name inside a file (`#address`), or inside a part of a file that has an address of its own. Both are blocking.
 - Keep a definition that can be null itself. In UDM only a field can be null, so the fields that use it say it instead.
 - Say that the entries of a list can be null. This is lost, M.
-- Tell a pattern with `^` and `$` from the same one without them. After an export and an import, the pattern is shown as different, although it means the same.
+- Decide if two patterns mean the same. If their text is different, the comparison says that they are written in another way and can still mean the same. **To do later:** recognise the ones that certainly mean the same. This blocks nothing.
+
+### What phase 2.1 has
+
+References inside a file, with one resolver for all formats (`sources.ts`). A format only says where its references, names and addresses are.
+
+| A reference | Draft 4 | 6, 7 | 2019-09 | 2020-12 |
+| --- | --- | --- | --- | --- |
+| Pointer: `#/$defs/Address`, `#/definitions/Address`, `#` | Yes | Yes | Yes | Yes |
+| Name: `#address` | `"id": "#address"` | `"$id": "#address"` | `$anchor` | `$anchor`, `$dynamicAnchor` |
+| Part of a file with its own address: `address.json` | `id` | `$id` | `$id` | `$id` |
+| `$recursiveRef`, `$dynamicRef` | – | – | If it has one meaning | If it has one meaning |
+
+- However a reference is written, the same thing becomes **one definition**. Nothing is copied, unless there are more rules beside the reference.
+- In a part with its own address, `#` means the start of this part, its names are its own, and it can have its own draft.
+- Beside a `$ref`, drafts 4 to 7 ignore everything, also a name or an address.
+- Something that contains itself refers to itself. This also works with more rules beside the reference: the result is one more definition, which refers to itself, and the report says so.
+- A relative address starts from the address that a file says it has. If no chosen file has the result as its address, the file beside it counts.
+- A file that does not say its draft is asked about if it has names, or addresses inside.
+
+Refused, with a reason: a reference that leads nowhere, a name or address that is there twice, an address that no chosen file has, a circle without an end, and `$dynamicRef` or `$recursiveRef` if several parts of the files define its name.
+
+How it was tested: random schemas are written with pointers, names and addresses. All have to give exactly the same result, and the validator has to agree. A longer run had 6,000 schemas. For 1,500 schemas, the result was compared with the one before this phase: everything that could be converted before is the same.
 
 Phases 2 and 3 should also be tried with real files. The project has no real JSON Schema or OpenAPI file. A few without confidential content would help.
 

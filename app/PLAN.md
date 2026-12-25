@@ -50,7 +50,8 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Editor completion, step 3 | The links between mappings, integrations and schemas | Built |
 | Editor completion, step 4 | The four scenarios from start to end | Tested; the [test with a screen reader](./SCREEN_READER_TEST.md) is still to be done by a person |
 | Import and export, phase 1 | The shared foundation; see the [design](./PLAN_5_DESIGN.md) | Built |
-| Import and export, phase 2 | JSON Schema in both directions, and newer versions of a schema with stable IDs | Built, waits for its review |
+| Import and export, phase 2 | JSON Schema in both directions, and newer versions of a schema with stable IDs | Built |
+| Import and export, phase 2.1 | References to names and addresses inside a file, in every draft | Built, waits for its review |
 
 How phase 2a works, to be judged with the examples:
 

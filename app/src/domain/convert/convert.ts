@@ -57,7 +57,8 @@ export async function importSchema({ files, main, chosen, used, version, picked 
     // The main file says which format it is, and the format says what a reference is.
     let adapter: Adapter | undefined;
     const known = (value: unknown) => adapter ??= recognise(value);
-    await sources.open({ references: v => known(v).references(v), address: v => known(sources!.placed.get(main)!.parsed.value).address(v) });
+    let first: unknown;
+    await sources.open({ references: v => known(v).references(v), areas: v => { first ??= v; return known(first).areas(v, first, version); } });
     adapter = known(sources.placed.get(main)!.parsed.value);
     answer.format = { id: adapter.id, label: adapter.label };
     answer.needs = [...sources.needs.values()];

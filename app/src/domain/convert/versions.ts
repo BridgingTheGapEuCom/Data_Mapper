@@ -112,7 +112,7 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
   }
   function changes(was: Map<string, string>, is: Map<string, string>) {
     const cut = (v: string) => v.length > 80 ? `${v.slice(0, 80)}…` : v;
-    return [...new Set([...was.keys(), ...is.keys()])].filter(k => was.get(k) !== is.get(k)).map(k => !was.has(k) ? `${k} ${cut(is.get(k)!)} is new` : !is.has(k) ? `${k} ${cut(was.get(k)!)} is gone` : k === 'type' ? `was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}` : `${k} was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}`);
+    return [...new Set([...was.keys(), ...is.keys()])].filter(k => was.get(k) !== is.get(k)).map(k => !was.has(k) ? `${k} ${cut(is.get(k)!)} is new` : !is.has(k) ? `${k} ${cut(was.get(k)!)} is gone` : k === 'pattern' ? `pattern is written in another way: was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)} (this can still mean the same)` : k === 'type' ? `was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}` : `${k} was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}`);
   }
   const different: Comparison['different'] = [];
   let unchanged = 0;

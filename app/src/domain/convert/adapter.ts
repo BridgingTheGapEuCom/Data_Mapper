@@ -1,6 +1,6 @@
 import type { Definition, UdmDocument } from '../formats';
 import type { Report } from './report';
-import type { Sources } from './sources';
+import type { Area, Reference, Sources } from './sources';
 
 // What a format has to offer. Reading and writing are the two halves of one adapter, and use the same report.
 
@@ -18,9 +18,9 @@ export interface Adapter {
   ending: string;
   recognises: (value: unknown) => boolean;
   /** Every reference in a file, also to the file itself. */
-  references: (value: unknown) => string[];
-  /** The address that a file says is its own. */
-  address: (value: unknown) => string | undefined;
+  references: (value: unknown) => Reference[];
+  /** The file, and its parts that have an address of their own. What is around a part comes before it. */
+  areas: (value: unknown, main: unknown, version: string | undefined) => Area[];
   /** What a file can be, if it does not say it and if it matters. */
   versions: (sources: Sources) => Choice[] | undefined;
   choices: (sources: Sources) => Choice[];
