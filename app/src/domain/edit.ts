@@ -1,8 +1,9 @@
-import { findNodeAtLocation, parseTree, type JSONPath, type Node } from 'jsonc-parser';
+import type { JSONPath } from 'jsonc-parser';
 import type { Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { omissions } from './cells';
 import type { Relation } from './connections';
 import type { BmdlDocument, Mapping, Operation, Type } from './formats';
+import { append, cut } from './json';
 import { lineage, type OperationList, type Scope } from './lineage';
 import { checkUnit, folderOf, mappingsOf, openProject, Schemas, type Project, type Unit } from './project';
 import { typeOf } from './tree';
@@ -17,41 +18,6 @@ export type Plan = { refused: string } | { options: { name: string; edit: Edit }
 
 export interface Place { project: Project; unit: Unit; /** Set for a mapping definition, which is shown without an integration. */ mapping?: string }
 interface Found { mapping: Mapping; path: string; doc: BmdlDocument }
-
-// ---- text ----
-
-const WIDTH = 120;
-/** JSON in the style of the examples: an object or a list is on one line when it fits there. */
-function print(value: unknown, indent: string, step: string, used = 0): string {
-  if (!value || typeof value !== 'object') return JSON.stringify(value);
-  const list = Array.isArray(value), entries = Object.entries(value), [open, close] = list ? '[]' : '{}';
-  if (!entries.length) return open + close;
-  const flat = (v: unknown): string => !v || typeof v !== 'object' ? JSON.stringify(v) : Array.isArray(v) ? `[${v.map(flat).join(', ')}]` : Object.keys(v).length ? `{ ${Object.entries(v).map(([k, x]) => `${JSON.stringify(k)}: ${flat(x)}`).join(', ')} }` : '{}';
-  const line = flat(value);
-  // An operation itself is always on several lines.
-  if (!('id' in value) && indent.length + used + line.length < WIDTH) return line;
-  const inner = indent + step;
-  return `${open}\n${entries.map(([k, v]) => { const name = list ? '' : `${JSON.stringify(k)}: `; return inner + name + print(v, inner, step, name.length); }).join(',\n')}\n${indent}${close}`;
-}
-
-const end = (n: Node) => n.offset + n.length;
-const nodeAt = (text: string, at: JSONPath) => findNodeAtLocation(parseTree(text)!, at)!;
-
-/** Adds an item at the end of a list. */
-function append(text: string, at: JSONPath, value: unknown): string {
-  const list = nodeAt(text, at), last = list.children!.at(-1), step = /\n([ \t]+)\S/.exec(text)?.[1] ?? '  ', eol = text.includes('\r\n') ? '\r\n' : '\n';
-  const indentAt = (offset: number) => /^[ \t]*/.exec(text.slice(text.lastIndexOf('\n', offset - 1) + 1))![0];
-  const indent = last ? indentAt(last.offset) : indentAt(list.offset) + step, item = (indent + print(value, indent, step)).replaceAll('\n', eol);
-  return last ? `${text.slice(0, end(last))},${eol}${item}${text.slice(end(last))}`
-    : `${text.slice(0, list.offset + 1)}${eol}${item}${eol}${indentAt(list.offset)}${text.slice(end(list) - 1)}`;
-}
-
-/** Takes an item out of a list, without touching its neighbours. */
-function cut(text: string, item: JSONPath): string {
-  const list = nodeAt(text, item.slice(0, -1)), all = list.children!, i = item.at(-1) as number;
-  const [from, to] = all.length === 1 ? [list.offset + 1, end(list) - 1] : i < all.length - 1 ? [all[i].offset, all[i + 1].offset] : [end(all[i - 1]), end(all[i])];
-  return text.slice(0, from) + text.slice(to);
-}
 
 /** The project with another text for one file. */
 export const withText = (project: Project, path: string, text: string) => openProject([...project.files.values()].map(f => f.path === path ? { path, text } : f));
@@ -134,7 +100,7 @@ function reachable(scope: Scope, before = ''): { from: string; input: string; pa
 }
 
 const starts = (long: string[], short: string[]) => short.every((x, i) => x === long[i]);
-const words = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').replace(/\W+/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
+export const words = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').replace(/\W+/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
 
 /** IDs are unique in everything that is checked together with this file. */
 function freeId(project: Project, path: string, name: string): string {

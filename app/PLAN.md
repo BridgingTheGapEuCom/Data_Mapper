@@ -1,6 +1,6 @@
 # GUI implementation plan
 
-Updated after the review of the first plan. Phases 0 to 2b and the read-only Schema Editor (phase A) are built.
+Updated after the review of the first plan. Phases 0 to 2b and the read-only Schema Editor (phases A and B) are built.
 
 ## Decisions
 
@@ -34,8 +34,8 @@ Updated after the review of the first plan. Phases 0 to 2b and the read-only Sch
 | 1. Workspace | Shell, explorer, tabs, layers, messages, schema trees, own columns, resizing, themes | Built |
 | 2a. Understand | Connections, All / Focus / Hide, selection, read-only operation card, diagnostics | Built |
 | 2b. Edit | Mapping by dragging, by selection and by keyboard, undo and redo, saving | Built |
-| A. Explore schemas | Structure and Definitions views, Properties panel, findings of the checker | Built, waiting for review |
-| B. Edit schemas | Fields, definitions, types, constraints, promotion, undo and saving | Next |
+| A. Explore schemas | Structure and Definitions views, Properties panel, findings of the checker | Built |
+| B. Edit schemas | Fields, definitions, types, constraints, promotion, undo and saving | Built, waiting for review |
 
 How phase 2a works, to be judged with the examples:
 
@@ -75,15 +75,21 @@ How phase A works:
 - Properties that the application does not know are shown as they are written.
 - A schema is checked by itself, without the files around it. A problem of a definition is also marked at the fields that use it.
 
-Agreed for phase B:
+How phase B works:
 
-- A constraint on a field with a plain type makes an anonymous definition for that field, and the panel says so. For a reusable definition, the panel says how many places change.
-- Removing a field that a mapping uses is possible after a question that names the mappings. The mappings are not changed.
-- Removing a field also removes the anonymous definitions that belong to it. "Promote to reusable definition" is an action of its own and only adds a name.
-- `oneOf` is shown but not edited.
+- `schemaEdit.ts` makes every change as a new text of the file, and `json.ts` changes only the affected part of it. Mapping changes use the same helpers. Properties that the application does not know stay where they are.
+- The checker says what is wrong with a schema; the GUI corrects nothing and never prevents saving. A change is refused only when it cannot be written, such as a text for a number, or when it would leave fields that point to a removed definition.
+- A field or an anonymous definition is changed in the panel. A reusable definition is changed on its own page, where the panel says in how many places it is used.
+- The first limit of a simple type makes an anonymous definition for that place, and the panel says so. Taking the last limit away keeps the definition.
+- Another simple type keeps the limits. A list that is switched on or off keeps what is in it.
+- An anonymous definition is removed together with its field. When a mapping or an integration mentions something that would disappear, a question names it first; neither of them is changed. The same goes for a new version of the schema.
+- "Promote to reusable definition" only adds a name.
+- In a new field, required, nullable and role are visible before it is added. The role is the one that the fields around it have.
+- `oneOf` is shown but not changed.
 
 ## Known limits
 
+- New schema files cannot be made in the GUI yet, and fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
 - New mapping files, new inputs and the entry for a field that is left out on purpose cannot be made in the GUI yet.
 - The examples and imported copies can be changed to try things out, but not saved.
 - `unchanged` parts have no field pairs, so they will be connected as a whole.

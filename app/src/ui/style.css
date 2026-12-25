@@ -40,17 +40,18 @@ body { background: var(--bg); color: var(--text); overflow: hidden; }
 h1, h2, p, ul { margin: 0; padding: 0; }
 h1, h2 { font-size: inherit; font-weight: var(--strong); }
 strong { font-weight: var(--strong); }
-button, input, select { font: inherit; color: inherit; }
+button, input, select, textarea { font: inherit; color: inherit; }
 button { background: none; border: 1px solid transparent; border-radius: var(--radius); padding: 0 8px; min-height: var(--control-height); cursor: pointer; }
 button:hover:not(:disabled) { background: var(--hover); }
 button:active:not(:disabled) { background: var(--active); }
 button:disabled { color: var(--disabled); cursor: default; }
-button.bordered, select, input[type='search'] { border: 1px solid var(--control); background: var(--raised); }
+button.bordered, select, textarea, input[type='search'], input[type='text'] { border: 1px solid var(--control); background: var(--raised); }
 button.bordered:hover { background: linear-gradient(var(--hover), var(--hover)) var(--raised); }
 button.icon { display: inline-flex; align-items: center; justify-content: center; padding: 0; width: var(--control-height); height: var(--control-height); flex: none; }
 button.icon:not(:disabled) { color: var(--muted); }
 button.icon:hover:not(:disabled) { color: var(--text); }
-select, input[type='search'] { padding: 0 6px; height: var(--control-height); border-radius: var(--radius); }
+select, input[type='search'], input[type='text'] { padding: 0 6px; height: var(--control-height); border-radius: var(--radius); }
+textarea { padding: 3px 6px; border-radius: var(--radius); }
 ::placeholder { color: var(--muted); opacity: 1; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

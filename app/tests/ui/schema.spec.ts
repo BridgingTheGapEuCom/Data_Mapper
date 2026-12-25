@@ -22,6 +22,8 @@ const tree = (page: Page) => page.getByRole('tree', { name: TITLE, exact: true }
 const list = (page: Page) => page.getByRole('tree', { name: `Definitions of ${TITLE}` });
 const panel = (page: Page) => page.getByRole('region', { name: 'Properties', exact: true });
 const value = (page: Page, section: string, label: string) => panel(page).getByRole('region', { name: section }).locator(`dt:text-is("${label}") + dd`);
+/** The text of what is chosen. */
+const chosen = (page: Page, label: string) => panel(page).getByRole('region', { name: 'Field', exact: true }).getByLabel(label, { exact: true }).locator('option:checked');
 const filter = (page: Page) => page.getByRole('searchbox', { name: /^Filter (fields|definitions and fields) of/ });
 
 test('a field shows its properties, and its definition is kept apart', async ({ page }) => {
@@ -30,13 +32,13 @@ test('a field shows its properties, and its definition is kept apart', async ({ 
   await filter(page).fill('batchId');
   await tree(page).getByRole('treeitem', { name: /^batchId/ }).click();
   await expect(panel(page).getByRole('heading', { name: 'batchId' })).toBeVisible();
-  await expect(value(page, 'Field', 'Required')).toHaveText('Yes');
-  await expect(value(page, 'Field', 'Nullable')).toHaveText('No');
-  await expect(value(page, 'Field', 'Role')).toHaveText('Attribute (XML)');
-  await expect(value(page, 'Field', 'Sensitive')).toHaveText(/Yes|No|Not decided/);
+  await expect(chosen(page, 'Required')).toHaveText('Yes');
+  await expect(chosen(page, 'Nullable')).toHaveText('No');
+  await expect(chosen(page, 'Role')).toHaveText('Attribute (XML)');
+  await expect(chosen(page, 'Sensitive')).toHaveText(/Yes|No|Not decided/);
   await filter(page).fill('isHazmat');
   await tree(page).getByRole('treeitem', { name: /^isHazmat/ }).first().click();
-  await expect(value(page, 'Field', 'Default')).toHaveText('false');
+  await expect(chosen(page, 'Default')).toHaveText('false');
 });
 
 test('references lead to a definition and from there to its places, with the keyboard', async ({ page }) => {
@@ -118,7 +120,7 @@ test('findings mark the row, are in the panel, and the list of problems leads to
   const row = tree(page).getByRole('treeitem', { name: /^BatchMetadata, missing definition, .*has an error/ });
   await expect(row).toBeFocused();
   await expect(panel(page)).toContainText('does not exist in this schema');
-  await expect(value(page, 'Field', 'Type')).toHaveText('A definition that is not in this schema');
+  await expect(chosen(page, 'Type')).toHaveText('A definition that is not in this schema');
 });
 
 for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility problems, ${colorScheme}`, async ({ page }) => {

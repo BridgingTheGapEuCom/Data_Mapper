@@ -6,6 +6,7 @@ import { integrationRelations, mappingRelations, type Relation } from '../domain
 import { omissions, type Filled, type Found } from '../domain/cells';
 import { withText, type Edit } from '../domain/edit';
 import { checkSchema, SchemaModel } from '../domain/schema';
+import type { SchemaEdit } from '../domain/schemaEdit';
 import type { Platform, ProjectFolder } from '../platform/platform';
 
 export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
@@ -128,10 +129,22 @@ export function createSession(platform: Platform) {
       if (project.value?.files.get(edit.path)?.text !== before) return false;
       allowed.add(key);
     }
-    setText(edit.path, edit.text, { done: [...changes.value.get(edit.path)?.done ?? [], { n: ++steps, doc: d.id, label: edit.label, before, after: edit.text }], undone: [] });
+    record(d, edit, before);
     return true;
   }
-  const pathsOf = (d?: Doc) => d?.kind === 'mapping' ? [d.path] : d?.kind === 'integration' ? unitOf(d)?.mappingFiles.map(f => f.path) ?? [] : [];
+  function record(d: Doc, edit: { path: string; text: string; label: string }, before: string) {
+    setText(edit.path, edit.text, { done: [...changes.value.get(edit.path)?.done ?? [], { n: ++steps, doc: d.id, label: edit.label, before, after: edit.text }], undone: [] });
+  }
+  /** Changes a schema. The question, if there is one, comes first. */
+  async function applySchema(d: Doc, edit: SchemaEdit): Promise<boolean> {
+    const before = project.value!.files.get(edit.path)!.text!;
+    if (edit.text === before) return true;
+    if (edit.question && await ask(edit.question.text, edit.question.answer) === undefined) return false;
+    if (project.value?.files.get(edit.path)?.text !== before) return false;
+    record(d, edit, before);
+    return true;
+  }
+  const pathsOf = (d?: Doc) => d?.kind === 'mapping' || d?.kind === 'schema' ? [d.path] : d?.kind === 'integration' ? unitOf(d)?.mappingFiles.map(f => f.path) ?? [] : [];
   // Undo works on the files of the document in front, so that nothing changes out of sight.
   const last = (d: Doc | undefined, list: 'done' | 'undone') => pathsOf(d).flatMap(path => { const step = changes.value.get(path)?.[list].at(-1); return step ? [{ path, step }] : []; }).sort((a, b) => list === 'done' ? b.step.n - a.step.n : a.step.n - b.step.n)[0];
   const active = computed(() => docs.tabs.find(d => d.id === docs.active));
@@ -283,7 +296,7 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, question, told, ask, apply, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
+    platform, layout, folder, project, docs, status, question, told, ask, apply, applySchema, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
     active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,

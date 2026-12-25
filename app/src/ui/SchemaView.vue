@@ -1,8 +1,10 @@
 <script setup lang="ts">
 // One UDM document in two views: the structure with its references followed, and each definition once.
-import { computed, nextTick, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { copiesOf } from '../domain/schema';
+import { SchemaEditor, type Change, type NewDefinition, type NewField } from '../domain/schemaEdit';
 import type { TreeNode } from '../domain/tree';
+import NewItem from './schema/NewItem.vue';
 import PropertiesPanel from './schema/PropertiesPanel.vue';
 import { useSession, type Doc } from './session';
 import SplitHandle from './SplitHandle.vue';
@@ -36,10 +38,11 @@ const keyIn = (to: Tab, id: string) => to === 'structure' ? model.value?.find(id
 let place: string | undefined; // the last place in the structure, to come back to the same one of several
 function select(node: TreeNode) {
   if (node.kind === 'group') return;
+  adding.value = undefined;
   view.selected = { column: tab.value, key: node.key };
 }
 /** The other view shows what is selected in this one. */
-async function change(to: Tab) {
+async function switchTo(to: Tab) {
   const id = selected.value && idOf(selected.value);
   if (tab.value === 'structure') place = selected.value;
   view.tab = to === 'definitions' ? to : undefined;
@@ -52,7 +55,10 @@ async function change(to: Tab) {
 }
 async function go(to: Tab, id: string) {
   const key = keyIn(to, id);
-  if (!key) return;
+  if (key) await reveal(to, key);
+}
+async function reveal(to: Tab, key: string) {
+  adding.value = undefined;
   if (tab.value === 'structure') place = selected.value;
   view.tab = to === 'definitions' ? to : undefined;
   view.selected = { column: to, key };
@@ -60,7 +66,7 @@ async function go(to: Tab, id: string) {
   await trees[to].value?.reveal(key, around(to, key));
 }
 const toggleButton = useTemplateRef('toggleButton');
-function closeProperties() { properties.open = false; toggleButton.value?.focus(); }
+function closeProperties() { adding.value = undefined; properties.open = false; toggleButton.value?.focus(); }
 /** Without a selection, the panel describes the schema itself. The button goes away, so the focus moves on. */
 function describeSchema() { view.selected = undefined; properties.open = true; toggleButton.value?.focus(); }
 watch(session.wanted, w => {
@@ -70,6 +76,54 @@ watch(session.wanted, w => {
   // A definition has a row of its own only there.
   if (id) go(model.value?.item(id) ? 'definitions' : tab.value, id);
 }, { immediate: true });
+
+// ---- changes ----
+const editor = computed(() => model.value && new SchemaEditor(session.project.value!, doc.path));
+async function change(c: Change): Promise<string | undefined> {
+  if ('refused' in c) return c.refused;
+  await session.applySchema(doc, c.edit);
+  return undefined;
+}
+interface Adding { into?: string; after?: string; field?: { into: string; role: string; note?: string } }
+const adding = shallowRef<Adding>();
+const room = computed(() => selected.value ? editor.value?.room(model.value?.item(selected.value)) : undefined);
+function startField() {
+  const { into, after, role } = room.value!, places = into.name ? model.value!.placesOf(into.id).length : 0;
+  adding.value = { into: into.id, after, field: { into: model.value!.nameOf(into), role, note: places > 1 ? `${into.name} is used in ${places} places. The field is added to all of them.` : undefined } };
+  properties.open = true;
+}
+function startDefinition() { adding.value = {}; properties.open = true; }
+function cancelAdding() {
+  adding.value = undefined;
+  trees[tab.value].value?.box()?.querySelector<HTMLElement>('[role="treeitem"][tabindex="0"]')?.focus();
+}
+async function add(item: NewField | NewDefinition): Promise<string | undefined> {
+  const { into, after } = adding.value!, from = selected.value, here = tab.value;
+  const c = into ? editor.value!.addField(into, after, item as NewField) : editor.value!.addDefinition(item);
+  if ('refused' in c) return c.refused;
+  if (!await session.applySchema(doc, c.edit)) return undefined;
+  adding.value = undefined;
+  const id = c.edit.select!;
+  if (!into) { await go('definitions', id); return undefined; }
+  // In the structure, the field is shown where the user is, and not at another place of the same definition.
+  const key = here === 'structure' && from ? `${after ? from.slice(0, from.lastIndexOf('/')) : from}/${id}` : keyIn(here, id)!;
+  await reveal(here, model.value?.item(key) ? key : keyIn(here, id)!);
+  return undefined;
+}
+async function removeSelected() {
+  const key = selected.value!, item = model.value!.item(key)!, r = editor.value!.removal(item);
+  if (!('edit' in r) || !await session.applySchema(doc, r.edit)) return;
+  // What was around it is next.
+  const next = key.includes('/') ? key.slice(0, key.lastIndexOf('/')) : undefined;
+  if (next && model.value?.item(next)) await reveal(tab.value, next);
+  else { view.selected = undefined; await nextTick(); cancelAdding(); }
+}
+// When undo takes away the row or the input that had the focus, the tree gets it.
+watch(model, async () => {
+  if (session.active.value?.id !== doc.id) return;
+  await nextTick();
+  if (document.activeElement === document.body && !session.question.value && !adding.value) cancelAdding();
+}, { flush: 'post' });
 
 type Level = 'error' | 'warning';
 const levels = computed(() => {
@@ -94,22 +148,33 @@ const info = (node: TreeNode) => { const l = level(node); return { notes: l ? [`
       <fieldset class="modes">
         <legend class="hidden">View</legend>
         <span aria-hidden="true" class="muted">View</span>
-        <label v-for="t in tabs" :key="t.tab" :title="t.title" :class="{ on: tab === t.tab }"><input class="hidden" type="radio" :name="`view-${doc.id}`" :value="t.tab" :checked="tab === t.tab" @change="change(t.tab)" />{{ t.label }}</label>
+        <label v-for="t in tabs" :key="t.tab" :title="t.title" :class="{ on: tab === t.tab }"><input class="hidden" type="radio" :name="`view-${doc.id}`" :value="t.tab" :checked="tab === t.tab" @change="switchTo(t.tab)" />{{ t.label }}</label>
       </fieldset>
       <button ref="toggleButton" class="bordered" :aria-expanded="properties.open" title="Show or hide the properties" @click="properties.open = !properties.open">Properties</button>
     </div>
     <div class="area">
       <div class="trees">
         <TreePanel v-show="tab === 'structure'" ref="structureTree" v-model:expanded="view.expanded.schema" :roots="structure" :label="session.titleOf(doc)" :selected :info @select="select">
+          <template #tools>
+            <button class="bordered" :disabled="!room" :title="room ? 'Add a field to the selected object, or after the selected field' : 'Select an object or a field first'" @click="startField">Add field</button>
+            <button class="bordered add" title="Add a reusable definition" @click="startDefinition">Add definition</button>
+          </template>
           <template #action="{ node }"><span v-if="level(node)" class="level" :class="level(node)" aria-hidden="true">{{ level(node) === 'error' ? '✕' : '!' }}</span></template>
         </TreePanel>
         <TreePanel v-show="tab === 'definitions'" ref="definitionsTree" v-model:expanded="view.expanded.definitions" :roots="definitions" :label="`Definitions of ${session.titleOf(doc)}`" noun="definitions and fields" :selected :info @select="select">
+          <template #tools>
+            <button class="bordered" :disabled="!room" :title="room ? 'Add a field to the selected object, or after the selected field' : 'Select an object or a field first'" @click="startField">Add field</button>
+            <button class="bordered add" title="Add a reusable definition" @click="startDefinition">Add definition</button>
+          </template>
           <template #action="{ node }"><span v-if="level(node)" class="level" :class="level(node)" aria-hidden="true">{{ level(node) === 'error' ? '✕' : '!' }}</span></template>
         </TreePanel>
       </div>
       <template v-if="properties.open && model">
         <SplitHandle v-model="properties.width" after label="Width of the properties" :min="260" :max="700" />
-        <div class="side" :style="{ width: `${properties.width}px` }"><PropertiesPanel :key="selected" :model :selected :findings :names :path="doc.path" :copies @definition="go('definitions', $event)" @place="go(tab, $event)" @close="closeProperties" /></div>
+        <div class="side" :style="{ width: `${properties.width}px` }">
+          <NewItem v-if="adding" :key="adding.into ?? ''" :doc="model.doc" :field="adding.field" :add @cancel="cancelAdding" />
+          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
+        </div>
       </template>
     </div>
   </div>
@@ -120,6 +185,8 @@ const info = (node: TreeNode) => { const l = level(node); return { notes: l ? [`
 .modes { margin-left: auto; }
 .area { display: flex; flex: 1; min-height: 0; }
 .trees { flex: 1 1 0; min-width: 220px; display: flex; flex-direction: column; }
+.add { margin-left: 4px; }
+.trees :deep(.tools button) { flex: none; white-space: nowrap; }
 .side { flex: 0 1 auto; min-width: 0; }
 .trees :deep(.action) { min-width: 20px; justify-content: flex-end; }
 </style>

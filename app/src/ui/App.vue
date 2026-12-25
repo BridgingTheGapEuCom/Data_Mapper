@@ -38,7 +38,12 @@ const saving = () => { if (folder.value?.write && unsaved.value.length && !statu
 function key(e: KeyboardEvent) {
   if (!project.value || e.altKey || !(e.ctrlKey || e.metaKey)) return;
   const k = e.key.toLowerCase(), typing = (e.target as HTMLElement).matches?.('input:not([type="checkbox"], [type="radio"]), textarea');
-  if (k === 's' && !e.shiftKey) { e.preventDefault(); saving(); }
+  if (k === 's' && !e.shiftKey) {
+    e.preventDefault();
+    // A text that is still being typed becomes a change when its field is left.
+    if (typing) { const field = e.target as HTMLElement; field.blur(); field.focus({ preventScroll: true }); }
+    saving();
+  }
   else if (typing || status.busy) return;
   else if (k === 'z' && !e.shiftKey) { e.preventDefault(); session.undo(); }
   else if ((k === 'z' && e.shiftKey) || (k === 'y' && !e.shiftKey)) { e.preventDefault(); session.redo(); }
