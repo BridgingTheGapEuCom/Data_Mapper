@@ -1,51 +1,65 @@
 import type { JSONPath } from 'jsonc-parser';
-import { Refusal, refuse } from './change';
+import { Refusal } from './change';
+import type { ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { letText } from './describe';
 import { goalOf, operationsAt, spotOf, type Edit, type Found, type Place } from './edit';
 import type { LetValue, Operation } from './formats';
 import { append, cut, put, update } from './json';
 import { lineage, type OperationList } from './lineage';
-import { folderOf, mappingsOf, Schemas } from './project';
-import { calculationDraft, calculationOf, checked, emptyDraft, fieldNames, insideOf, KNOWN, operandText, readableAt, sorted, targetsOf, valueFunctions, type Draft, type Reading, type RuleAt, type Written } from './ruleEdit';
+import { givenAt, readersOf, renamed, within, type Reader } from './readers';
+import { checkUnit, folderOf, mappingsOf, Schemas } from './project';
+import { calculationDraft, calculationOf, checked, emptyDraft, fieldNames, goodName, insideOf, KNOWN, operandText, readableIn, sorted, targetsOf, valueFunctions, type Draft, type Reading, type RuleAt, type Written } from './ruleEdit';
 
-// The named values ("let") of a mapping and of its loops. A value can read only those before it, so a new one comes last.
+// The named values ("let") of a mapping, of its loops, and of the rows that "flatten" makes. A value can read only those before it, so a new one comes last.
 
 export interface NamedValue { name: string; about?: string; text: string; /** What reads it. Only one that nothing reads can be removed. */ uses: string[]; /** Why it cannot be changed here. */ fixed?: string }
-/** A mapping or one of its loops, with the values that it names. */
-export interface ValueGroup { /** A part that the mapping fills. */ key: string; mapping: string; loop?: string; title: string; values: NamedValue[] }
+/** A mapping, one of its loops, or the rows of a value, with the values that it names. */
+export interface ValueGroup { /** A part that the mapping fills. */ key: string; mapping: string; loop?: string; /** The value that makes the rows. */ row?: string; title: string; values: NamedValue[] }
 
-type Owner = Pick<ValueGroup, 'key' | 'loop'>;
-interface Own { found: Found; list: OperationList; at: JSONPath; node: { let?: LetValue[]; operations: Operation[] }; order: string[] }
+type Owner = Pick<ValueGroup, 'key' | 'loop' | 'row'>;
+interface Own { found: Found; list: OperationList; /** The types of everything in scope. */ types: Record<string, ValueType>; at: JSONPath; node: { let?: LetValue[] }; order: string[] }
+const without = <T>(all: Record<string, T>, gone: Set<string>) => Object.fromEntries(Object.entries(all).filter(([k]) => !gone.has(k)));
+const from = (own: Own, i: number) => new Set((own.node.let ?? []).slice(i).map(l => l.name));
 
 const listsOf = ({ mapping, doc }: Found) => { const all: OperationList[] = []; lineage(mapping, doc.mappings, l => all.push(l)); return all; };
 const namesOf = (place: Place, found: Found) => { const schemas = new Schemas(place.project, found.mapping.schemas, folderOf(found.path)); return { schemas, names: schemas.names() }; };
-function ownOf(place: Place, { key, loop }: Owner): Own | undefined {
+function ownOf(place: Place, { key, loop, row }: Owner): Own | undefined {
+  if (row !== undefined) {
+    // The rows can read what is before their value, and their own names.
+    const outer = ownOf(place, { key, loop }), i = outer?.node.let?.findIndex(l => l.name === row) ?? -1, node = outer?.node.let?.[i];
+    if (!outer || node?.function !== 'flatten') return undefined;
+    const later = from(outer, i), type = outer.types[row], item = type && 'array' in type ? type.array.items : undefined;
+    return { ...outer, at: [...outer.at, 'let', i], node, order: ['name', 'description', 'function', 'each', 'let'], types: { ...without(outer.types, later), ...item && 'row' in item && item.row }, list: { ...outer.list, scope: { ...without(outer.list.scope, later), ...outer.list.scope[row]?.row } } };
+  }
   const goal = goalOf(place, key);
   if (typeof goal === 'string') return undefined;
   const { found } = goal, list = listsOf(found).find(l => l.loop === loop), spot = loop === undefined ? undefined : spotOf(found.mapping.operations, loop, operationsAt(found));
   if (!list || (loop !== undefined && !spot?.op.forEach)) return undefined;
-  return spot ? { found, list, at: [...spot.at, 'forEach'], node: spot.op.forEach!, order: ['source', 'as', 'target', 'let'] }
-    : { found, list, at: operationsAt(found).slice(0, -1), node: found.mapping, order: ['id', 'name', 'description', 'schemas', 'inputs', 'output', 'let'] };
+  const types = checkUnit(place.project, place.unit).scopes.get(loop ?? found.mapping.id) ?? {};
+  return spot ? { found, list, types, at: [...spot.at, 'forEach'], node: spot.op.forEach!, order: ['source', 'as', 'target', 'let'] }
+    : { found, list, types, at: operationsAt(found).slice(0, -1), node: found.mapping, order: ['id', 'name', 'description', 'schemas', 'inputs', 'output', 'let'] };
 }
 
-/** Where something reads a name. A fixed value or a table can look like that, but reads nothing. */
-function readsOf(x: unknown, name: string, at: JSONPath = []): { at: JSONPath; from: string }[] {
-  if (!x || typeof x !== 'object') return [];
-  const { from } = x as { from?: unknown }, own = typeof from === 'string' && (from === name || from.startsWith(`${name}.`)) ? [{ at, from }] : [];
-  return [...own, ...Object.entries(x).filter(([k]) => k !== 'literal' && k !== 'table').flatMap(([k, v]) => readsOf(v, name, [...at, Array.isArray(x) ? Number(k) : k]))];
-}
 /** What reads a named value, in words: fields, conditions, loops and other named values. */
-function usesOf({ found, node }: Own, name: string, names: ReadonlyMap<string, string>): string[] {
-  const reads = (x: unknown) => readsOf(x, name).length > 0, fields = (op: Operation) => fieldNames(targetsOf(found, [op]), names);
-  const visit = (values: LetValue[], operations: Operation[]): string[] => [
-    ...values.filter(reads).map(l => `the value ${l.name}`),
-    ...operations.flatMap(op => {
-      if (op.forEach) return [...reads(op.forEach.source) ? [`the loop for ${fields(op).join(', ')}`] : [], ...visit(op.forEach.let ?? [], op.forEach.operations)];
-      if (!op.if) return reads([op.map, op.transform, op.use]) ? fields(op) : [];
-      return [...reads([op.if, op.elseIf?.map(b => b.if)]) ? [`the condition for ${fields(op).join(', ')}`] : [], ...visit([], [...op.then ?? [], ...(op.elseIf ?? []).flatMap(b => b.then), ...op.else ?? []])];
-    }),
-  ];
-  return [...new Set(visit(node.let ?? [], node.operations))];
+function usesOf({ found, at }: Own, i: number, readers: Reader[], names: ReadonlyMap<string, string>): string[] {
+  const own = givenAt([...at, 'let', i]), hits = readers.filter(r => r.by.includes(own)).map(r => r.at), reads = (at: JSONPath) => hits.some(h => within(h, at));
+  const fields = (op: Operation) => fieldNames(targetsOf(found, [op]), names), start = operationsAt(found).slice(0, -1);
+  const values = (list: LetValue[] | undefined, at: JSONPath): string[] => (list ?? []).flatMap((l, n) => {
+    const inner = values(l.let, [...at, n, 'let']);
+    return inner.length ? inner : reads([...at, n]) ? [`the value ${l.name}`] : [];
+  });
+  const operations = (list: Operation[] | undefined, at: JSONPath): string[] => (list ?? []).flatMap((op, n) => {
+    const here = [...at, n], loop = [...here, 'forEach'];
+    if (!reads(here)) return [];
+    if (op.forEach) return [...reads([...loop, 'source']) ? [`the loop for ${fields(op).join(', ')}`] : [], ...values(op.forEach.let, [...loop, 'let']), ...operations(op.forEach.operations, [...loop, 'operations'])];
+    if (!op.if) return fields(op);
+    const branches = (op.elseIf ?? []).map((b, k) => ({ b, at: [...here, 'elseIf', k] }));
+    return [
+      ...[here, ...branches.map(b => b.at)].some(b => reads([...b, 'if'])) ? [`the condition for ${fields(op).join(', ')}`] : [],
+      ...operations(op.then, [...here, 'then']), ...branches.flatMap(({ b, at }) => operations(b.then, [...at, 'then'])), ...operations(op.else, [...here, 'else']),
+    ];
+  });
+  return [...new Set([...values(found.mapping.let, [...start, 'let']), ...operations(found.mapping.operations, [...start, 'operations'])])];
 }
 
 const draftOfValue = (l: LetValue): Draft | undefined => { const c = calculationDraft(l, valueFunctions); return c && { ...emptyDraft('function'), ...c, name: l.name, description: l.description ?? '' }; };
@@ -63,16 +77,17 @@ export function valueGroups(place: Place): ValueGroup[] {
   return [...keys].flatMap(([id, key]) => {
     const found = mappingsOf(place.unit).find(m => m.mapping.id === id);
     if (!found) return [];
-    const { names } = namesOf(place, found), title = found.mapping.name ?? id;
-    return listsOf(found).flatMap(({ loop }): ValueGroup[] => {
-      const own = ownOf(place, { key, loop });
+    const { names } = namesOf(place, found), title = found.mapping.name ?? id, readers = readersOf(found.mapping, operationsAt(found).slice(0, -1));
+    const groups = (loop?: string, row?: string): ValueGroup[] => {
+      const own = ownOf(place, { key, loop, row });
       if (!own) return [];
       const inner = loop === undefined ? undefined : spotOf(found.mapping.operations, loop, [])!.op.forEach!;
-      return [{ key, mapping: title, loop, title: inner ? `For each ${inner.as} in ${operandText(inner.source, names)}` : 'Whole mapping', values: (own.node.let ?? []).map(l => ({
-        name: l.name, about: l.description, text: letText(l, names), uses: usesOf(own, l.name, names),
+      return [{ key, mapping: title, loop, row, title: row !== undefined ? `Each row of ${row}` : inner ? `For each ${inner.as} in ${operandText(inner.source, names)}` : 'Whole mapping', values: (own.node.let ?? []).map((l, i) => ({
+        name: l.name, about: l.description, text: letText(l, names), uses: usesOf(own, i, readers, names),
         ...!draftOfValue(l) && { fixed: 'This sort of value cannot be changed here yet' },
-      })) }];
-    });
+      })) }, ...row === undefined ? (own.node.let ?? []).filter(l => l.function === 'flatten').flatMap(l => groups(loop, l.name)) : []];
+    };
+    return listsOf(found).flatMap(({ loop }) => groups(loop));
   });
 }
 
@@ -85,24 +100,20 @@ export function valueAt(place: Place, owner: Owner, name?: string): RuleAt | { r
   const draft = i < all.length ? draftOfValue(all[i]) : { ...emptyDraft('function') };
   if (!draft) return { refused: 'This sort of value cannot be changed here yet' };
   // It can read neither itself nor the values after it.
-  const later = new Set(all.slice(i).map(l => l.name)), { schemas, names } = namesOf(place, found), scope = Object.fromEntries(Object.entries(own.list.scope).filter(([k]) => !later.has(k))), list = { ...own.list, scope };
-  const at: Reading = { key: owner.key, list, names, readable: readableAt(place, found, list, schemas, names).filter(r => !later.has(r.operand.from!.split('.')[0])) };
+  const later = from(own, i), { schemas, names } = namesOf(place, found), list = { ...own.list, scope: without(own.list.scope, later) };
+  const at: Reading = { key: owner.key, list, names, readable: readableIn(without(own.types, later), schemas, names) };
   if (name === undefined) while (Object.hasOwn(own.list.scope, draft.as)) draft.as += '2';
-  return { ...at, found, goal: [], field: { list: false, object: false, nullable: false }, cases: [], partly: false, draft, value: { loop: owner.loop, was: name }, inside: (items, as) => insideOf(at, schemas, items, as) };
+  return { ...at, found, goal: [], field: { list: false, object: false, nullable: false }, cases: [], partly: false, draft, value: { loop: owner.loop, row: owner.row, was: name }, inside: (items, as, within) => insideOf(within ?? at, schemas, items, as) };
 }
 
-const NAME = /^[\p{L}_][\p{L}\p{N}_-]*$/u;
-export const nameProblem = (name: string) => !name ? 'Write a name' : NAME.test(name) ? undefined : 'A name has letters, digits, "-" and "_", and starts with a letter';
-
 export function writeValue(place: Place, at: RuleAt, d: Draft): Written {
-  const { loop, was } = at.value!, own = ownOf(place, { key: at.key, loop }), all = own?.node.let ?? [], i = all.findIndex(l => l.name === was);
+  const { loop, row, was } = at.value!, own = ownOf(place, { key: at.key, loop, row }), all = own?.node.let ?? [], i = all.findIndex(l => l.name === was);
   if (!own || (was !== undefined && i < 0)) return { refused: 'This value is not there any more' };
-  const { found, node } = own, old = i < 0 ? undefined : all[i], name = d.name === was ? was : d.name.trim();
+  const { found, node } = own, old = i < 0 ? undefined : all[i];
   let text = place.project.files.get(found.path)!.text!;
   const edit = (label: string): Edit => ({ path: found.path, mapping: found.mapping.id, label, text });
   try {
-    const wrong = name === was ? undefined : nameProblem(name);
-    if (wrong) refuse(wrong);
+    const name = goodName(d.name, was);
     const kept = Object.fromEntries(Object.entries(old ?? {}).filter(([k]) => !KNOWN.has(k) && k !== 'description')), description = d.description === old?.description ? d.description : d.description.trim() || undefined;
     const next = sorted(old, { ...kept, name, ...description !== undefined && { description }, ...calculationOf(d, old as unknown as Record<string, unknown> | undefined) });
     if (!old) {
@@ -110,8 +121,15 @@ export function writeValue(place: Place, at: RuleAt, d: Draft): Written {
       return checked(place, at, edit(`new value ${name}`));
     }
     text = update(text, [...own.at, 'let', i], old, next);
-    // Everything that reads it follows the new name.
-    if (name !== was) for (const key of ['let', 'operations'] as const) for (const r of readsOf(node[key], was!)) text = put(text, [...own.at, key, ...r.at], 'from', name + r.from.slice(was!.length), []);
+    // Everything that reads it, or a name inside it, follows a new name. What the form has is new already.
+    const mine = [...own.at, 'let', i], news = new Map([
+      ...name === was ? [] : [[givenAt(mine), name] as const],
+      ...d.kind !== 'function' ? [] : (['each', 'by'] as const).flatMap(k => (old[k] ?? []).flatMap((o, n) => {
+        const was = 'as' in o ? o.as : o.name, now = k === 'each' ? d.each.find(x => x.was === was)?.as : d.by.find(x => x.was === was)?.name;
+        return now === undefined || now === was ? [] : [[givenAt([...mine, k, n]), now.trim()] as const];
+      })),
+    ]);
+    for (const r of renamed(readersOf(found.mapping, operationsAt(found).slice(0, -1)), news)) if (!within(r.at, mine) || r.at[mine.length] === 'let') text = put(text, r.at, 'from', r.from, []);
     return checked(place, at, edit(name === was ? `changing value ${name}` : `renaming value ${was} to ${name}`));
   } catch (e) {
     if (e instanceof Refusal) return { refused: e.message };
@@ -122,7 +140,7 @@ export function writeValue(place: Place, at: RuleAt, d: Draft): Written {
 export function removeValue(place: Place, owner: Owner, name: string): Written {
   const own = ownOf(place, owner), i = own?.node.let?.findIndex(l => l.name === name) ?? -1;
   if (!own || i < 0) return { refused: 'This value is not there any more' };
-  const { names } = namesOf(place, own.found), uses = usesOf(own, name, names);
+  const { names } = namesOf(place, own.found), uses = usesOf(own, i, readersOf(own.found.mapping, operationsAt(own.found).slice(0, -1)), names);
   if (uses.length) return { refused: `${name} is still used by ${uses.join(', ')}` };
   const at = [...own.at, 'let'];
   return checked(place, { names }, { path: own.found.path, mapping: own.found.mapping.id, label: `removing value ${name}`, text: cut(place.project.files.get(own.found.path)!.text!, own.node.let!.length > 1 ? [...at, i] : at) });

@@ -42,7 +42,7 @@ export interface Calculation {
   inputs?: Record<string, Operand | Operand[]>;
   as?: string;
   where?: Condition;
-  each?: { source: Operand; as: string }[];
+  each?: { source: Operand; as: string; keepEmpty?: boolean }[];
   by?: { name: string; value: Operand }[];
   let?: LetValue[];
 }

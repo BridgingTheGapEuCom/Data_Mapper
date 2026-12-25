@@ -330,6 +330,62 @@ test('a named value gets a new name, is changed, cancelled and removed', async (
   expect((await savedValues(page)).map(l => l.name)).toEqual(['invoiceAddress']);
 });
 
+test('rows are made and grouped, and a loop goes over the groups', async ({ page }) => {
+  await start(page);
+  await cell(page, 'lines').getByRole('button').click();
+  await button(page, /^Remove the loop/).click();
+  await button(page, 'Named values').click();
+  await button(page, 'New named value').first().click();
+  await box(page, 'Name').fill('rows');
+  await box(page, 'Function').selectOption('flatten');
+  await combo(page, 'List 1', 'order.lines');
+  // The item is named after its list, and can get another name.
+  await expect(box(page, 'One item is')).toHaveValue('line');
+  await button(page, 'Add list').click();
+  await expect(box(page, 'List 2')).toBeFocused();
+  await button(page, 'Add named value').click();
+  await expect(card(page).getByRole('alert')).toHaveText('Choose each list');
+  await button(page, 'Remove list 2').click();
+  await button(page, 'Add named value').click();
+  await expect(card(page)).toContainText('Each row of rows');
+  await button(page, 'New named value').first().click();
+  await box(page, 'Name').fill('bySku');
+  await box(page, 'Function').selectOption('group');
+  await expect(card(page)).toContainText('Choose the list first. Then add its keys');
+  await combo(page, 'List', 'rows');
+  await combo(page, 'Key 1', 'entry.line.sku');
+  await expect(box(page, 'Its name')).toHaveValue('sku');
+  await button(page, 'Add named value').click();
+  await expect(card(page)).toContainText('Used by the value bySku');
+  await page.keyboard.press('Escape');
+  await field(page, 'output', 'lines').click();
+  await button(page, 'Write a rule').click();
+  await box(page, 'Filled with').selectOption('loop');
+  await combo(page, 'List', 'bySku');
+  await box(page, 'One item is').fill('group');
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'lines')).toContainText('for each bySku as group');
+  await field(page, 'output', 'sku').click();
+  await button(page, 'Write a rule').click();
+  await combo(page, 'Field', 'group.sku');
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'sku')).toContainText('group.sku');
+  await expect(footer(page)).toContainText('0 errors');
+  expect((await savedValues(page)).slice(1)).toMatchObject([{ name: 'rows', each: [{ as: 'line' }] }, { name: 'bySku', inputs: { items: { from: 'rows' } }, by: [{ name: 'sku', value: { from: 'entry.line' } }] }]);
+});
+
+test('the item of a loop gets a new name in its card', async ({ page }) => {
+  await start(page);
+  await cell(page, 'lines').getByRole('button').click();
+  await button(page, 'Change this rule').click();
+  await expect(box(page, 'Filled with').locator('option')).toHaveText(['A loop over a list']);
+  await box(page, 'One item is').fill('position');
+  await button(page, 'Change rule').click();
+  await expect(cell(page, 'lines')).toContainText('for each order.lines as position');
+  await expect(cell(page, 'quantity')).toContainText('position.quantity');
+  await expect(footer(page)).toContainText('0 errors');
+});
+
 for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility problems, ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await free(page);
@@ -357,5 +413,17 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   await button(page, 'Named values').click();
   await scan();
   await button(page, 'Change billingAddress').click();
+  await scan();
+  await box(page, 'Function').selectOption('flatten');
+  await button(page, 'Add list').click();
+  await scan();
+  await box(page, 'Function').selectOption('group');
+  await combo(page, 'List', 'order.lines');
+  await button(page, 'Add key').click();
+  await scan();
+  await button(page, 'Cancel').click();
+  await page.keyboard.press('Escape');
+  await cell(page, 'lines').getByRole('button').click();
+  await button(page, 'Change this rule').click();
   await scan();
 });

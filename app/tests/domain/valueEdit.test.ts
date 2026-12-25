@@ -1,8 +1,9 @@
 import { expect, test } from 'vitest';
-import { withText, type Edit, type Place } from '../../src/domain/edit';
+import { mappingRelations } from '../../src/domain/connections';
+import { remove, withText, type Edit, type Place } from '../../src/domain/edit';
 import type { LetValue, Operation } from '../../src/domain/formats';
 import { checkUnit, mappingsOf, type Project } from '../../src/domain/project';
-import { emptyDraft, readAs, type Draft, type RuleAt, type Written } from '../../src/domain/ruleEdit';
+import { emptyDraft, readAs, ruleAt, writeRule, type Draft, type RuleAt, type Written } from '../../src/domain/ruleEdit';
 import { emptyTest } from '../../src/domain/tests';
 import { removeValue, valueAt, valueGroups, writeValue } from '../../src/domain/valueEdit';
 import { frozenExamples } from './examples';
@@ -25,20 +26,18 @@ const addresses = { from: 'customer', path: ['el_crm_addresses'] };
 const kind = { ...emptyTest(), left: { from: 'entry', path: ['el_crm_address_type'] }, right: { literal: 'BILLING' } };
 const add = (d: Partial<Draft>, owner = WHOLE, p = ORDER) => writeValue(p, got(valueAt(p, owner)), { ...emptyDraft('function'), ...d });
 
-test('every named value of the examples goes through the form without changing a byte, or says that it cannot', () => {
-  const seen: string[] = [], fixed: string[] = [];
+test('every named value of the examples goes through the form without changing a byte', () => {
+  const seen: string[] = [];
   for (const unit of project.units) for (const { mapping: { id } } of mappingsOf(unit)) {
     const p: Place = { project, unit, mapping: id };
     for (const g of valueGroups(p)) for (const v of g.values) {
-      const at = valueAt(p, g, v.name);
-      expect('refused' in at).toBe(Boolean(v.fixed));
-      if ('refused' in at) { fixed.push(v.name); continue; }
+      const at = got(valueAt(p, g, v.name));
       expect(edited(writeValue(p, at, structuredClone(at.draft))).text === textOf(p), `${id} ${v.name}`).toBe(true);
       seen.push(v.name);
     }
   }
-  expect(seen.length).toBeGreaterThan(12);
-  expect([...new Set(fixed)].sort()).toEqual(['picks', 'shipments', 'usedWarehouses']);
+  expect(seen.length).toBeGreaterThan(16);
+  expect(seen).toEqual(expect.arrayContaining(['picks', 'shipments', 'warehouseId']));
 });
 
 test('the list says where a value belongs and what reads it', () => {
@@ -110,4 +109,71 @@ test('what is not possible, and why', () => {
 test('removing a value that nothing reads', () => {
   const p = after(ORDER, edited(add({ name: 'x', function: 'filter', inputs: { items: [addresses] }, where: kind }, LOOP)));
   expect(textOf(after(p, edited(removeValue(p, LOOP, 'x'))))).toBe(textOf(ORDER));
+});
+
+const DISPATCH = (() => { for (const unit of project.units) for (const { mapping: { id, let: l } } of mappingsOf(unit)) if (l?.some(x => x.function === 'flatten')) return { project, unit, mapping: id } as Place; throw new Error('no example'); })();
+const values = (p: Place) => valueGroups(p).flatMap(g => g.values.map(v => [g.row ? `${g.row}.${v.name}` : v.name, v.uses] as const));
+const change = (p: Place, name: string, by: (d: Draft) => void, owner: { key: string; row?: string } = WHOLE) => { const at = got(valueAt(p, owner, name)), d = structuredClone(at.draft); by(d); return writeValue(p, at, d); };
+
+test('rows and groups: what reads them, also through the names inside them', () => {
+  const uses = new Map(values(DISPATCH));
+  expect(uses.get('picks')).toEqual(['the value shipments', 'the value usedWarehouses']);
+  expect(uses.get('picks.warehouseId')).toEqual(['the value shipments', 'the value usedWarehouses']);
+  expect(uses.get('shipments')![0]).toMatch(/^the loop for /);
+  // A value of the rows reads the lists and not the rows themselves.
+  const at = got(valueAt(DISPATCH, { ...WHOLE, row: 'picks' }));
+  const names = new Set(at.readable.map(r => r.operand.from));
+  expect(['order', 'item', 'component', 'warehouseId'].every(n => names.has(n))).toBe(true);
+  expect(names.has('picks') || names.has('shipments')).toBe(false);
+});
+
+test('a new name inside rows and groups is followed everywhere, and nothing else changes', () => {
+  const rows = after(DISPATCH, edited(change(DISPATCH, 'picks', d => { d.each[0].as = 'sale'; d.each[1].source = { ...d.each[1].source, from: 'sale' }; })));
+  expect(errors(rows)).toEqual([]);
+  expect(textOf(rows)).toContain('"from": "pick.sale"');
+  expect(textOf(rows)).not.toContain('"from": "pick.order"');
+  // The key of the group has the same name and is another one.
+  expect(textOf(rows)).toContain('"from": "shipment.order"');
+  const group = after(rows, edited(change(rows, 'shipments', d => { d.by[0].name = 'sale'; })));
+  expect(errors(group)).toEqual([]);
+  expect(textOf(group)).not.toContain('"from": "shipment.order"');
+  const inner = after(group, edited(change(group, 'warehouseId', d => { d.name = 'site'; }, { ...WHOLE, row: 'picks' })));
+  expect(errors(inner)).toEqual([]);
+  expect(textOf(inner)).toContain('"from": "pick.site"');
+  expect(textOf(inner)).toContain('"from": "shipment.warehouseId"');
+  expect(textOf(inner).split('\n').length).toBe(textOf(DISPATCH).split('\n').length);
+  // A list that something reads cannot go.
+  expect(why(change(DISPATCH, 'picks', d => { d.each.pop(); }))).toMatch(/component.* is not defined/);
+});
+
+test('new rows, a group of them, a value in the rows, and a loop over the groups', () => {
+  const lines = { from: 'order', path: ['el_order_lines'] };
+  const one = after(ORDER, edited(add({ name: 'rows', function: 'flatten', each: [{ source: lines, as: 'orderLine', keepEmpty: false }, { source: addresses, as: 'address', keepEmpty: true }] })));
+  expect(lets(one)[1]).toEqual({ name: 'rows', function: 'flatten', each: [{ source: lines, as: 'orderLine' }, { source: addresses, as: 'address', keepEmpty: true }] });
+  const row = { key: 'output', row: 'rows' };
+  const two = after(one, edited(writeValue(one, got(valueAt(one, row)), { ...emptyDraft('function'), name: 'code', function: 'toString', inputs: { value: [{ from: 'orderLine', path: ['el_line_quantity'] }] } })));
+  expect(lets(two)[1].let).toEqual([{ name: 'code', function: 'toString', inputs: { value: { from: 'orderLine', path: ['el_line_quantity'] } } }]);
+  const at = got(valueAt(two, WHOLE)), item = at.inside({ from: 'rows' }, 'entry');
+  expect(item.readable.map(r => r.label)).toEqual(expect.arrayContaining(['entry.orderLine.sku', 'entry.code']));
+  const three = after(two, edited(add({ name: 'bySku', function: 'group', inputs: { items: [{ from: 'rows' }] }, by: [{ name: 'sku', value: { from: 'entry.orderLine', path: ['el_line_sku'] } }] }, WHOLE, two)));
+  expect(lets(three)[2]).toEqual({ name: 'bySku', function: 'group', inputs: { items: { from: 'rows' } }, as: 'entry', by: [{ name: 'sku', value: { from: 'entry.orderLine', path: ['el_line_sku'] } }] });
+  // Without the loop of the example, the list can be filled from the groups.
+  const gone = remove(three, mappingRelations(mapping(three).mapping, mapping(three).doc.mappings).find(r => r.kind === 'forEach')!, '') as { edit: Edit }, free = after(three, gone.edit);
+  const rule = got(ruleAt(free, 'output/el_inv_lines')), looped = after(free, edited(writeRule(free, rule, { ...emptyDraft('loop'), source: { from: 'bySku' }, as: 'group' })));
+  expect(mapping(looped).mapping.operations.at(-1)).toEqual({ id: 'op_lines', forEach: { source: { from: 'bySku' }, as: 'group', target: ['el_inv_lines'], operations: [] } });
+  expect(got(ruleAt(looped, 'output/el_inv_lines/el_inv_line_sku')).readable.map(r => r.label)).toContain('group.sku');
+  expect(errors(looped)).toEqual([]);
+  expect(why(add({ name: 'z', function: 'flatten' }))).toBe('Add at least one list');
+  expect(why(add({ name: 'z', function: 'group', inputs: { items: [addresses] } }))).toBe('Add at least one key');
+  expect(why(add({ name: 'z', function: 'group', inputs: { items: [addresses] }, by: [{ name: 'items', value: { from: 'entry' } }] }))).toMatch(/cannot use the name "items"/);
+});
+
+test('the item of a loop gets a new name, which its values and rules follow', () => {
+  const loop = mappingRelations(mapping(ORDER).mapping, mapping(ORDER).doc.mappings).find(r => r.kind === 'forEach')!, at = got(ruleAt(ORDER, loop.target, loop));
+  expect(at.draft).toMatchObject({ kind: 'loop', as: 'line' });
+  const p = after(ORDER, edited(writeRule(ORDER, at, { ...at.draft, as: 'position' })));
+  expect(textOf(p)).toBe(textOf(ORDER).replaceAll('"from": "line"', '"from": "position"').replace('"as": "line"', '"as": "position"'));
+  expect(errors(p)).toEqual([]);
+  expect(why(writeRule(ORDER, at, { ...at.draft, as: 'price' }))).toMatch(/already used/);
+  expect(why(writeRule(ORDER, at, { ...at.draft, source: addresses }))).not.toBe('possible');
 });

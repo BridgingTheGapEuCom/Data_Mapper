@@ -121,7 +121,7 @@ export function freeId(project: Project, path: string, name: string): string {
   for (let n = 1; ; n++) if (!used.has(n > 1 ? `${id}_${n}` : id)) return n > 1 ? `${id}_${n}` : id;
 }
 /** "orders" gives "order". */
-function itemName(list: string, scope: Scope): string {
+export function itemName(list: string, scope: Scope): string {
   const plain = words(list).replace(/_(\w)/g, (_, c: string) => c.toUpperCase()), one = plain.replace(/ies$/, 'y').replace(/([^s])s$/, '$1') || 'item';
   for (let n = 1; ; n++) { const name = n > 1 ? `${one}${n}` : one; if (!Object.hasOwn(scope, name)) return name; }
 }

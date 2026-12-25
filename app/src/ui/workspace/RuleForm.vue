@@ -1,13 +1,13 @@
 <script setup lang="ts">
 // The rule of one field: a copy, a fixed value, a function or words. The file changes only when all of it is there.
-import { computed, nextTick, onMounted, reactive, ref, useId, useTemplateRef } from 'vue';
+import { computed, nextTick, onMounted, reactive, ref, useId, useTemplateRef, watch } from 'vue';
 import { plain } from '../plain';
 import { fallbackCases, functions, generated } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { cases } from '../../domain/describe';
 import type { Operand } from '../../domain/formats';
+import { itemName } from '../../domain/edit';
 import type { TestDraft } from '../../domain/tests';
-import { nameProblem } from '../../domain/valueEdit';
-import { inputLabels, operandText, ruleFunctions, valueFunctions, type Draft, type Reading, type RuleAt, type RuleKind } from '../../domain/ruleEdit';
+import { inputLabels, nameProblem, operandText, ruleFunctions, valueFunctions, type Draft, type Reading, type RuleAt, type RuleKind } from '../../domain/ruleEdit';
 import AboutValues from './AboutValues.vue';
 import TestEditor from './TestEditor.vue';
 import LiteralInput from './LiteralInput.vue';
@@ -20,9 +20,9 @@ const d = reactive<Draft>(structuredClone(at.draft));
 const text = (o: Operand) => operandText(o, at.names);
 onMounted(() => (at.value ? root.value!.querySelector<HTMLElement>('.name')! : first.value!).focus());
 
-const kinds: Record<RuleKind, string> = { copy: 'A copy of a field', value: 'A fixed value', function: 'A function', words: 'In words', omit: 'Left out on purpose' };
-const offered = computed(() => (Object.keys(kinds) as RuleKind[]).filter(k => at.value ? !['copy', 'omit'].includes(k) : k === at.draft.kind || (k !== 'omit' || !at.operation) && (k !== 'value' || !(at.field.list || at.field.object))));
-const titles: Record<string, string> = { find: 'Find one item of a list (find)', filter: 'Keep some items of a list (filter)', split: 'Split a text into a list (split)', concat: 'Join texts (concat)', default: 'Use a fallback (default)', lookup: 'Translate with a table (lookup)', formatDate: 'Write a date as text (formatDate)', toInteger: 'Text to whole number (toInteger)', toString: 'Value to text (toString)', multiply: 'Multiply (multiply)', itemAt: 'Item of a list (itemAt)', generate: 'Generate a value (generate)' };
+const kinds: Record<RuleKind, string> = { copy: 'A copy of a field', value: 'A fixed value', function: 'A function', words: 'In words', loop: 'A loop over a list', omit: 'Left out on purpose' };
+const offered = computed(() => (Object.keys(kinds) as RuleKind[]).filter(k => at.value ? !['copy', 'loop', 'omit'].includes(k) : k === at.draft.kind || at.draft.kind !== 'loop' && (k !== 'loop' || !at.operation && at.field.list && at.field.object) && (k !== 'omit' || !at.operation) && (k !== 'value' || !(at.field.list || at.field.object))));
+const titles: Record<string, string> = { find: 'Find one item of a list (find)', filter: 'Keep some items of a list (filter)', split: 'Split a text into a list (split)', flatten: 'Make rows from lists inside each other (flatten)', group: 'Group the items of a list (group)', concat: 'Join texts (concat)', default: 'Use a fallback (default)', lookup: 'Translate with a table (lookup)', formatDate: 'Write a date as text (formatDate)', toInteger: 'Text to whole number (toInteger)', toString: 'Value to text (toString)', multiply: 'Multiply (multiply)', itemAt: 'Item of a list (itemAt)', generate: 'Generate a value (generate)' };
 const info = computed(() => functions[d.function]);
 const about: Record<string, string> = { uuid: 'Unique ID (uuid)', currentDateTime: 'Current date and time', currentDate: 'Current date', randomNumber: 'Random number' };
 const whats = computed(() => [...new Set([...Object.keys(generated), ...typeof at.draft.options.what === 'string' ? [at.draft.options.what] : []])]);
@@ -37,6 +37,8 @@ function choose(name: string) {
   d.function = name;
   d.inputs = Object.fromEntries(Object.entries(functions[name].inputs).map(([k, { many }], n) => [k, old[k] ?? (many ? [n ? undefined : start, undefined] : [n ? undefined : start])]));
   d.options = {};
+  d.each = name === 'flatten' ? [{ as: '', keepEmpty: false }] : [];
+  d.by = name === 'group' ? [{ name: '' }] : [];
   d.table = functions[name].options?.includes('table') ? [{ from: '', to: undefined }] : [];
 }
 async function more(list: unknown[], item: unknown, box: string) {
@@ -60,14 +62,25 @@ const toggle = (c: string, on: boolean) => { d.options.when = on ? fallbackCases
 
 /** What the test about the items of a list can read. */
 const inside = computed(() => at.inside(d.inputs.items?.[0], d.as));
-/** The tests follow a new name of the item. A name that cannot be used is not taken over. */
-function rename(box: HTMLInputElement) {
-  const to = box.value.trim(), from = d.as;
-  problem.value = to === from ? '' : nameProblem(to) ?? (Object.hasOwn(at.list.scope, to) ? `The name "${to}" is already used here` : '');
+const lists = (r: Reading) => r.readable.filter(x => x.items);
+/** What each list of the rows can read: also one item of every list before it. */
+const rows = computed(() => { let now: Reading = at; return d.each.map(x => { const here = now; if (x.as) now = at.inside(x.source, x.as, here); return here; }); });
+/** An item gets a name after its list, until it has one. */
+function chosen(x: { source?: Operand; as: string }, o: Operand | undefined, r: Reading = at) {
+  x.source = o;
+  if (o?.from && !x.as) x.as = itemName(text(o).split('.').at(-1)!, r.list.scope);
+}
+watch(() => d.kind, k => { if (k === 'loop') d.as = ''; else if (k === 'function') d.as ||= 'entry'; });
+/** What reads the item follows its new name. A name that cannot be used is not taken over. */
+function rename(box: HTMLInputElement, item: { as: string } = d) {
+  const to = box.value.trim(), from = item.as;
+  problem.value = to === from ? '' : nameProblem(to) ?? (Object.hasOwn(at.list.scope, to) || d.each.some(x => x.as === to) ? `The name "${to}" is already used here` : '');
   if (problem.value || to === from) { box.value = from; return; }
   const follow = (o?: Operand) => o?.from === from || o?.from?.startsWith(`${from}.`) ? { ...o, from: to + o.from!.slice(from.length) } : o;
   (function visit(t: TestDraft) { t.left = follow(t.left); t.right = follow(t.right); for (const a of t.about) a.value = follow(a.value); t.all.forEach(visit); })(d.where);
-  d.as = to;
+  if (from) for (const x of d.each) x.source = follow(x.source);
+  if (from) for (const b of d.by) b.value = follow(b.value);
+  item.as = to;
 }
 
 const branch = computed(() => at.cases.find(c => c.key === d.when));
@@ -86,6 +99,10 @@ async function submit() {
     <select :id="`${id}-kind`" ref="first" v-model="d.kind"><option v-for="k in offered" :key="k" :value="k">{{ kinds[k] }}</option></select>
 
     <ValueInput v-if="d.kind === 'copy'" v-model="d.source" label="Field" :readable="at.readable" :text @pick="emit('pick', $event)" />
+    <template v-else-if="d.kind === 'loop'">
+      <ValueInput :model-value="d.source" label="List" :readable="lists(at)" :text @update:model-value="chosen(d, $event)" @pick="emit('pick', $event)" />
+      <label :for="`${id}-item`">One item is</label><input :id="`${id}-item`" v-model="d.as" type="text" autocomplete="off" spellcheck="false" title="What the rules in the loop call one item" />
+    </template>
     <template v-else-if="d.kind === 'value'">
       <label :for="`${id}-literal`">Fixed value</label>
       <LiteralInput :id="`${id}-literal`" v-model="d.literal" :builtin="at.field.builtin" :values="at.field.values" :nullable="at.field.nullable || at.draft.literal === null" />
@@ -102,10 +119,22 @@ async function submit() {
           <button v-if="d.inputs.values" class="bordered more" type="button" @click="more(d.inputs.values, undefined, '.line')">Add value</button>
           <p v-if="'index' in info.inputs" class="muted">The first item has position 0.</p>
         </div>
-        <template v-if="info.needs?.includes('where')">
-          <label :for="`${id}-as`">One item is</label><input :id="`${id}-as`" type="text" autocomplete="off" spellcheck="false" :value="d.as" title="What one item of the list is called in the test" @change="rename($event.target as HTMLInputElement)" />
-          <fieldset v-if="d.inputs.items[0]"><legend>{{ d.function === 'find' ? 'Find the item where' : 'Keep the items where' }}</legend><TestEditor v-model="d.where" :readable="inside.readable" :text @pick="emit('pick', $event, inside)" /></fieldset>
-          <p v-else class="note muted">Choose the list first. Then write the test for its items.</p>
+        <template v-if="info.needs?.includes('each')">
+          <fieldset v-for="(x, i) in d.each" :key="i" class="line">
+            <legend class="hidden">List {{ i + 1 }}</legend>
+            <ValueInput :model-value="x.source" :label="`List ${i + 1}`" :readable="lists(rows[i])" :text @update:model-value="chosen(x, $event, rows[i])" @pick="emit('pick', $event, rows[i])" />
+            <label :for="`${id}-each-${i}`">One item is</label><input :id="`${id}-each-${i}`" type="text" autocomplete="off" spellcheck="false" :value="x.as" @change="rename($event.target as HTMLInputElement, x)" />
+            <label v-if="i || x.keepEmpty" class="check wide"><input v-model="x.keepEmpty" type="checkbox" />Keep the row when this list is empty</label>
+            <button v-if="d.each.length > 1" class="bordered less" type="button" :aria-label="`Remove list ${i + 1}`" @click="less(d.each, i, '.deeper')">Remove</button>
+          </fieldset>
+          <p class="note muted">Each list can be inside an item of the one before it. A row has one item of each list.</p>
+          <button class="bordered deeper" type="button" @click="more(d.each, { as: '', keepEmpty: false }, 'fieldset.line')">Add list</button>
+        </template>
+        <template v-if="info.needs?.includes('as')">
+          <label :for="`${id}-as`">One item is</label><input :id="`${id}-as`" type="text" autocomplete="off" spellcheck="false" :value="d.as" title="What one item of the list is called here" @change="rename($event.target as HTMLInputElement)" />
+          <p v-if="!d.inputs.items[0]" class="note muted">{{ info.needs.includes('by') ? 'Choose the list first. Then add its keys.' : 'Choose the list first. Then write the test for its items.' }}</p>
+          <fieldset v-else-if="info.needs.includes('by')"><legend>Together in a group when these are the same</legend><AboutValues v-model="d.by" one="Key" add="Add key" empty="A group needs at least one key." :readable="inside.readable" :text @pick="emit('pick', $event, inside)" /></fieldset>
+          <fieldset v-else><legend>{{ d.function === 'find' ? 'Find the item where' : 'Keep the items where' }}</legend><TestEditor v-model="d.where" :readable="inside.readable" :text @pick="emit('pick', $event, inside)" /></fieldset>
         </template>
         <fieldset v-if="info.options?.includes('table')">
           <legend>Table</legend>
@@ -166,6 +195,8 @@ legend { padding: 0; margin-bottom: 4px; color: var(--muted); }
 .pair { display: flex; align-items: center; gap: 6px; }
 .pair input { flex: 1; min-width: 0; }
 .another { justify-self: start; }
+.deeper { grid-column: 1 / -1; justify-self: start; }
+.wide { grid-column: 2; }
 .less { grid-column: 2; justify-self: start; }
 .check { display: flex; align-items: center; gap: 6px; padding: 0; color: inherit; }
 .unhappy { display: grid; gap: 6px; }

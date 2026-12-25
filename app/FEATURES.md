@@ -162,6 +162,11 @@ A test compares two values, checks whether a field is there, or is written in wo
 | Take one item out of a list | The function `find`, with a test. Say what happens when nothing or more than one item matches. |
 | Keep only some items of a list | The function `filter`, with a test |
 | Make a list from a text | The function `split`, with a separator |
+| Make one list of rows from lists inside each other | The function `flatten`. Each list can be inside an item of the one before it. |
+| Add something to each of these rows | **New named value** under **Each row of…** |
+| Put items with the same keys together | The function `group`. A group has its keys, and `items` with what belongs to it. |
+| Loop over a named value | Select the target list, **Write a rule**, and then **A loop over a list** |
+| Rename the item of a loop | **Change this rule** in the card of the loop. The rules inside follow. |
 | Change or rename one | **Change**. A new name is also written in everything that reads it. |
 | Remove one | **Remove**, which is there when nothing reads it |
 
@@ -222,7 +227,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 ## Not possible yet
 
-- **Mappings:** named values that make rows or groups (`flatten`, `group`), loops over named values, reused mappings and copies of several fields are shown, but have to be written in the file. The same goes for adding an input to a mapping that is there.
+- **Mappings:** reused mappings and copies of several fields are shown, but have to be written in the file. The same goes for adding an input to a mapping that is there.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** OpenAPI, XSD and JSON Schema.

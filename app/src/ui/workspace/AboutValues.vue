@@ -5,7 +5,7 @@ import type { Operand } from '../../domain/formats';
 import type { Readable } from '../../domain/ruleEdit';
 import ValueInput from './ValueInput.vue';
 
-const { readable, text } = defineProps<{ readable: Readable[]; text: (o: Operand) => string }>();
+const { readable, text, one = 'Value', add = 'Add value', empty = 'Add the fields that the text is about, so that they stay visible as connections.' } = defineProps<{ /** What one of them is called. */ one?: string; add?: string; empty?: string; readable: Readable[]; text: (o: Operand) => string }>();
 const about = defineModel<{ name: string; value?: Operand }[]>({ required: true });
 const emit = defineEmits<{ pick: [done: (o: Operand) => void] }>();
 const id = useId(), root = useTemplateRef('root');
@@ -20,14 +20,14 @@ async function less(i: number) { about.value.splice(i, 1); await nextTick(); roo
 </script>
 <template>
   <div ref="root" class="about">
-    <p v-if="!about.length" class="muted">Add the fields that the text is about, so that they stay visible as connections.</p>
+    <p v-if="!about.length" class="muted">{{ empty }}</p>
     <fieldset v-for="(a, i) in about" :key="i">
-      <legend class="hidden">Value {{ i + 1 }}</legend>
-      <ValueInput :model-value="a.value" :label="`Value ${i + 1}`" :fixed="a.value && 'literal' in a.value ? {} : undefined" :readable :text @update:model-value="named(a, $event)" @pick="emit('pick', $event)" />
+      <legend class="hidden">{{ one }} {{ i + 1 }}</legend>
+      <ValueInput :model-value="a.value" :label="`${one} ${i + 1}`" :fixed="a.value && 'literal' in a.value ? {} : undefined" :readable :text @update:model-value="named(a, $event)" @pick="emit('pick', $event)" />
       <label :for="`${id}-${i}`">Its name</label><input :id="`${id}-${i}`" v-model="a.name" type="text" autocomplete="off" spellcheck="false" />
-      <button class="bordered less" type="button" :aria-label="`Remove value ${i + 1}`" @click="less(i)">Remove</button>
+      <button class="bordered less" type="button" :aria-label="`Remove ${one.toLowerCase()} ${i + 1}`" @click="less(i)">Remove</button>
     </fieldset>
-    <button class="bordered more" type="button" @click="more">Add value</button>
+    <button class="bordered more" type="button" @click="more">{{ add }}</button>
   </div>
 </template>
 <style scoped>

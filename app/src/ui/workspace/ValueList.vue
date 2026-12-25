@@ -9,7 +9,7 @@ const id = useId(), several = new Set(groups.map(g => g.mapping)).size > 1;
 </script>
 <template>
   <p class="muted">A named value is worked out once. Every rule in its mapping or loop can then read it by its name.</p>
-  <section v-for="(g, i) in groups" :key="`${g.key} ${g.loop}`" :aria-labelledby="`${id}-${i}`">
+  <section v-for="(g, i) in groups" :key="`${g.key} ${g.loop} ${g.row}`" :aria-labelledby="`${id}-${i}`">
     <h3 :id="`${id}-${i}`"><template v-if="several">{{ g.mapping }}: </template>{{ g.title }}</h3>
     <ul v-if="g.values.length">
       <li v-for="v in g.values" :key="v.name">

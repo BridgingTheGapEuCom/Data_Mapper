@@ -44,7 +44,7 @@ function calculation(c: Calculation, names: Names): Fact[] {
   if ('literal' in c) facts.push({ label: 'Value', text: JSON.stringify(literal) });
   for (const [name, o] of Object.entries(inputs ?? {})) facts.push({ label: name, text: [o].flat().map(x => operand(x, names)).join(', ') });
   if (as !== undefined && where) facts.push({ label: 'Where', text: conditionText(where, names) });
-  for (const e of each ?? []) facts.push({ label: `Each ${e.as}`, text: `in ${operand(e.source, names)}` });
+  for (const e of each ?? []) facts.push({ label: `Each ${e.as}`, text: `in ${operand(e.source, names)}${e.keepEmpty ? ', also when it is empty' : ''}` });
   for (const b of by ?? []) facts.push({ label: `By ${b.name}`, text: operand(b.value, names) });
   for (const l of inner ?? []) facts.push({ label: l.name, text: letText(l, names) });
   for (const [k, v] of Object.entries(rest)) if (!['target', 'name', 'description', 'keepEmpty'].includes(k)) facts.push({ label: words[k] ?? k, text: text(v) });

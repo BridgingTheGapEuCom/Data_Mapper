@@ -9,16 +9,17 @@ import { append, cut, put, update } from './json';
 import { lineage, operand, type OperationList } from './lineage';
 import { checkUnit, folderOf, Schemas } from './project';
 import { conditionOf, emptyTest, namedInputs, testOf, type TestDraft } from './tests';
+import { givenAt, readersOf, renamed } from './readers';
 import { typeOf } from './tree';
 
 // A rule for one field, while it is being written. The form changes a draft; the file changes only when all of it is
 // there. What the application does not know in a rule stays in it, and what was not changed keeps its bytes.
 
-export type RuleKind = 'copy' | 'value' | 'function' | 'words' | 'omit';
+export type RuleKind = 'copy' | 'value' | 'function' | 'words' | 'loop' | 'omit';
 export interface Draft {
   kind: RuleKind;
   description: string;
-  /** For a copy. */
+  /** For a copy, and for a loop: the list that it goes through. */
   source?: Operand;
   /** For a fixed value. */
   literal?: unknown;
@@ -28,9 +29,13 @@ export interface Draft {
   /** The notes of the function, such as what happens when nothing matches. */
   options: Record<string, unknown>;
   table: { from: string; to: unknown }[];
-  /** For a function that tests the items of a list: what one item is called, and the test. */
+  /** For a loop, and for a function that looks at the items of a list: what one item is called. */
   as: string;
   where: TestDraft;
+  /** The lists inside each other that make rows. "was" is the name that is in the file. */
+  each: { source?: Operand; as: string; keepEmpty: boolean; was?: string }[];
+  /** The keys of a group. */
+  by: { name: string; value?: Operand; was?: string }[];
   /** Of a named value. */
   name: string;
   /** In words, with what the text is about. */
@@ -67,24 +72,25 @@ export interface RuleAt extends Reading {
   partly: boolean;
   draft: Draft;
   /** Set for a named value, which fills no field. "was" is its name when it is there already. */
-  value?: { loop?: string; was?: string };
-  /** What a test about the items of a list can read. */
-  inside: (items: Operand | undefined, as: string) => Reading;
+  value?: { loop?: string; row?: string; was?: string };
+  /** What can be read for one item of a list; "within" when that is itself for one item of another. */
+  inside: (items: Operand | undefined, as: string, within?: Reading) => Reading;
 }
 type Refused = { refused: string };
 
 /** The functions that make one value for a field. The others make lists and rows, which need a name. */
 export const ruleFunctions = ['concat', 'default', 'lookup', 'formatDate', 'toInteger', 'toString', 'multiply', 'itemAt', 'generate'];
 /** Those that a named value can have here. */
-export const valueFunctions = ['find', 'filter', 'split', ...ruleFunctions];
+export const valueFunctions = ['find', 'filter', 'split', 'flatten', 'group', ...ruleFunctions];
 
-export const emptyDraft = (kind: RuleKind = 'copy'): Draft => ({ kind, description: '', function: '', inputs: {}, options: {}, table: [], text: '', about: [], as: 'entry', where: emptyTest(), name: '', reason: '', when: '', test: emptyTest() });
+export const emptyDraft = (kind: RuleKind = 'copy'): Draft => ({ kind, description: '', function: '', inputs: {}, options: {}, table: [], text: '', about: [], as: 'entry', where: emptyTest(), each: [], by: [], name: '', reason: '', when: '', test: emptyTest() });
 const listOf = <T>(x: T | T[] | undefined): T[] => x === undefined ? [] : [x].flat() as T[];
 const isObject = (x: unknown): x is Record<string, unknown> => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
 
 /** The draft of a rule that is there, or nothing when the form cannot show all of it. */
 export function draftOf(op: Operation): Draft | undefined {
-  const base = { ...emptyDraft(), description: op.description ?? '' }, { map, transform: t } = op;
+  const base = { ...emptyDraft(), description: op.description ?? '' }, { map, transform: t, forEach } = op;
+  if (forEach) return { ...base, kind: 'loop', source: forEach.source, as: forEach.as };
   if (map) return map.fields ? undefined : 'literal' in map.source ? { ...base, kind: 'value', literal: map.source.literal } : { ...base, source: map.source };
   const c = t && calculationDraft(t, ruleFunctions);
   return c && { ...base, ...c };
@@ -98,12 +104,17 @@ export function calculationDraft(t: Calculation, allowed: string[]): Partial<Dra
   }
   if ('literal' in t) return { kind: 'value', literal: t.literal };
   if (!t.function || !allowed.includes(t.function)) return undefined;
-  const all = t as unknown as Record<string, unknown>, { table, as, where, ...options } = Object.fromEntries(optionsOf(t.function).filter(k => all[k] !== undefined).map(k => [k, all[k]]));
+  const all = t as unknown as Record<string, unknown>, { table, as, where, each, by, ...options } = Object.fromEntries(optionsOf(t.function).filter(k => all[k] !== undefined).map(k => [k, all[k]]));
   const tested = where === undefined ? undefined : testOf(where as Condition);
   if ((table !== undefined && !isObject(table)) || (where !== undefined && !tested)) return undefined;
   // An input that can be left out is shown without a value.
   const blank = Object.entries(functions[t.function].inputs).filter(([, i]) => i.optional).map(([k]) => [k, [undefined]]);
-  return { ...tested && { as: as as string, where: tested }, kind: 'function', function: t.function, inputs: { ...Object.fromEntries(blank), ...Object.fromEntries(Object.entries(t.inputs ?? {}).map(([k, v]) => [k, listOf<Operand>(v)])) }, options, table: Object.entries(table ?? {}).map(([from, to]) => ({ from, to })) };
+  return {
+    ...as !== undefined && { as: as as string }, ...tested && { where: tested },
+    ...Array.isArray(each) && { each: (each as NonNullable<Calculation['each']>).map(x => ({ source: x.source, as: x.as, keepEmpty: x.keepEmpty === true, was: x.as })) },
+    ...Array.isArray(by) && { by: (by as NonNullable<Calculation['by']>).map(x => ({ name: x.name, value: x.value, was: x.name })) },
+    kind: 'function', function: t.function, inputs: { ...Object.fromEntries(blank), ...Object.fromEntries(Object.entries(t.inputs ?? {}).map(([k, v]) => [k, listOf<Operand>(v)])) }, options, table: Object.entries(table ?? {}).map(([from, to]) => ({ from, to })),
+  };
 }
 const optionsOf = (name: string) => [...functions[name]?.needs ?? [], ...functions[name]?.options ?? []];
 
@@ -151,7 +162,7 @@ export function insideOf(at: Reading, schemas: Schemas, items: Operand | undefin
 }
 
 /** Everything that can be read with these names. The types come from the checker, so that nothing is worked out twice. */
-function readableIn(scope: Record<string, ValueType> | undefined, schemas: Schemas, names: ReadonlyMap<string, string>): Readable[] {
+export function readableIn(scope: Record<string, ValueType> | undefined, schemas: Schemas, names: ReadonlyMap<string, string>): Readable[] {
   const out: Readable[] = [];
   function visit(type: ValueType, from: string, path: string[], seen: string[]) {
     const row = type && 'row' in type ? type.row : undefined, list = itemsOf(type, schemas), rows = list && 'row' in list, l = type && !row && !rows ? look(type as Type, schemas) : undefined;
@@ -213,14 +224,14 @@ export function ruleAt(place: Place, key: string, relation?: Relation): RuleAt |
   const { found, target } = goal, schemas = new Schemas(place.project, found.mapping.schemas, folderOf(found.path)), names = schemas.names(), name = (id: string) => names.get(id) ?? id;
   const done = (list: OperationList, own: string[], draft: Draft, operation?: string, partly = false): RuleAt => { const readable = readableAt(place, found, list, schemas, names); return {
     key, found, list, operation, goal: own, names, draft, partly, cases: operation === undefined ? casesFor(found, list, own, names, partly) : [], field: fieldInfo(found, target, schemas),
-    readable, inside: () => ({ key, list, names, readable }),
+    readable, inside: (items, as, within) => insideOf(within ?? { key, list, names, readable }, schemas, items, as),
   }; };
   if (relation) {
     const id = relation.operations.at(-1), spot = id === undefined ? undefined : spotOf(found.mapping.operations, id, []);
     if (!spot) return { refused: 'This rule belongs to a reused mapping. Open that mapping to change it' };
     const draft = draftOf(spot.op);
     if (!draft) return { refused: 'This sort of rule cannot be changed here yet' };
-    return done(listOfRule(found, relation), spot.op.map?.target ?? spot.op.transform?.target ?? [], draft, id);
+    return done(listOfRule(found, relation), spot.op.map?.target ?? spot.op.transform?.target ?? spot.op.forEach?.target ?? [], draft, id);
   }
   if (!target.length) return { refused: 'Choose a field, not a whole part' };
   const left = omissionOf(found, target), here = lineage(found.mapping, found.doc.mappings).filter(l => l.target.join('/') === target.join('/')), partly = here.length > 0 && here.every(l => l.conditional && l.kind !== 'use');
@@ -245,6 +256,15 @@ export function readAs(place: Place, at: Reading, key: string): { options: { nam
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 /** One value can be written with or without a list around it. It stays as it was. */
 const asBefore = (old: unknown, now: unknown[], many: boolean) => old !== undefined && same(listOf(old), now) ? old : many ? now : now[0];
+
+const NAME = /^[\p{L}_][\p{L}\p{N}_-]*$/u;
+export const nameProblem = (name: string) => !name ? 'Write a name' : NAME.test(name) ? undefined : 'A name has letters, digits, "-" and "_", and starts with a letter';
+/** A new name without spaces around it. One that is in the file stays as it is. */
+export function goodName(name: string, was?: string): string {
+  if (name === was) return name;
+  const now = name.trim(), wrong = nameProblem(now);
+  return wrong ? refuse(wrong) : now;
+}
 
 export function calculationOf(d: Draft, old: Record<string, unknown> | undefined): Record<string, unknown> {
   if (d.kind === 'value') return { literal: d.literal === undefined ? refuse('Write the value') : d.literal };
@@ -271,8 +291,22 @@ export function calculationOf(d: Draft, old: Record<string, unknown> | undefined
   if (f.options?.includes('pattern') && !options.pattern) refuse('Write the pattern');
   if (f.needs?.includes('what') && !options.what) refuse('Choose what is generated');
   if (Array.isArray(options.when)) options.when = options.when.length ? asBefore(before?.when, options.when, true) : undefined;
+  if (f.needs?.includes('as')) options.as = d.as;
+  if (f.needs?.includes('each')) {
+    if (!d.each.length) refuse('Add at least one list');
+    options.each = d.each.map(x => {
+      const old = (before?.each as NonNullable<Calculation['each']> | undefined)?.find(o => o.as === x.was);
+      return sorted(old, { ...old, source: x.source ?? refuse('Choose each list'), as: goodName(x.as, x.was), ...(x.keepEmpty || old?.keepEmpty !== undefined) && { keepEmpty: x.keepEmpty } });
+    });
+  }
+  if (f.needs?.includes('by')) {
+    if (!d.by.length) refuse('Add at least one key');
+    options.by = d.by.map(x => {
+      const old = (before?.by as NonNullable<Calculation['by']> | undefined)?.find(o => o.name === x.was);
+      return sorted(old, { ...old, name: goodName(x.name, x.was), value: x.value ?? refuse('Choose the value of each key') });
+    });
+  }
   if (f.needs?.includes('where')) {
-    options.as = d.as;
     options.where = conditionOf(d.where, before?.where as Condition | undefined);
   }
   const rest = Object.fromEntries(Object.entries(was).filter(([k]) => !Object.hasOwn(f.inputs, k)));
@@ -285,9 +319,11 @@ export const KNOWN = new Set(['function', 'instruction', 'expression', 'literal'
 
 /** The operation that a draft describes. Properties keep the order that they had. */
 function operationOf(d: Draft, at: RuleAt, old: Operation | undefined, id: string): Operation {
-  const { map, transform, description: _, ...rest } = old ?? ({} as Partial<Operation>), target = map?.target ?? transform?.target ?? at.goal;
+  const { map, transform, forEach, description: _, ...rest } = old ?? ({} as Partial<Operation>), target = map?.target ?? transform?.target ?? forEach?.target ?? at.goal;
   let body: Partial<Operation>;
-  if (d.kind === 'copy' || (d.kind === 'value' && map && 'literal' in map.source)) {
+  if (d.kind === 'loop') {
+    body = { forEach: sorted(forEach, { ...forEach, source: d.source ?? refuse('Choose the list'), as: goodName(d.as, forEach?.as), target, operations: forEach?.operations ?? [] }) as unknown as Operation['forEach'] };
+  } else if (d.kind === 'copy' || (d.kind === 'value' && map && 'literal' in map.source)) {
     const source = d.kind === 'value' ? { ...map!.source, literal: d.literal } : d.source ?? refuse('Choose the field that is copied');
     body = { map: sorted(map, { ...map, source, ...(map ? map.target : target.length) && { target } }) as unknown as Operation['map'] };
   } else {
@@ -334,7 +370,11 @@ export function writeRule(place: Place, at: RuleAt, d: Draft): Written {
       const spot = spotOf(mapping.operations, at.operation, operationsAt(found));
       if (!spot) return { refused: 'This rule is not there any more' };
       const next = operationOf(d, at, spot.op, at.operation);
-      return checked(place, at, edit(update(text, spot.at, spot.op, next), at.operation));
+      let now = update(text, spot.at, spot.op, next);
+      const loop = [...spot.at, 'forEach'], as = next.forEach?.as;
+      // Everything in the loop follows a new name of its item.
+      if (as !== undefined && as !== spot.op.forEach?.as) for (const r of renamed(readersOf(mapping, operationsAt(found).slice(0, -1)), new Map([[givenAt(loop), as]]))) now = put(now, r.at, 'from', r.from, []);
+      return checked(place, at, edit(now, at.operation));
     }
     const left = omissionOf(found, now.target);
     if (d.kind === 'omit') {
