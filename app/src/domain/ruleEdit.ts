@@ -3,8 +3,8 @@ import { functions, type Finding, type ValueType } from '../../../mapping_rules_
 import { refuse, Refusal } from './change';
 import type { Relation } from './connections';
 import { conditionText, findingText } from './describe';
-import { added, ends, freeId, goalOf, listAround, listAt, look, operationsAt, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
-import type { Calculation, Condition, Element, Omission, Operand, Operation, Type } from './formats';
+import { added, cutOf, ends, freeId, goalOf, listAround, listAt, look, operationsAt, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
+import type { BmdlDocument, Calculation, Condition, Element, Omission, Operand, Operation, Type } from './formats';
 import { append, cut, put, update } from './json';
 import { lineage, operand, type OperationList } from './lineage';
 import { checkUnit, folderOf, Schemas } from './project';
@@ -48,7 +48,7 @@ export interface Draft {
   about: { name: string; value?: Operand }[];
   /** For a field that is left out on purpose. */
   reason: string;
-  /** When a new rule applies: always, "new" for a condition of its own, or the key of a case. */
+  /** When the rule applies: always, "new" for a condition of its own, or the key of a case. */
   when: string;
   test: TestDraft;
 }
@@ -59,8 +59,8 @@ export interface CopyField { path: string[]; label: string; detail: string; sens
 /** A mapping of the same file that makes what the field needs. */
 export interface Reusable { id: string; name: string; inputs: { name: string; definition: string; about: string }[] }
 
-/** A branch of a condition that is there, in which a new rule can be put. */
-export interface Case { key: string; label: string; /** The branch does not exist yet and needs a test. */ test?: boolean; /** Fields that are then filled in fewer cases. */ fewer?: string[] }
+/** A branch of a condition that is there, in which a rule can be put. */
+export interface Case { key: string; label: string; /** The rule that is changed is in it. */ now?: boolean; /** Another rule fills the field there. */ taken?: boolean; /** The branch does not exist yet and needs a test. */ test?: boolean; /** Fields that are then filled in fewer cases. */ fewer?: string[] }
 
 /** What is known about the field that is filled. */
 export interface FieldInfo { builtin?: string; list: boolean; object: boolean; nullable: boolean; /** The only values that are allowed. */ values?: unknown[] }
@@ -77,7 +77,7 @@ export interface RuleAt extends Reading {
   /** The target, relative to the loop around it. */
   goal: string[];
   field: FieldInfo;
-  /** The conditions that a new rule can use. */
+  /** The cases that the rule can be put in. For a rule that is there, also those that are filled. */
   cases: Case[];
   /** The field is filled in other cases already, so this rule cannot always apply. */
   partly: boolean;
@@ -215,21 +215,33 @@ export const targetsOf = (found: Found, operations: Operation[]) => [...new Map(
 /** The names of these targets, without those inside one of the others. */
 export const fieldNames = (targets: string[][], names: ReadonlyMap<string, string>) => [...new Set(targets.filter(t => !targets.some(o => o.length < t.length && starts(t, o))).map(t => names.get(t.at(-1) ?? '') ?? 'the whole item'))];
 
+const operationsOf = (found: Found, list: OperationList) => list.loop ? spotOf(found.mapping.operations, list.loop, [])!.op.forEach!.operations : found.mapping.operations;
+/** The operations as if a rule was not among them or in one of their cases. */
+const without = (ops: Operation[], id?: string): Operation[] => id === undefined ? ops : ops.filter(o => o.id !== id).map(o => !o.if ? o : { ...o, then: without(o.then ?? [], id), ...o.elseIf && { elseIf: o.elseIf.map(b => ({ ...b, then: without(b.then, id) })) }, ...o.else && { else: without(o.else, id) } });
+/** What a rule fills. Several loops can fill the same list, so a loop is in the way of nothing. */
+function goalsOf(found: Found, list: OperationList, goal: string[], self?: string): string[][] {
+  const op = self === undefined ? undefined : spotOf(operationsOf(found, list), self, [])?.op;
+  return op ? op.forEach ? [] : targetsOf(found, [op]) : [goal];
+}
+const fillsAny = (found: Found, ops: Operation[], goals: string[][]) => targetsOf(found, ops).some(t => goals.some(g => overlap(t, g)));
+
 /** The branches in which this target can still be filled. When it is filled already, only those of the same conditions. */
 // A key has the tests in words, because the same place in another condition is another case.
-function casesFor(found: Found, list: OperationList, goal: string[], names: ReadonlyMap<string, string>, partly: boolean): Case[] {
-  const out: Case[] = [], own = list.loop ? spotOf(found.mapping.operations, list.loop, [])!.op.forEach!.operations : found.mapping.operations;
-  const fills = (ops: Operation[]) => targetsOf(found, ops).some(t => starts(t, goal) || starts(goal, t));
+function casesFor(found: Found, list: OperationList, goal: string[], names: ReadonlyMap<string, string>, partly: boolean, self?: string): Case[] {
+  const out: Case[] = [], own = operationsOf(found, list), goals = goalsOf(found, list, goal, self), fills = (ops: Operation[]) => fillsAny(found, without(ops, self), goals);
+  const holds = (op: Operation): boolean => self !== undefined && Boolean(op.if) && [op.then ?? [], ...(op.elseIf ?? []).map(b => b.then), op.else ?? []].flat().some(o => o.id === self || holds(o));
   const visit = (ops: Operation[], outer: string, root: boolean) => {
     for (const op of ops) {
-      if (!op.if || (root && partly && !fills([op]))) continue;
-      const all = [{ if: op.if, then: op.then ?? [] }, ...op.elseIf ?? []], text = (c: typeof op.if) => conditionText(c, names, o => operandText(o, names)), first = `${outer}if ${text(op.if)}`, rest = op.else ?? [];
+      if (!op.if || (root && partly && !fills([op]) && !holds(op))) continue;
+      const all = [{ if: op.if, then: op.then ?? [] }, ...op.elseIf ?? []], text = (c: typeof op.if) => conditionText(c, names, o => operandText(o, names)), first = `${outer}if ${text(op.if)}`, rest = without(op.else ?? [], self);
       const branch = (list: Operation[], i: number, label: string) => {
-        if (!fills(list)) out.push({ key: `in:${op.id}:${i}:${label}`, label });
+        const key = `in:${op.id}:${i}:${label}`, taken = fills(list);
+        if (self !== undefined && list.some(o => o.id === self)) out.push({ key, label, now: true });
+        else if (self !== undefined || !taken) out.push({ key, label, ...taken && { taken } });
         visit(list, `${label}, `, false);
       };
       all.forEach((b, i) => branch(b.then, i, i ? `${first}: otherwise if ${text(b.if)}` : first));
-      branch(rest, all.length, `${first}: otherwise`);
+      branch(op.else ?? [], all.length, `${first}: otherwise`);
       out.push({ key: `next:${op.id}::${first}`, label: `${first}: otherwise when…`, test: true, ...rest.length && { fewer: fieldNames(targetsOf(found, rest), names) } });
     }
   };
@@ -252,7 +264,6 @@ function goalType(found: Found, target: string[], schemas: Schemas): Type | unde
   const type = target.length ? types(typeOf(found.mapping.output), target, schemas).at(-1) : typeOf(found.mapping.output);
   return (type && itemsOf(type as ValueType, schemas) as Type | undefined) ?? type;
 }
-const operationsOf = (found: Found, list: OperationList) => list.loop ? spotOf(found.mapping.operations, list.loop, [])!.op.forEach!.operations : found.mapping.operations;
 
 function copiesFor(found: Found, list: OperationList, goal: string[], schemas: Schemas, readable: Readable[], operation?: string): RuleAt['copies'] {
   const filled = lineage({ ...found.mapping, let: [], operations: operationsOf(found, list) }, found.doc.mappings).filter(l => !l.conditional && !l.operations.includes(operation ?? '') && starts(l.target, goal)).map(l => l.target.slice(goal.length));
@@ -291,8 +302,8 @@ export function ruleAt(place: Place, key: string, relation?: Relation): RuleAt |
   const goal = goalOf(place, key);
   if (typeof goal === 'string') return { refused: goal };
   const { found, target } = goal, schemas = new Schemas(place.project, found.mapping.schemas, folderOf(found.path)), names = schemas.names(), name = (id: string) => names.get(id) ?? id;
-  const done = (list: OperationList, own: string[], draft: Draft, operation?: string, partly = false): RuleAt => { const readable = readableAt(place, found, list, schemas, names); return {
-    key, found, list, operation, goal: own, names, draft, partly, cases: operation === undefined ? casesFor(found, list, own, names, partly) : [], field: fieldInfo(found, target, schemas),
+  const done = (list: OperationList, own: string[], draft: Draft, operation?: string, partly = false): RuleAt => { const readable = readableAt(place, found, list, schemas, names), cases = casesFor(found, list, own, names, partly, operation); return {
+    key, found, list, operation, goal: own, names, draft: { ...draft, when: cases.find(c => c.now)?.key ?? '' }, partly, cases, field: fieldInfo(found, target, schemas),
     readable, copies: copiesFor(found, list, own, schemas, readable, operation), reusable: reusableFor(found, operation === undefined ? target : [...list.base, ...own], schemas, draft.kind === 'use' ? draft.mapping : undefined),
     inside: (items, as, within) => insideOf(within ?? { key, list, names, readable }, schemas, items, as),
   }; };
@@ -301,7 +312,8 @@ export function ruleAt(place: Place, key: string, relation?: Relation): RuleAt |
     if (!spot) return { refused: 'This rule belongs to a reused mapping. Open that mapping to change it' };
     const draft = draftOf(spot.op);
     if (!draft) return { refused: 'This sort of rule cannot be changed here yet' };
-    return done(listOfRule(found, relation), spot.op.map?.target ?? spot.op.transform?.target ?? spot.op.forEach?.target ?? spot.op.use?.target ?? [], draft, id);
+    const list = listOfRule(found, relation), own = spot.op.map?.target ?? spot.op.transform?.target ?? spot.op.forEach?.target ?? spot.op.use?.target ?? [];
+    return done(list, own, draft, id, fillsAny(found, without(operationsOf(found, list), id), goalsOf(found, list, own, id)));
   }
   if (!target.length) return { refused: 'Choose a field, not a whole part' };
   const left = omissionOf(found, target), here = lineage(found.mapping, found.doc.mappings).filter(l => l.target.join('/') === target.join('/')), partly = here.length > 0 && here.every(l => l.conditional && l.kind !== 'use');
@@ -415,11 +427,11 @@ function operationOf(d: Draft, at: RuleAt, old: Operation | undefined, id: strin
   return sorted(old, { id, ...description !== undefined && { description }, ...body, ...rest }) as unknown as Operation;
 }
 
-/** The text with a new operation, always or in one case only. */
+/** The text with an operation added, always or in one case only. */
 function putIn(text: string, found: Found, at: RuleAt, d: Draft, op: Operation, condition: string): string {
   if (at.list.loop && !spotOf(found.mapping.operations, at.list.loop, [])) return refuse('The loop around this field is not there any more');
   // The conditions may have changed since the form was opened, and a rule never goes into another case than the chosen one.
-  if (d.when && d.when !== 'new' && !casesFor(found, at.list, at.goal, at.names, at.partly).some(c => c.key === d.when)) return refuse('This case is not there any more. Choose again when the rule applies');
+  if (d.when && d.when !== 'new' && !casesFor(found, at.list, at.goal, at.names, at.partly, at.operation).some(c => c.key === d.when && !c.taken)) return refuse('This case is not there any more. Choose again when the rule applies');
   const list = listAt(found, at.list), [sort, id, branch] = d.when.split(':');
   if (!d.when) return at.partly ? refuse('This field is filled in other cases already. Choose when this rule applies') : append(text, list, op);
   if (sort === 'new') return append(text, list, { id: condition, if: conditionOf(d.test), then: [op] });
@@ -433,6 +445,15 @@ function putIn(text: string, found: Found, at: RuleAt, d: Draft, op: Operation, 
   const i = Number(branch);
   if (i > elseIf.length) return spot.op.else?.length ? append(text, [...spot.at, 'else'], op) : put(text, spot.at, 'else', [op], order);
   return append(text, [...spot.at, ...i ? ['elseIf', i - 1] : [], 'then'], op);
+}
+
+/** The text with a rule in another case, or always used. It stays the same rule; what it leaves empty goes as if it was removed. */
+function moved(text: string, found: Found, at: RuleAt, d: Draft, condition: string): string {
+  const id = at.operation!, passing = `${id} moved`, base = operationsAt(found), inText = (now: string, x: string) => spotOf((JSON.parse(now) as BmdlDocument).mappings[base[1] as number].operations, x, base)!;
+  // Added first, so that the case it goes to is not taken for an empty one. Until the old one is gone, it has another ID.
+  text = putIn(text, found, at, d, { ...inText(text, id).op, id: passing }, condition);
+  text = cut(text, cutOf(inText(text, id)).at);
+  return put(text, inText(text, passing).at, 'id', id, []);
 }
 
 export type Written = Refused | { edit: Edit; warnings: Finding[] };
@@ -458,6 +479,7 @@ export function writeRule(place: Place, at: RuleAt, d: Draft): Written {
       const loop = [...spot.at, 'forEach'], as = next.forEach?.as;
       // Everything in the loop follows a new name of its item.
       if (as !== undefined && as !== spot.op.forEach?.as) for (const r of renamed(readersOf(mapping, operationsAt(found).slice(0, -1)), new Map([[givenAt(loop), as]]))) now = put(now, r.at, 'from', r.from, []);
+      if (d.when !== at.draft.when) now = moved(now, found, at, d, freeId(place.project, path, `${field} condition`));
       return checked(place, at, edit(now, at.operation));
     }
     const left = omissionOf(found, now.target);

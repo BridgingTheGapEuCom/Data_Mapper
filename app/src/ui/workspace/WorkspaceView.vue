@@ -194,7 +194,7 @@ const nodes = computed(() => {
 });
 
 // ---- selection and the card ----
-const open = ref<{ at: { x: number; y: number; right?: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string }; /** Lists the named values. */ values?: boolean; /** Is about the mapping itself. */ self?: boolean }>(), large = ref(false);
+const open = ref<{ at: { x: number; y: number; right?: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string }; /** Lists the named values. */ values?: boolean; /** Is about the mapping itself. */ self?: boolean; /** The rule inside, from whose card this one was opened. */ inner?: { relation: string; open: unknown } }>(), large = ref(false);
 const cardRelations = computed(() => open.value?.list ?? (open.value?.from ? ofRow(open.value.from.column, open.value.from.key) : relations.value));
 /** To the right of a place or, without room there, to the left of it, so that the card does not cover it. */
 function beside(left: number, right: number, y: number, width = 400) {
@@ -276,6 +276,24 @@ function showRelation(id: string, left: number, right: number, y: number, back?:
   nextTick(() => card.value?.focus());
 }
 const chooseInCard = (id?: string) => { view.selected = id ? { relation: id } : open.value?.from; };
+/** The rule of an operation around the one that is shown, if it is a rule of its own here. */
+function outerOf(id: string): Relation | undefined {
+  const r = opened.value, way = r?.operations.slice(0, r.operations.indexOf(id) + 1).join();
+  return way ? relations.value.find(x => x.part === r!.part && x.operations.join() === way) : undefined;
+}
+function showOuter(r: Relation) {
+  const { at, back } = open.value!, inner = { relation: chosen.value!, open: open.value };
+  view.selected = { relation: r.id };
+  open.value = { at, back, inner };
+  nextTick(() => card.value?.focus());
+}
+function showInner() {
+  const { relation, open: before } = open.value!.inner!;
+  if (!relations.value.some(r => r.id === relation)) return closeCard();
+  view.selected = { relation };
+  open.value = before as typeof open.value;
+  nextTick(() => card.value?.focus());
+}
 function closeCard() {
   const back = open.value?.back;
   if (back) {
@@ -413,7 +431,11 @@ function cancelRule() {
   if (again) nextTick(() => card.value?.focus()); else closeCard();
 }
 const write = (d: Draft) => rule.value!.value ? finishValue(writeValue(place.value!, rule.value!, d)) : finishForm(rule.value!.key, writeRule(place.value!, rule.value!, d));
-const writeTest = (d: ConditionDraft) => finishForm(condition.value!.key, writeCondition(place.value!, condition.value!, d));
+async function writeTest(d: ConditionDraft): Promise<string | undefined> {
+  const from = place.value!, { key } = condition.value!, w = writeCondition(from, condition.value!, d);
+  if (!('refused' in w) && w.question && (!await session.ask(w.question, w.question.answer) || place.value !== from)) return 'Nothing was changed';
+  return finishForm(key, w);
+}
 async function finishForm(key: string, w: Written): Promise<string | undefined> {
   const from = place.value!;
   if ('refused' in w) return w.refused;
@@ -665,7 +687,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       <p role="status">{{ hint }}</p>
       <button v-if="hint" class="icon" :aria-label="picked || asking ? 'Cancel' : 'Close this message'" :title="picked || asking ? 'Cancel (Esc)' : 'Close'" @click="cancel"><Icon name="close" /></button>
     </div>
-    <OperationCard v-if="open" v-show="!asking" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :rule :write :condition :write-condition="writeTest" :around :values :self :unchangeable="editable && ('refused' in editable ? editable.refused : '')" :left="Boolean(left)" :accepted :accept="acceptWarning" :subject="open.subject" :at="open.at" @remove="removeChosen" @change="changeRule" @condition="startCondition" @value="startValue" @unvalue="dropValue" @other="otherCases" @uncondition="uncondition" @fill="fill" @cancel="cancelRule" @pick="ask" @unaccept="unaccept" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
+    <OperationCard v-if="open" v-show="!asking" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :rule :write :condition :write-condition="writeTest" :around :values :self :outer-of="outerOf" :inner="Boolean(open.inner)" @outer="showOuter" @back="showInner" :unchangeable="editable && ('refused' in editable ? editable.refused : '')" :left="Boolean(left)" :accepted :accept="acceptWarning" :subject="open.subject" :at="open.at" @remove="removeChosen" @change="changeRule" @condition="startCondition" @value="startValue" @unvalue="dropValue" @other="otherCases" @uncondition="uncondition" @fill="fill" @cancel="cancelRule" @pick="ask" @unaccept="unaccept" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
   </div>
 </template>
 <style scoped>

@@ -46,6 +46,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Built |
 | Validation, checkpoint 1 | Defects found by the audit of [plan 4](./PLAN_4.md) | Fixed |
 | Editor completion, step 1 | About a mapping; see the [design](./PLAN_4_DESIGN.md) | Built |
+| Editor completion, step 2 | The cases of a condition, and the way from a rule to its loop | Built |
 
 How phase 2a works, to be judged with the examples:
 
@@ -147,7 +148,7 @@ How phase 2c works, stage B:
 
 - A condition is made for one rule. A new rule says when it applies: always, with a condition of its own, or in a branch of one that is there. Other fields join a condition in the same way. The application never merges conditions.
 - A field that is filled in some cases can only be filled in the cases that are left. A new branch before "otherwise" names the fields that are then filled in fewer cases.
-- The form of a condition has the tests of all its branches and names the fields that it decides about. The rules in the branches are not changed there. `tests.ts` turns a test into a draft and back; one that the editor does not know is not opened.
+- The form of a condition has the tests of all its branches and names the fields that it decides about. The rules in the branches move and go with their branch, and are not changed otherwise. `tests.ts` turns a test into a draft and back; one that the editor does not know is not opened.
 - Removing the rule of one branch never changes when the other branches apply. A branch in the middle therefore stays, without operations. The last rule takes the condition with it.
 - Removing a condition asks what happens to its rules, and names the fields. They can stay only when there is one branch, because the rules of several branches cannot all apply always.
 
@@ -185,6 +186,12 @@ About a mapping (step 1 of the design for plan 4):
 - `mappingEdit.ts` changes the name, the description, the schema versions and the file of a mapping, and removes it. Nothing that uses the mapping is changed. The question names what will have an error.
 - A schema version is chosen for one mapping. When the version that it lists is not in the project any more, the card says so and offers those that are.
 - Removing a mapping closes its document. Undo then works without a document in front, as long as this was the latest change, and opens the mapping again.
+
+The cases of a condition (step 2 of the design for plan 4):
+
+- A rule that moves is added to its new case first, and then taken out of the old one in the same way as when it is removed. It keeps its ID and everything that the application does not know.
+- The form of a condition knows each case by the place that it had when the form was opened. Only cases with another place are written again; the others keep their bytes.
+- A case with a property that the application does not know keeps its place, because the property would otherwise stay behind.
 
 ## Known limits
 

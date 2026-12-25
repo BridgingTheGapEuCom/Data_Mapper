@@ -12,7 +12,8 @@ export interface Description {
   /** The conditions under which it applies, from the outside in. */
   when: string[];
   /** The loops and reused mappings around it. */
-  around: string[];
+  /** The loops and reused mappings around it, from the outside in. */
+  around: { id: string; text: string }[];
   /** The "let" values that it reads, with their own definition. */
   values: Fact[];
   source: Operation;
@@ -106,7 +107,7 @@ export function describe(operations: string[], mapping: Mapping, others: Mapping
   const when = outer.filter(s => s.branches).map(s => [
     ...s.branches!.slice(0, s.at).map(b => `not (${conditionText(b, names)})`), ...s.at! < s.branches!.length ? [conditionText(s.branches![s.at!], names)] : [],
   ].join(' and '));
-  const around = outer.filter(s => !s.branches).map(({ op }) => op.forEach ? `For each ${op.forEach.as} in ${operand(op.forEach.source, names)}` : title(op, others));
+  const around = outer.filter(s => !s.branches).map(({ op }) => ({ id: op.id, text: op.forEach ? `For each ${op.forEach.as} in ${operand(op.forEach.source, names)}` : title(op, others) }));
   const facts = found.transform ? calculation(found.transform, names)
     : found.use ? Object.entries(found.use.inputs).map(([label, o]) => ({ label, text: operand(o, names) }))
     : found.map && 'literal' in found.map.source ? [{ label: 'Value', text: JSON.stringify(found.map.source.literal) }] : [];

@@ -1,6 +1,6 @@
 # Checkpoint 2: design for what the Mapping Editor still lacks
 
-**Status:** agreed, with all five decisions. Step 1 is built. It belongs to checkpoint 2 of [plan 4](./PLAN_4.md).
+**Status:** agreed, with all five decisions. Steps 1 and 2 are built. It belongs to checkpoint 2 of [plan 4](./PLAN_4.md).
 
 ## What is there already
 
@@ -121,7 +121,7 @@ This is in the form that **Change the condition** opens. The first test that is 
 
 ### Rules inside rules
 
-A rule in a loop or a condition keeps its own card. The way to it is the Mapping column, where every field has its cell. The large card already says what a rule is **inside**. These lines become links to the card of the loop or the condition, with **Back** to return.
+A rule in a loop or a condition keeps its own card. The way to it is the Mapping column, where every field has its cell. The large card already says what a rule is **inside**. The line of a loop becomes a link to its card, with **Back to the rule inside** to return. The condition is already one step away, with **Change the condition** in the same card.
 
 No form opens inside another form. That way there is never more than one thing that is not written yet, and leaving it asks first, since checkpoint 1.
 

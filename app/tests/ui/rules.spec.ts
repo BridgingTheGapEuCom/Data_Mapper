@@ -588,6 +588,75 @@ async function twoCases(page: Page) {
   await expect(cell(page, 'currency')).toContainText('else if order.currency = "USD"');
 }
 
+test('a rule is moved to another case in its own form', async ({ page }) => {
+  await twoCases(page);
+  await cell(page, 'currency').getByRole('button').click();
+  await card(page).getByRole('listitem').nth(1).getByRole('button').click();
+  await button(page, 'Change this rule').click();
+  const when = box(page, 'When');
+  await expect(when.locator('option:checked')).toHaveText('if order.currency = "EUR": otherwise if order.currency = "USD"');
+  await expect(when.locator('option', { hasText: '(filled already)' })).toHaveCount(1);
+  await expect(when.locator('option', { hasText: '(filled already)' })).toBeDisabled();
+  await when.selectOption({ label: 'if order.currency = "EUR": otherwise' });
+  await expect(card(page)).toContainText('The rule moves to this case.');
+  await button(page, 'Change rule').click();
+  // The case that is empty now stays, because it says when the last one applies.
+  await expect(cell(page, 'currency')).toHaveText('if order.currency = "EUR" → order.currency; else if order.currency = "USD" → not filled; else → "USD"');
+  await expect(field(page, 'output', 'currency')).toBeFocused();
+  await expect(footer(page)).toContainText('0 errors');
+  await page.keyboard.press('Control+z');
+  await expect(cell(page, 'currency')).toContainText('else if order.currency = "USD"');
+});
+
+test('the cases of a condition are put in another order with the keyboard, and one is removed', async ({ page }) => {
+  await twoCases(page);
+  const open = async () => { await cell(page, 'currency').getByRole('button').click(); await card(page).getByRole('listitem').first().getByRole('button').click(); await button(page, 'Change the condition').click(); };
+  await open();
+  await expect(card(page)).toContainText('The first case that is true applies.');
+  await expect(button(page, 'Move earlier: order.currency = "EUR"')).toBeDisabled();
+  await button(page, 'Move later: order.currency = "EUR"').press('Enter');
+  // It cannot go further, so the other button has the focus.
+  await expect(button(page, 'Move earlier: order.currency = "EUR"')).toBeFocused();
+  await expect(card(page).getByRole('status')).toHaveText('Case 2 of 2');
+  await button(page, 'Change condition').click();
+  await expect(cell(page, 'currency')).toHaveText('if order.currency = "USD" → "USD"; else if order.currency = "EUR" → order.currency');
+  await open();
+  await button(page, 'Remove case: order.currency = "USD"').click();
+  await expect(card(page).getByRole('button', { name: /^Remove case/ })).toHaveCount(0);
+  await expect(box(page, 'Test')).toBeFocused();
+  const question = page.getByRole('alertdialog');
+  await button(page, 'Change condition').click();
+  await expect(question.getByRole('listitem')).toHaveText(['currency: filled in fewer cases']);
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card(page).getByRole('alert')).toHaveText('Nothing was changed');
+  await button(page, 'Change condition').click();
+  await question.getByRole('button', { name: 'Remove them' }).click();
+  await expect(cell(page, 'currency')).toHaveText('if order.currency = "EUR" → order.currency');
+  await expect(footer(page)).toContainText('0 errors');
+});
+
+test('the card of a rule leads to the loop around it, and back', async ({ page }) => {
+  await start(page);
+  await cell(page, 'sku').getByRole('button').click();
+  const name = (await card(page).getAttribute('aria-label'))!;
+  await button(page, 'Expand the card').click();
+  await card(page).getByRole('button', { name: /^For each line in/ }).press('Enter');
+  await expect(card(page)).not.toHaveAccessibleName(name);
+  await expect(button(page, 'Change this rule')).toBeVisible();
+  await button(page, 'Back to the rule inside').press('Enter');
+  await expect(card(page)).toHaveAccessibleName(name);
+  await expect(button(page, 'Back to the rule inside')).toHaveCount(0);
+});
+
+for (const colorScheme of ['light', 'dark'] as const) test(`the form with several cases can be read by everyone (${colorScheme})`, async ({ page }) => {
+  await page.emulateMedia({ colorScheme });
+  await twoCases(page);
+  await cell(page, 'currency').getByRole('button').click();
+  await card(page).getByRole('listitem').first().getByRole('button').click();
+  await button(page, 'Change the condition').click();
+  expect((await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()).violations).toEqual([]);
+});
+
 test('undo while a form is open never moves its rule into another case', async ({ page }) => {
   await twoCases(page);
   await field(page, 'output', 'orderDate').click();

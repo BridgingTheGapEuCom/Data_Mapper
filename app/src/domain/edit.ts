@@ -198,6 +198,18 @@ export function connect(place: Place, a: string, b: string, strict = true): Plan
 export type Removal = { refused: string } | { what: string; edit: Edit };
 
 /** Removes the operation of a relationship; from a copy of several fields, only this pair. */
+/** What goes when an operation is taken away. The other cases keep their meaning, so an empty case stays when others follow it. A condition without any rule goes too. */
+export function cutOf(spot: Spot): { at: JSONPath; sort: 'rule' | 'case' | 'condition' } {
+  let whole = spot;
+  for (const outer of [...spot.ifs].reverse()) {
+    if (whole.siblings) break;
+    const { then = [], elseIf = [], else: rest = [] } = outer.op, step = whole.at.slice(outer.at.length), last = elseIf.length - 1;
+    if (then.length + elseIf.reduce((n, b) => n + b.then.length, 0) + rest.length > 1) return { at: step[0] === 'else' ? [...outer.at, 'else'] : step[0] === 'elseIf' && step[1] === last && !rest.length ? [...outer.at, 'elseIf', ...last ? [last] : []] : whole.at, sort: 'case' };
+    whole = outer;
+  }
+  return { at: whole.at, sort: whole === spot ? 'rule' : 'condition' };
+}
+
 export function remove(place: Place, relation: Relation, title: string): Removal {
   const found = mappingsOf(place.unit).find(m => m.mapping.id === (place.mapping ?? relation.mapping));
   if (!found || !relation.operations.length) return { refused: 'The whole part is passed on unchanged. That is not part of a mapping' };
@@ -213,18 +225,8 @@ export function remove(place: Place, relation: Relation, title: string): Removal
     const i = map.fields.findIndex(f => relation.target.endsWith(`/${[...map.target ?? [], ...f.target].join('/')}`));
     return i < 0 ? { refused: 'This field cannot be found in the copy' } : done('Remove this field from the copy', [...spot.at, 'map', 'fields', i]);
   }
-  // The other branches keep their meaning, so a branch in the middle stays, without operations. A condition without any goes too.
-  let whole = spot;
-  for (const outer of [...spot.ifs].reverse()) {
-    if (whole.siblings) break;
-    const { then = [], elseIf = [], else: rest = [] } = outer.op, step = whole.at.slice(outer.at.length), last = elseIf.length - 1;
-    if (then.length + elseIf.reduce((n, b) => n + b.then.length, 0) + rest.length > 1) {
-      const at = step[0] === 'else' ? [...outer.at, 'else'] : step[0] === 'elseIf' && step[1] === last && !rest.length ? [...outer.at, 'elseIf', ...last ? [last] : []] : whole.at;
-      return done('Remove this mapping for this case', at);
-    }
-    whole = outer;
-  }
-  if (whole !== spot) return done('Remove this mapping and its condition', whole.at);
+  const { at, sort } = cutOf(spot);
+  if (sort !== 'rule') return done(sort === 'case' ? 'Remove this mapping for this case' : 'Remove this mapping and its condition', at);
   const inside = forEach ? (function count(list: Operation[]): number { return list.reduce((n, o) => n + 1 + count([...o.forEach?.operations ?? [], ...o.then ?? [], ...(o.elseIf ?? []).flatMap(x => x.then), ...o.else ?? []]), 0); })(forEach.operations) : 0;
   return done(spot.ifs.length && !forEach ? 'Remove this mapping for this case' : forEach ? `Remove the loop${inside ? ` and the ${inside} ${inside === 1 ? 'operation' : 'operations'} in it` : ''}` : 'Remove this mapping', spot.at);
 }

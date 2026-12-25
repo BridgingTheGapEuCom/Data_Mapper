@@ -91,7 +91,7 @@ group('descriptions', () => {
   });
 
   test('words, functions, loops and conditions', () => {
-    expect(of('op_carrier_scac')).toMatchObject({ title: 'Rule in words', around: ['For each shipment in shipments'] });
+    expect(of('op_carrier_scac')).toMatchObject({ title: 'Rule in words', around: [{ text: 'For each shipment in shipments' }] });
     expect(of('op_carrier_scac').facts[0]).toEqual({ label: 'Rule', text: 'Choose the carrier for this route.' });
     expect(of('op_service_level').title).toBe('Function lookup');
     expect(of('op_service_level').facts).toContainEqual({ label: 'If nothing matches', text: 'error' });

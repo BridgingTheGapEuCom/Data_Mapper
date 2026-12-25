@@ -195,9 +195,10 @@ async function submit() {
     </template>
     <template v-else><label :for="`${id}-reason`">Reason</label><textarea :id="`${id}-reason`" v-model="d.reason" rows="2" /></template>
 
-    <template v-if="d.kind !== 'omit' && !at.operation && !at.value">
+    <template v-if="d.kind !== 'omit' && !at.value && (!at.operation || at.cases.length)">
       <label :for="`${id}-when`">When</label>
-      <select :id="`${id}-when`" v-model="d.when"><option v-if="at.partly" value="" disabled>Choose the case</option><option v-else value="">Always</option><option v-if="!at.partly" value="new">Only when…</option><option v-for="c in at.cases" :key="c.key" :value="c.key">{{ c.label }}</option><option v-if="d.when && d.when !== 'new' && !branch" :value="d.when" disabled>A case that is not there any more</option></select>
+      <select :id="`${id}-when`" v-model="d.when" :title="branch?.label"><option v-if="at.partly" value="" disabled>Choose the case</option><option v-else value="">Always</option><option v-if="!at.partly && !at.operation" value="new">Only when…</option><option v-for="c in at.cases" :key="c.key" :value="c.key" :disabled="c.taken">{{ c.label }}{{ c.taken ? ' (filled already)' : '' }}</option><option v-if="d.when && d.when !== 'new' && !branch" :value="d.when" disabled>A case that is not there any more</option></select>
+      <p v-if="at.operation && d.when !== at.draft.when" class="note muted">The rule moves to this case.</p>
       <TestEditor v-if="d.when === 'new' || branch?.test" v-model="d.test" :readable="at.readable" :text @pick="emit('pick', $event)" />
       <p v-if="branch?.fewer" class="note">What is under “otherwise” now then applies in fewer cases: {{ branch.fewer.join(', ') }}.</p>
     </template>

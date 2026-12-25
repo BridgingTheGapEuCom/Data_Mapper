@@ -20,18 +20,19 @@ import AboutMapping, { type MappingCard } from './AboutMapping.vue';
 import ValueList from './ValueList.vue';
 
 export interface FieldName { field: string; place: string }
-const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, removal, rule, write, condition, writeCondition, around, unchangeable, left, values, self, accepted, accept, subject, at } = defineProps<{
+const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, removal, rule, write, condition, writeCondition, around, unchangeable, left, values, outerOf, inner, self, accepted, accept, subject, at } = defineProps<{
   doc: Doc; relations: Relation[]; chosen?: string; names: Map<string, string>; findings: Map<string, Finding[]>;
   fieldName: (key: string) => FieldName; titleOf: (r: Relation) => string; textOf: (r: Relation) => string; note?: { title: string; text: string }; branches?: Branch[]; removal?: Removal; /** The rule that is being written. */ rule?: RuleAt; write: (draft: Draft) => Promise<string | undefined>;
   /** The condition that is being written. */ condition?: ConditionAt; writeCondition: (draft: ConditionDraft) => Promise<string | undefined>;
   /** The conditions around a rule that can be changed here, from the outside in. */ around?: Around[];
   /** Why the rule cannot be changed here; an empty text when it can. */ unchangeable?: string; /** The field is left out by an entry of its own. */ left?: boolean;
   /** The named values, when the card lists them. */ values?: ValueGroup[];
+  /** The rule of a loop, or of a reused mapping, around the one that is shown. */ outerOf: (operation: string) => Relation | undefined; /** The card was reached from the one of a rule inside. */ inner?: boolean;
   /** The mapping itself, when the card is about it. */ self?: MappingCard;
   /** The accepted warnings of a rule that can be changed here. */ accepted?: { entry: Accepted; index: number }[]; accept: (f: Finding, reason: string) => Promise<string | undefined>; subject?: string; at: { x: number; y: number; right?: number };
 }>();
 const large = defineModel<boolean>('large', { required: true });
-const emit = defineEmits<{ close: []; choose: [relation: string | undefined]; field: [key: string]; together: []; remove: []; change: []; fill: []; cancel: []; condition: [id?: string]; other: []; uncondition: [id: string]; value: [group: ValueGroup, name?: string]; unvalue: [group: ValueGroup, name: string]; pick: [done: (o: Operand) => void, at?: Reading]; unaccept: [index: number] }>();
+const emit = defineEmits<{ close: []; choose: [relation: string | undefined]; outer: [relation: Relation]; back: []; field: [key: string]; together: []; remove: []; change: []; fill: []; cancel: []; condition: [id?: string]; other: []; uncondition: [id: string]; value: [group: ValueGroup, name?: string]; unvalue: [group: ValueGroup, name: string]; pick: [done: (o: Operand) => void, at?: Reading]; unaccept: [index: number] }>();
 const session = useSession(), box = useTemplateRef('box');
 
 const relation = computed(() => relations.find(r => r.id === chosen));
@@ -62,6 +63,7 @@ async function give(f: Finding) { wrong.value = await accept(f, reason.value) ??
   <div class="card" :class="{ large, writing: rule || condition || values || self }" role="dialog" :aria-label="heading" :style="large ? {} : { [at.right === undefined ? 'left' : 'right']: `max(8px, min(${at.right ?? at.x}px, 100% - var(--card) - 8px))`, top: `${at.y}px`, maxHeight: `calc(100% - ${at.y + 8}px)` }" @keydown.esc.stop="escape">
     <header>
       <button v-if="!rule && !condition && relation && subject && relations.length > 1" class="icon" aria-label="Back to the list" title="Back to the list" @click="pick()"><Icon name="chevron" class="back" /></button>
+      <button v-if="inner && !rule && !condition" class="icon" aria-label="Back to the rule inside" title="Back to the rule inside" @click="emit('back')"><Icon name="chevron" class="back" /></button>
       <h2 class="cut">{{ heading }}</h2>
       <button v-if="!rule && !condition && relation && !large" class="icon" aria-label="Reveal related fields" title="Reveal related fields" @click="emit('together')"><Icon name="together" /></button>
       <button class="icon" :aria-expanded="large" :aria-label="large ? 'Collapse the card' : 'Expand the card'" :title="large ? 'Collapse' : 'Expand'" @click="large = !large"><Icon :name="large ? 'smaller' : 'larger'" /></button>
@@ -117,7 +119,7 @@ async function give(f: Finding) { wrong.value = await accept(f, reason.value) ??
           <ul class="choice"><li v-for="r in others" :key="r.id"><button @click="pick(r.id)">{{ r.sources[0] && `${fieldName(r.sources[0].key).field} → ` }}{{ fieldName(r.target).field }}</button></li></ul>
         </details>
         <template v-if="large && about">
-          <template v-if="about.around.length"><h3>Inside</h3><p v-for="a in about.around" :key="a">{{ a }}</p></template>
+          <template v-if="about.around.length"><h3>Inside</h3><p v-for="a in about.around" :key="a.id"><button v-if="outerOf(a.id)" class="field" title="Show the rule around this one" @click="emit('outer', outerOf(a.id)!)">{{ a.text }}</button><template v-else>{{ a.text }}</template></p></template>
           <template v-if="about.values.length"><h3>Named values</h3><dl><template v-for="v in about.values" :key="v.label"><dt>{{ v.label }}</dt><dd>{{ v.text }}</dd></template></dl></template>
           <h3>In the file</h3>
           <pre tabindex="0" role="region" aria-label="The operation in the file">{{ JSON.stringify(about.source, null, 2) }}</pre>

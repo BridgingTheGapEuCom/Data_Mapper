@@ -147,8 +147,15 @@ A mapping that is used in several places is changed only after a question that s
 | Fill a field only in some cases | **When** in the form of a new rule: **Only when…**, or a branch of a condition that is there |
 | Put a condition around a rule | **Only when…** in its card |
 | Say what happens otherwise | **Fill it in other cases** in the card, and then **When** |
+| Move a rule to another case, or use it always | **When** in the form of the rule. A case in which the field is filled already is shown, but cannot be chosen. |
 | Change the tests or the description | **Change the condition** in the card. It names the fields that the condition decides about. |
+| Put the cases in another order | The arrows beside each case in the same form. The first case that is true applies. A case moves with its rules. |
+| Remove one case | **Remove** beside it. Its rules go too, and a question names the fields that this affects. |
 | Take the condition away | **Remove the condition…** in the card. A question asks whether its rules stay. |
+
+A case that has no rules any more stays when others follow it, because it says when they apply.
+
+In the expanded card, **Inside** leads from a rule to the loop around it, and **Back to the rule inside** returns.
 
 A test compares two values, checks whether a field is there, or is written in words. **All of these** and **Any of these** combine tests, also inside each other. Removing the rule of one branch does not change when the others apply.
 
