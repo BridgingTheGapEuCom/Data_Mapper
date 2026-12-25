@@ -3,12 +3,12 @@
 // definition can be shared with other fields.
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import { findingText } from '../../domain/describe';
 import type { Definition } from '../../domain/formats';
 import { elementName, type Item, type SchemaModel, type Use } from '../../domain/schema';
 import type { Change, SchemaEditor } from '../../domain/schemaEdit';
 import Icon from '../Icon.vue';
-import PropertyInput, { type Input, type Option } from './PropertyInput.vue';
+import PropertiesFrame from '../properties/PropertiesFrame.vue';
+import PropertyInput, { type Input, type Option } from '../properties/PropertyInput.vue';
 import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
 const { model, editor, selected, findings, names, path, copies, change } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined> }>();
@@ -202,17 +202,10 @@ const about = computed((): Line[] => {
     ...others(d, ['id', 'version', 'name', 'definitions', 'udmVersion']),
   ];
 });
-const words = { error: 'Error', warning: 'Warning', accepted: 'Accepted', info: 'Note' };
 </script>
 <template>
-  <section class="properties" aria-label="Properties">
-    <header>
-      <div class="name"><h2 class="cut" :title>{{ title }}</h2><p class="muted cut">{{ kind }}</p></div>
-      <button class="icon" aria-label="Close the properties" title="Close" @click="emit('close')"><Icon name="close" /></button>
-    </header>
-    <div class="body" tabindex="0" role="group" :aria-label="`Properties of ${title}`">
-      <p v-if="item && selected?.includes('/')" class="trail muted">{{ model.trail(selected) }}</p>
-      <ul v-if="own.length" class="findings"><li v-for="f in own" :key="f.message"><strong :class="f.severity">{{ words[f.severity] }}:</strong> {{ findingText(f, names) }}</li></ul>
+  <PropertiesFrame :title :kind :findings="own" :names @close="emit('close')">
+    <template v-if="item && selected?.includes('/')" #trail>{{ model.trail(selected) }}</template>
       <template v-if="!item">
         <dl><template v-for="l in about" :key="l.label"><PropertyInput v-if="l.input" :label="l.label" :input="l.input" /><template v-else><dt>{{ l.label }}</dt><dd :class="{ muted: l.quiet }">{{ l.text }}</dd></template></template></dl>
         <p v-for="c in copies" :key="c" class="copy">The same version of this schema is also in <span class="path">{{ c }}</span>. A change to one file does not change the other.</p>
@@ -248,39 +241,12 @@ const words = { error: 'Error', warning: 'Warning', accepted: 'Accepted', info: 
         <button v-if="'edit' in removal" class="bordered" @click="emit('remove')">{{ removal.what }}</button>
         <p v-else class="muted">{{ removal.refused }}</p>
       </div>
-    </div>
-  </section>
+  </PropertiesFrame>
 </template>
 <style scoped>
-.properties { display: flex; flex-direction: column; height: 100%; min-width: 0; background: var(--panel); }
-header { display: flex; align-items: center; gap: 8px; flex: none; padding: 6px 6px 6px var(--edge); border-bottom: 1px solid var(--line); }
-.name { flex: 1; min-width: 0; }
-h2 { font-size: var(--text-title); }
-.name p { font-size: var(--text-small); }
-.body { flex: 1; min-height: 0; overflow: auto; padding: 8px var(--edge) 16px; }
-.trail { overflow-wrap: anywhere; font-size: var(--text-small); margin-bottom: 8px; }
-.body > section + section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
-h3 { margin: 0; font-size: inherit; font-weight: var(--strong); overflow-wrap: anywhere; }
-.note { font-size: var(--text-small); }
-dl { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 5px 10px; margin: 6px 0 8px; }
-dt { color: var(--muted); overflow-wrap: anywhere; }
-dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.link { padding: 0; min-height: 0; text-align: left; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
 .promote { display: block; margin-bottom: 6px; }
 .promote input { width: 100%; margin: 4px 0 6px; }
-.wrong { color: var(--error); margin-bottom: 6px; }
-.foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
-details { margin-top: 6px; }
-summary { display: flex; align-items: center; gap: 2px; min-height: var(--control-height); cursor: pointer; list-style: none; border-radius: var(--radius); }
-summary::-webkit-details-marker { display: none; }
-summary svg { width: 14px; height: 14px; color: var(--muted); }
-[open] > summary svg { transform: rotate(90deg); }
-ul { list-style: none; }
-details li { padding: 3px 0 3px 16px; }
-.findings { margin-bottom: 10px; }
-.findings li { padding: 2px 0; }
-strong.error { color: var(--error); }
-strong.warning { color: var(--warning); }
+.promote .wrong { margin-bottom: 6px; }
 .copy { margin-bottom: 8px; }
 .path { overflow-wrap: anywhere; }
 </style>

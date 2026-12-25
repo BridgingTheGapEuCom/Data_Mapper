@@ -94,6 +94,7 @@ test('the column can be resized and hidden, and stays that way', async ({ page }
 
 test('in an integration it is about the message parts of that layer', async ({ page }) => {
   await page.getByRole('tree', { name: 'Integrations' }).getByRole('treeitem', { name: 'eShop order to invoice' }).click();
+  await page.getByRole('radio', { name: 'Details' }).check({ force: true });
   await nav(page, 'Integrations');
   const crm = column(page, 'call_crm_sapi');
   await expect(crm.locator('[data-key="call_crm_sapi/part_s_customer_path"], [data-key^="call_crm_sapi/"]').first().locator('.cell')).toContainText('mapping "Get customer: path parameters" (request: Process API Request Body)');

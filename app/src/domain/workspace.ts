@@ -1,5 +1,5 @@
 import type { Findings } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import type { Call, DefinitionRef, Interface, Mapping, Message, PartRef } from './formats';
+import type { Call, DefinitionRef, IntegrationDocument, Interface, Mapping, Message, PartRef, System } from './formats';
 import { mappingsOf, folderOf, Schemas, type Project, type Unit } from './project';
 import { fields, typeOf, type TreeNode } from './tree';
 
@@ -8,7 +8,8 @@ import { fields, typeOf, type TreeNode } from './tree';
 
 export interface Workspace { layers: Layer[] }
 
-export interface Layer { id: string; title: string; contexts: Context[] }
+/** In an integration, a layer is one call. The same system has a layer for every call that it receives. */
+export interface Layer { id: string; title: string; system?: string; contexts: Context[] }
 
 /** One call to an interface or, for a mapping definition, one of its inputs or its output. */
 export interface Context { id: string; title: string; detail?: string; sections: Section[] }
@@ -21,21 +22,22 @@ export interface Part {
   id: string;
   ref: PartRef;
   label: string;
-  schema: DefinitionRef;
+  /** Nothing if no schema is assigned yet. */
+  schema?: DefinitionRef;
   schemas: Schemas;
   /** How the part gets its content, in words. Nothing if nobody has to fill it. */
   origin?: string;
 }
 
-type Family = 'http' | 'soap' | 'messaging' | 'other';
-const family = (protocol = ''): Family => {
+export type Family = 'http' | 'soap' | 'messaging' | 'other';
+export const family = (protocol = ''): Family => {
   const p = protocol.toUpperCase();
   return ['REST', 'HTTP', 'HTTPS', 'GRAPHQL'].includes(p) ? 'http' : p === 'SOAP' ? 'soap' : ['JMS', 'EMS', 'AMQP', 'MQ', 'KAFKA', 'MQTT'].includes(p) ? 'messaging' : 'other';
 };
-const partNames: Record<string, string> = { payload: 'Payload', headers: 'Headers', pathParameters: 'Path parameters', queryParameters: 'Query parameters' };
+export const partNames: Record<string, string> = { payload: 'Payload', headers: 'Headers', pathParameters: 'Path parameters', queryParameters: 'Query parameters' };
 
 // Every protocol keeps its own words: a fault is not an HTTP error, and an acknowledgement is not a response.
-function messageLabel(m: Message, f: Family) {
+export function messageLabel(m: Message, f: Family) {
   const name = m.kind === 'request' ? (f === 'messaging' ? 'Message' : 'Request')
     : f === 'messaging' && !m.parts?.length ? (m.kind === 'error' ? 'Negative acknowledgement' : 'Acknowledgement')
     : m.kind === 'response' ? (f === 'messaging' ? 'Reply' : 'Response')
@@ -43,23 +45,78 @@ function messageLabel(m: Message, f: Family) {
     : m.kind;
   return m.status ? `${name} ${m.status}` : name;
 }
-const statusLabel: Record<Family, string> = { http: 'HTTP status', soap: 'Status', messaging: 'Acknowledgement status', other: 'Status' };
-const partLabel = (kind: string, f: Family) => kind === 'payload' && (f === 'http' || f === 'soap') ? 'Body' : partNames[kind] ?? kind;
+export const statusLabel: Record<Family, string> = { http: 'HTTP status', soap: 'Status', messaging: 'Acknowledgement status', other: 'Status' };
+export const partLabel = (kind: string, f: Family) => kind === 'payload' && (f === 'http' || f === 'soap') ? 'Body' : partNames[kind] ?? kind;
+
+// ---- systems and calls: a system is there once, and every use of one of its interfaces is a call of its own ----
+
+/** One call. Calls have no name, so the interface, the system and the caller tell them apart. */
+export interface CallUse {
+  id: string;
+  call: Call;
+  /** The system and the interface that are called. Nothing if the interface does not exist. */
+  system?: System;
+  face?: Interface;
+  systemName: string;
+  /** The call during which this one is made. Without it, the system that starts the integration makes it. */
+  caller?: CallUse;
+  callerName: string;
+  /** Which one it is, when the same caller uses the same interface several times. */
+  use?: number;
+  calls: CallUse[];
+}
+
+/** All calls, each followed by those made during it. */
+export function callsOf(doc: IntegrationDocument): CallUse[] {
+  const interfaces = new Map(doc.systems.flatMap(system => (system.interfaces ?? []).map(face => [face.id, { system, face }] as const)));
+  const starter = doc.systems.find(s => s.id === doc.flow.startedBy)?.name ?? doc.flow.startedBy, all: CallUse[] = [];
+  (function visit(list: Call[], callerName: string, caller?: CallUse): CallUse[] {
+    return list.map(call => {
+      const found = interfaces.get(call.interface), same = list.filter(c => c.interface === call.interface);
+      const use: CallUse = { id: call.id, call, ...found, systemName: found?.system.name ?? call.interface, caller, callerName, ...same.length > 1 && { use: same.indexOf(call) + 1 }, calls: [] };
+      all.push(use);
+      use.calls = visit(call.calls ?? [], use.systemName, use);
+      return use;
+    });
+  })(doc.flow.calls, starter);
+  return all;
+}
+export const callTitle = (c: CallUse) => c.face?.name ?? `Unknown interface ${c.call.interface}`;
+/** Who makes the call and, if that is not enough to tell it apart, which one it is. */
+export const calledBy = (c: CallUse) => `called by ${c.callerName}${c.use ? ` (${c.use})` : ''}`;
+export const contractOf = (f?: Interface) => [f?.protocol, f?.method, f?.address].filter(Boolean).join(' · ');
+
+export interface PlacedCall { use: CallUse; row: number; lane: number }
+/** A system in the overview, with all calls that it receives. */
+export interface Lane { id: string; title: string; system?: System; starts: boolean; calls: PlacedCall[] }
+
+/**
+ * The compact arrangement: a lane for every system that takes part in the flow, from the one that starts it. A call is
+ * in the row of its caller, or in a row of its own when the caller makes several, so that a line between two calls
+ * never has to pass a third one. The rows say nothing about the order of the calls.
+ */
+export function overview(doc: IntegrationDocument): { lanes: Lane[]; calls: PlacedCall[]; rows: number } {
+  const starter = doc.systems.find(s => s.id === doc.flow.startedBy), uses = callsOf(doc), laneOf = (c: CallUse) => c.system?.id ?? `unknown:${c.call.interface}`;
+  const lanes: Lane[] = [{ id: starter?.id ?? 'start', title: starter?.name ?? `Unknown system ${doc.flow.startedBy}`, system: starter, starts: true, calls: [] }];
+  for (const c of uses) if (!lanes.some(l => l.id === laneOf(c))) lanes.push({ id: laneOf(c), title: c.system?.name ?? 'Unknown system', system: c.system, starts: false, calls: [] });
+  let rows = 1;
+  const calls: PlacedCall[] = [];
+  (function place(list: CallUse[], row: number, from: number) {
+    list.forEach((use, i) => {
+      const lane = lanes.findIndex(l => l.id === laneOf(use)), at = { use, lane, row: i || lane <= from ? rows++ : row };
+      calls.push(at);
+      lanes[lane].calls.push(at);
+      place(use.calls, at.row, lane);
+    });
+  })(uses.filter(c => !c.caller), 0, 0);
+  return { lanes, calls, rows };
+}
 
 export function integrationWorkspace(project: Project, unit: Unit, findings: Findings): Workspace {
   const doc = unit.integration!.doc;
   const schemas = new Schemas(project, doc.schemas, unit.folder);
   const names = new Map(mappingsOf(unit).map(({ mapping }) => [mapping.id, mapping.name ?? mapping.id]));
-  const interfaces = new Map(doc.systems.flatMap(s => (s.interfaces ?? []).map(i => [i.id, { system: s, face: i }] as const)));
-  const calls: { call: Call; caller: string }[] = [];
-  const starter = doc.systems.find(s => s.id === doc.flow.startedBy)?.name ?? doc.flow.startedBy;
-  (function collect(list: Call[], caller: string) {
-    for (const call of list) {
-      calls.push({ call, caller });
-      collect(call.calls ?? [], interfaces.get(call.interface)?.system.name ?? call.interface);
-    }
-  })(doc.flow.calls, starter);
-  const systemOf = (id: string) => interfaces.get(calls.find(c => c.call.id === id)?.call.interface ?? '')?.system.name ?? id;
+  const calls = callsOf(doc), systemOf = (id: string) => calls.find(c => c.id === id)?.systemName ?? id;
 
   const origin = (call: Call, part: string) => {
     const fill = call.fills?.find(f => f.part === part);
@@ -71,9 +128,10 @@ export function integrationWorkspace(project: Project, unit: Unit, findings: Fin
     const open = findings.find(f => f.rule === 'completeness' && f.at.call === call.id && f.at.part === part);
     return open && (open.severity === 'info' ? 'Optional, no mapping' : 'No mapping yet');
   };
-  const context = (call: Call, caller: string, face: Interface): Context => {
+  const context = (use: CallUse, face: Interface): Context => {
+    const { call } = use;
     const f = family(face.protocol);
-    const part = (id: string, label: string, schema: DefinitionRef): Part => ({ id: `${call.id}/${id}`, ref: { call: call.id, part: id }, label, schema, schemas, origin: origin(call, id) });
+    const part = (id: string, label: string, schema?: DefinitionRef): Part => ({ id: `${call.id}/${id}`, ref: { call: call.id, part: id }, label, schema, schemas, origin: origin(call, id) });
     const section = (m: Message, i: number): Section => ({
       id: `${call.id}:${m.kind}:${i}`,
       label: messageLabel(m, f),
@@ -85,20 +143,18 @@ export function integrationWorkspace(project: Project, unit: Unit, findings: Fin
     return {
       id: call.id,
       title: face.name,
-      detail: [face.protocol, face.method, face.address, `called by ${caller}`].filter(Boolean).join(' · '),
+      detail: [contractOf(face), calledBy(use)].filter(Boolean).join(' · '),
       sections: [...all.filter(x => x.m.kind === 'request').map(x => x.s), ...status, ...all.filter(x => x.m.kind !== 'request').map(x => x.s)],
     };
   };
   // The first arrangement gives every call a column. Nothing else depends on that.
   return {
-    layers: calls.map(({ call, caller }) => {
-      const found = interfaces.get(call.interface);
-      return {
-        id: call.id,
-        title: found?.system.name ?? call.interface,
-        contexts: [found ? context(call, caller, found.face) : { id: call.id, title: `Unknown interface ${call.interface}`, sections: [] }],
-      };
-    }),
+    layers: calls.map(use => ({
+      id: use.id,
+      title: use.systemName,
+      system: use.system?.id,
+      contexts: [use.face ? context(use, use.face) : { id: use.id, title: callTitle(use), sections: [] }],
+    })),
   };
 }
 
@@ -138,8 +194,8 @@ export interface Column {
 }
 
 const partNode = (p: Part): TreeNode => ({
-  key: p.id, kind: 'part', label: p.label, detail: p.origin, path: [],
-  children: () => fields(typeOf(p.schema), p.schemas, p.id),
+  key: p.id, kind: 'part', label: p.label, detail: [p.origin, !p.schema && 'No schema yet'].filter(Boolean).join(' · ') || undefined, path: [],
+  children: () => p.schema ? fields(typeOf(p.schema), p.schemas, p.id) : [],
 });
 const sectionNode = (s: Section): TreeNode[] => s.label === undefined ? s.parts.map(partNode)
   : [{ key: s.id, kind: 'section', label: s.label, detail: s.note, ...s.parts.length && { children: () => s.parts.map(partNode) } }];

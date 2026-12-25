@@ -2,6 +2,7 @@
 import { onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
 import type { Platform } from '../platform/platform';
 import Icon from './Icon.vue';
+import IntegrationView from './integration/IntegrationView.vue';
 import PayloadView from './PayloadView.vue';
 import SchemaView from './SchemaView.vue';
 import SplitHandle from './SplitHandle.vue';
@@ -53,7 +54,7 @@ const leaving = (e: BeforeUnloadEvent) => { if (folder.value?.write && unsaved.v
 onMounted(() => { addEventListener('keydown', key); addEventListener('beforeunload', leaving); });
 onBeforeUnmount(() => { removeEventListener('keydown', key); removeEventListener('beforeunload', leaving); });
 
-const views = { integration: WorkspaceView, mapping: WorkspaceView, schema: SchemaView, payload: PayloadView };
+const views = { integration: IntegrationView, mapping: WorkspaceView, schema: SchemaView, payload: PayloadView };
 </script>
 <template>
   <div class="app">

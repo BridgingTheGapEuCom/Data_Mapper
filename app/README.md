@@ -1,6 +1,6 @@
 # BTG Data Mapper GUI
 
-A visual workspace for the [UDM, BMDL and integration files](../mapping_rules_format/bmdl-draft/README.md). It shows them; it never runs a mapping. The [plan](./PLAN.md) says what is built and what comes next.
+A visual workspace for the [UDM, BMDL and integration files](../mapping_rules_format/bmdl-draft/README.md). It shows, checks and edits them; it never runs a mapping. [What the application can do](./FEATURES.md) describes its features. The [plan](./PLAN.md) says what is built and what comes next.
 
 ```bash
 npm install
@@ -10,11 +10,11 @@ npm run test:ui    # browser and accessibility tests; uses the installed Chromiu
 npm run build      # type check and production build
 ```
 
-Chrome and Edge can open a project folder and save changes to its mappings and schemas. Other browsers can import a read-only copy.
+Chrome and Edge can open a project folder and save changes to its integrations, mappings and schemas. Other browsers can import a read-only copy.
 
 | Folder | Content | May use |
 | --- | --- | --- |
-| `src/domain/` | Project files, checker, workspace layers, schema trees, lineage, connections, descriptions of operations, the Mapping column, changes to mapping files, the views of a schema and changes to it | Only itself, the checker and `jsonc-parser` |
+| `src/domain/` | Project files, checker, workspace layers, schema trees, lineage, connections, descriptions of operations, the Mapping column, changes to mapping files, the views of a schema and an integration, and changes to them | Only itself, the checker and `jsonc-parser` |
 | `src/platform/` | Opening folders. `platform.ts` is the interface; `browser.ts` implements it | Domain types |
 | `src/ui/` | Vue components, and `session.ts` with the open documents and how they are shown | All of the above |
 

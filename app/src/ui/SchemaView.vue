@@ -81,7 +81,7 @@ watch(session.wanted, w => {
 const editor = computed(() => model.value && new SchemaEditor(session.project.value!, doc.path));
 async function change(c: Change): Promise<string | undefined> {
   if ('refused' in c) return c.refused;
-  await session.applySchema(doc, c.edit);
+  await session.applyFile(doc, c.edit);
   return undefined;
 }
 interface Adding { into?: string; after?: string; field?: { into: string; role: string; note?: string } }
@@ -101,7 +101,7 @@ async function add(item: NewField | NewDefinition): Promise<string | undefined> 
   const { into, after } = adding.value!, from = selected.value, here = tab.value;
   const c = into ? editor.value!.addField(into, after, item as NewField) : editor.value!.addDefinition(item);
   if ('refused' in c) return c.refused;
-  if (!await session.applySchema(doc, c.edit)) return undefined;
+  if (!await session.applyFile(doc, c.edit)) return undefined;
   adding.value = undefined;
   const id = c.edit.select!;
   if (!into) { await go('definitions', id); return undefined; }
@@ -112,7 +112,7 @@ async function add(item: NewField | NewDefinition): Promise<string | undefined> 
 }
 async function removeSelected() {
   const key = selected.value!, item = model.value!.item(key)!, r = editor.value!.removal(item);
-  if (!('edit' in r) || !await session.applySchema(doc, r.edit)) return;
+  if (!('edit' in r) || !await session.applyFile(doc, r.edit)) return;
   // What was around it is next.
   const next = key.includes('/') ? key.slice(0, key.lastIndexOf('/')) : undefined;
   if (next && model.value?.item(next)) await reveal(tab.value, next);

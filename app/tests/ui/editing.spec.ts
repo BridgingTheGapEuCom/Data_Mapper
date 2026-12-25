@@ -179,6 +179,7 @@ test('in an integration, the mapping file behind the message is changed', async 
   const files = from('bmdl-draft/invoice-integration');
   await start(page, files);
   await page.getByRole('tree', { name: 'Integrations' }).getByRole('treeitem').click();
+  await page.getByRole('radio', { name: 'Details' }).check({ force: true });
   await page.getByRole('button', { name: /^Expand all of/ }).evaluateAll(all => all.forEach(b => (b as HTMLElement).click()));
   const target = field(page, 'call_billing_sapi', 'firstName').first();
   await target.locator('.cell').getByRole('button').click();

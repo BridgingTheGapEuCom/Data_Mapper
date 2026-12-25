@@ -70,3 +70,21 @@ textarea { padding: 3px 6px; border-radius: var(--radius); }
 .level { width: 16px; height: 16px; align-self: center; margin-left: 4px; border: 1px solid; border-radius: 50%; font-size: var(--text-mark); font-weight: var(--strong); line-height: 14px; text-align: center; }
 .level.error { color: var(--error); }
 .level.warning { color: var(--warning); }
+/* What is inside a properties panel, the same in every editor. */
+.properties h3 { margin: 0; font-size: inherit; font-weight: var(--strong); overflow-wrap: anywhere; }
+.properties .body > section + section { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.properties .note { font-size: var(--text-small); }
+.properties dl { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 5px 10px; margin: 6px 0 8px; }
+.properties dt { color: var(--muted); overflow-wrap: anywhere; }
+.properties dd { margin: 0; overflow-wrap: anywhere; }
+.properties dd:not(:has(input, select, textarea)) { white-space: pre-wrap; }
+.properties .link { padding: 0; min-height: 0; text-align: left; color: var(--accent); text-decoration: underline; text-underline-offset: 2px; overflow-wrap: anywhere; }
+.properties .wrong { color: var(--error); }
+.properties .foot { margin-top: 14px; padding-top: 10px; border-top: 1px solid var(--line); }
+.properties details { margin-top: 6px; }
+.properties summary { display: flex; align-items: center; gap: 2px; min-height: var(--control-height); cursor: pointer; list-style: none; border-radius: var(--radius); }
+.properties summary::-webkit-details-marker { display: none; }
+.properties summary svg { width: 14px; height: 14px; color: var(--muted); }
+.properties [open] > summary svg { transform: rotate(90deg); }
+.properties ul { list-style: none; }
+.properties details li { padding: 3px 0 3px 16px; }

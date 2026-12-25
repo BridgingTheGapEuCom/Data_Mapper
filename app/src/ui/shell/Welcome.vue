@@ -9,7 +9,7 @@ onMounted(async () => { last.value = await platform.lastFolder(); });
 <template>
   <main>
     <h1>Open a project</h1>
-    <p>A project is a folder with integrations, mappings and schemas. Nothing is uploaded or changed.</p>
+    <p>A project is a folder with integrations, mappings and schemas. Nothing is uploaded, and files change only when you save.</p>
     <div class="actions">
       <button v-if="last" class="bordered" @click="session.open('Opening the folder', last.open)">Reopen "{{ last.name }}"</button>
       <button v-if="platform.openFolder" class="bordered" @click="session.open('Opening the folder', platform.openFolder)">Open folder</button>

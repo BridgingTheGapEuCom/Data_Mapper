@@ -1,0 +1,152 @@
+# What the application can do
+
+This describes the application as it is now, for the people who use it. The [README](./README.md) says how to start it, the [plan](./PLAN.md) says why it works this way and what comes next, and the [format description](../mapping_rules_format/bmdl-draft/README.md) explains UDM, BMDL and the integration file.
+
+The application shows, checks and edits files. It never runs a mapping and never reads a payload to test one.
+
+| Document | View | Edit |
+| --- | --- | --- |
+| Integration (`integration.json`) | Systems, calls, messages and what fills them | Systems, interfaces and their messages; not the calls yet |
+| Mapping (`*.bmdl.json`) | Everything | Add copies and loops, and remove operations |
+| Schema (`*.udm.json`) | Everything | Fields, types, limits and definitions |
+| Example payload (other `.json`, `.xml`) | As text | No |
+
+## Opening a project
+
+A project is a folder. The start screen offers:
+
+| Choice | Can be saved | Browsers |
+| --- | --- | --- |
+| **Open folder** | Yes. The browser asks for permission at the first save | Chrome and Edge |
+| **Reopen** the last folder | Yes | Chrome and Edge |
+| **Import a read-only copy** | No | Browsers without folder access can use this |
+| **Open the examples** | No | All |
+
+- Examples and imported copies can be changed to try things out, but the changes cannot be saved.
+- Nothing is uploaded. Files change only when you save.
+- Hidden folders, `node_modules` and files other than `.json` and `.xml` are ignored. A file above 5 MB is listed but not shown.
+- **Reload** reads an opened folder again.
+- A file that is not valid is listed as "not valid" and shown as text.
+
+## Finding your way around
+
+- **Project explorer:** the four buttons at the left list integrations, mappings, schemas and example payloads. Choosing the open one again closes the explorer.
+- **Tabs:** several documents can be open. A dot marks one with unsaved changes. Closing a tab does not lose them.
+- **Trees:** every tree has a filter, which also finds fields in closed objects, and buttons to open or close everything.
+- **Theme:** light, dark, or the one of the system.
+- **What is remembered:** open tabs, widths, open fields and views are kept in the browser, never in the project.
+
+In the trees, `*` means required, `@` an XML attribute, `S` sensitive, and `1/n` one of several options.
+
+## Exploring an integration
+
+An integration has two views, and the selected call stays selected when you change between them.
+
+- **Overview** shows the systems from left to right, starting with the one that starts the integration. Below each system are the calls that it receives, with the interface, the protocol, who calls it, and what is still open. Lines lead from a caller to its calls. The arrangement says nothing about the order of the calls.
+- **Details** shows a column for every call, with its messages and fields.
+- **Systems** opens a list of all systems, interfaces, messages and parts, also those that no call uses.
+- **Properties** describes what is selected, with links to the interface, the caller and the calls made during a call.
+
+## Editing systems and interfaces
+
+This is done in the overview.
+
+| To do this | Use |
+| --- | --- |
+| Add a system | **Systems**, then **Add system** |
+| Add an interface | **Add interface**, with a system selected |
+| Change a name, logical name, protocol, method or address | The Properties panel of the system or interface |
+| Add a request, response or error | The buttons under Messages in the panel of the interface |
+| Add a payload, headers or parameters | The buttons under Parts in the panel of the message |
+| Add the status that says which answer came back | The button under Messages, once there is a response or error |
+| Remove something | The button at the end of the Properties panel |
+| Change the name, version or description of the integration | **About this integration** |
+
+- The words and properties follow the protocol. A messaging interface has a destination address and acknowledgements, and only an HTTP interface has a method.
+- Another name does not break anything, because calls and mappings do not refer to names.
+- What a call or mapping uses cannot be removed. The panel says where it is used and leads there.
+- A new part has no schema yet, which is a warning. Choosing one is not possible in the application yet.
+
+## Exploring calls and mappings
+
+The details of an integration show one column, or layer, for each call. A mapping shows one column for each input and one for the output.
+
+- **Columns** can be resized and, under **Layers**, hidden. A message or a part can be opened in a column of its own.
+- **Connections** are lines between the columns. A solid line carries a value; a dashed one is only read by a condition or a lookup. **All** shows every line, **Focus** only those of the selection, and **Hide** none.
+- **The Mapping column** says in words how each field is filled, such as `← order.currency` or `for each order.lines as line`. It can be resized or hidden.
+- **The operation card** opens from the Mapping column, from the arrow at a field, or from the button on a selected line. It says what an operation fills, what it reads and depends on, and what the checker found. Expanded, it also shows the operation as it is in the file.
+- **Reveal related fields** scrolls the columns so that the connected fields are visible together. Nothing else scrolls several columns.
+
+A condition is shown as one operation with its branches.
+
+## Editing mappings
+
+- **Connect two fields** by dragging one onto the other. Or select one, choose **Map to another field**, and click the second or press Enter on it. The order does not matter.
+- **Two lists of objects** make a loop. Map the lists first, and then the fields inside them.
+- **Remove** an operation with the button in its card. The button says what goes with it.
+
+While you drag, a message says whether the fields can be connected, or why not. A mapping that would add an error is refused. One that only adds a warning is made, and the warning is shown. When a value can be read in several ways, the application asks which one you mean.
+
+A mapping that is used in several places is changed only after a question that says in how many.
+
+## Exploring schemas
+
+- **Structure** shows the whole schema, with references followed. The same definition can appear in several places.
+- **Definitions** shows each definition once: first the reusable ones, with how often they are used, then the anonymous ones, named after the field that they belong to.
+- **Properties** describes what is selected. It keeps a field apart from the definitions behind its type, and has links to them and to every place that uses them. Without a selection, or with **About this schema**, it describes the schema itself.
+
+The selected field stays selected when you change the view. Properties that the application does not know are shown as they are written.
+
+## Editing schemas
+
+| To do this | Use |
+| --- | --- |
+| Change a name, description, type, role, default, or whether a field is required, nullable or sensitive | The Properties panel |
+| Set allowed values, a pattern, a length, a range or the number of items | The Properties panel |
+| Add a field | **Add field**. It goes into the selected object, or after the selected simple field |
+| Add a reusable definition | **Add definition** |
+| Make an anonymous definition reusable | **Promote to reusable definition**, and a name |
+| Remove a field or definition | The button at the end of the Properties panel |
+| Change the name or version of the schema | **About this schema** |
+
+A text is applied with Enter or when you leave it, and Escape takes it back.
+
+- Limits belong to a definition. The first limit of a plain field adds an anonymous definition for it.
+- A reusable definition is changed on its own page, which says how many places use it. It cannot be removed while a field uses it.
+- An anonymous definition is removed together with its field.
+- Before something is removed that a mapping or integration uses, a question names them. The same goes for a new version. The mappings are never changed.
+
+## Problems, undo and saving
+
+- **Problems:** the status bar counts the errors, warnings and notes of the open document, and how far a mapping is. A click opens the list, which leads to the field or operation. Problems are also marked in the trees.
+- **Undo and redo** work on the files of the open document.
+- **Save** writes all changed files. Errors never prevent it.
+- **Only the affected lines change.** Everything else in the file stays as it was written.
+- **Changes from outside:** if a file was changed by something else after it was opened, nothing is written until you choose your version or the one in the folder.
+- **Unsaved changes:** closing or reloading the project asks first. For an opened folder, the browser also asks before the page is left.
+
+## Keyboard
+
+Everything can be done without a mouse.
+
+| Keys | Where | What |
+| --- | --- | --- |
+| Ctrl+Z, Ctrl+Shift+Z or Ctrl+Y, Ctrl+S | Everywhere (Cmd on a Mac) | Undo, redo, save. In a text, undo belongs to the text |
+| Arrows, Home, End, Page Up, Page Down | Trees | Move, and open or close an object |
+| Letters | Trees | Go to the next row that starts with them |
+| Enter or Space | Trees | Select |
+| Arrows, Home, End | Tabs | Go to another document |
+| Delete | Tabs | Close the document |
+| Left and right arrow | Edge of a column or panel | Change the width |
+| Escape | Questions, cards, mapping two fields | Cancel or close |
+
+The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody has tried it with a real screen reader yet.
+
+## Not possible yet
+
+- **Mappings:** functions, conditions, fixed values, rules in words, named values and reused mappings are shown, but have to be written in the file. The same goes for leaving a field out on purpose, accepting a warning, and creating a mapping.
+- **Schemas:** creating a file, changing the order of fields, and changing `oneOf` rules or lists of lists.
+- **Integrations:** creating an integration, adding or changing calls, choosing the schema of a part, and choosing what fills it.
+- **Import and export:** OpenAPI, XSD and JSON Schema.
+- **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
+- **Browsers:** tested in Chromium only, not in Firefox or Safari.

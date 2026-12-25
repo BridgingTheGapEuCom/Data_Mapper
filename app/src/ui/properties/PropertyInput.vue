@@ -4,7 +4,7 @@ import { nextTick, ref, useId } from 'vue';
 
 export interface Option { value: string; label: string; group?: string }
 /** With "options" it is a choice; otherwise a text, and with "lines" one value per line. */
-export interface Input { value: string; options?: Option[]; lines?: boolean; hint?: string; /** Returns what is wrong, if it cannot be written. */ commit: (value: string) => Promise<string | undefined> }
+export interface Input { value: string; options?: Option[]; lines?: boolean; hint?: string; /** Values to choose from; others can be typed. */ suggestions?: string[]; /** Returns what is wrong, if it cannot be written. */ commit: (value: string) => Promise<string | undefined> }
 
 const { label, input } = defineProps<{ label: string; input: Input }>();
 const id = useId(), problem = ref('');
@@ -40,7 +40,8 @@ const about = () => [problem.value && `${id}-problem`, input.hint && `${id}-hint
       </template>
     </select>
     <textarea v-else-if="input.lines" :id :value="input.value" :rows="Math.min(10, Math.max(2, input.value.split('\n').length))" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
-    <input v-else :id type="text" autocomplete="off" spellcheck="false" :value="input.value" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
+    <input v-else :id type="text" :list="input.suggestions && `${id}-list`" autocomplete="off" spellcheck="false" :value="input.value" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
+    <datalist v-if="input.suggestions" :id="`${id}-list`"><option v-for="s in input.suggestions" :key="s" :value="s" /></datalist>
     <p v-if="input.hint" :id="`${id}-hint`" class="muted small">{{ input.hint }}</p>
     <p v-if="problem" :id="`${id}-problem`" class="wrong small" role="alert">{{ problem }}</p>
   </dd>

@@ -3,13 +3,14 @@ import type { UdmDocument } from '../../src/domain/formats';
 import { withText } from '../../src/domain/edit';
 import { openProject, type Project } from '../../src/domain/project';
 import { checkSchema } from '../../src/domain/schema';
-import { SchemaEditor, type Change, type SchemaEdit } from '../../src/domain/schemaEdit';
+import type { Change, FileEdit } from '../../src/domain/change';
+import { SchemaEditor } from '../../src/domain/schemaEdit';
 import { exampleFiles, frozenExamples } from './examples';
 
 const examples = frozenExamples(), ORDERS = 'complex_example/order-batch.udm.json', INVOICE = 'bmdl-draft/order-to-invoice/billing-invoice.udm.json', ORDER = 'bmdl-draft/order-to-invoice/eshop-order.udm.json';
 const editorOf = (project: Project, path: string) => new SchemaEditor(project, path);
-const done = (c: Change): SchemaEdit => { if ('refused' in c) throw new Error(c.refused); return c.edit; };
-const docOf = (e: SchemaEdit) => JSON.parse(e.text) as UdmDocument;
+const done = (c: Change): FileEdit => { if ('refused' in c) throw new Error(c.refused); return c.edit; };
+const docOf = (e: FileEdit) => JSON.parse(e.text) as UdmDocument;
 const itemOf = (e: SchemaEditor, id: string) => e.model.item(e.model.own(id)!)!;
 const originalOf = (path: string, project = examples) => project.files.get(path)!.text!;
 /** The lines that are new and the ones that are gone. A comma does not count. */
@@ -32,7 +33,7 @@ const smallText = `{
     ]
 }`;
 const small = () => openProject([{ path: 'small.udm.json', text: smallText }]);
-const next = (p: Project, e: SchemaEdit) => withText(p, e.path, e.text);
+const next = (p: Project, e: FileEdit) => withText(p, e.path, e.text);
 
 describe('every field of every example', () => {
   test.each(examples.schemas.map(s => s.path))('%s', path => {

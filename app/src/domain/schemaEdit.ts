@@ -1,16 +1,12 @@
 import type { JSONPath } from 'jsonc-parser';
-import { words } from './edit';
+import { listed, many, Refusal, refuse, Text, words, type Change, type FileEdit } from './change';
 import type { Definition, Element, Type, UdmDocument } from './formats';
-import { append, cut, put } from './json';
 import { folderOf, mappingsOf, Schemas, type Project } from './project';
 import { elementName, SchemaModel, type Item } from './schema';
 
-// Changes to a schema. Nothing is corrected or decided here: the checker says what is wrong with the result. A change is
-// refused only when it cannot be written, or would leave something behind that points nowhere.
+// Changes to a schema.
 
-/** The new text of a schema file. "select" is the field or definition to show next. A question comes before the change. */
-export interface SchemaEdit { path: string; text: string; label: string; select?: string; question?: { text: string; answer: string } }
-export type Change = { refused: string } | { edit: SchemaEdit };
+export type { Change };
 
 /** What a type is, without the anonymous definitions that are only there to hold it. */
 export type Base = { builtin: string } | { definition: string } | { object: true };
@@ -19,21 +15,15 @@ export interface Slot { at: { element: string } | { items: string } | { definiti
 export interface NewField { name: string; base: Base; list: boolean; required: boolean; nullable: boolean; role: string }
 export interface NewDefinition { name: string; base: Base; list: boolean }
 
-class Refusal extends Error {}
-const refuse = (text: string): never => { throw new Refusal(text); };
-
 const ORDER = {
   document: ['udmVersion', 'id', 'version', 'name', 'definitions'],
   element: ['id', 'name', 'role', 'required', 'nullable', 'default', 'description', 'sensitive', 'type'],
   definition: ['id', 'name', 'type', 'constraints'],
   list: ['items', 'minItems', 'maxItems'],
 };
-const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one : more}`;
 
 /** The file while it is being changed. */
-class Draft {
-  constructor(public text: string) {}
-  get doc() { return JSON.parse(this.text) as UdmDocument; }
+class Draft extends Text<UdmDocument> {
   /** Where a definition or an element is. An ID that is there twice cannot be told apart. */
   at(id: string): JSONPath {
     const found: JSONPath[] = [], inside = (t: Type | undefined, at: JSONPath): void => {
@@ -43,13 +33,7 @@ class Draft {
     this.doc.definitions.forEach((d, i) => { if (d.id === id) found.push(['definitions', i]); inside(d.type, ['definitions', i, 'type']); });
     return found.length === 1 ? found[0] : refuse(found.length ? `The ID ${id} is in this file more than once. Correct that in the file first` : 'This is no longer in the schema');
   }
-  put(at: JSONPath, key: string, value: unknown, order: string[]) {
-    const there = at.reduce<unknown>((x, k) => (x as Record<string | number, unknown>)[k], this.doc) as Record<string, unknown>;
-    if (value !== undefined) this.text = put(this.text, at, key, value, order);
-    else if (Object.hasOwn(there, key)) this.text = cut(this.text, [...at, key]);
-  }
-  add(at: JSONPath, value: unknown, after?: number) { this.text = append(this.text, at, value, after); }
-  cut(id: string) { this.text = cut(this.text, this.at(id)); }
+  cut(id: string) { this.take(this.at(id)); }
 }
 
 export class SchemaEditor {
@@ -62,7 +46,7 @@ export class SchemaEditor {
 
   // ---- the same for every change ----
 
-  private make(label: string, change: (d: Draft) => string | void, question?: SchemaEdit['question']): Change {
+  private make(label: string, change: (d: Draft) => string | void, question?: FileEdit['question']): Change {
     const draft = new Draft(this.text);
     try {
       const select = change(draft) ?? undefined;
@@ -82,7 +66,7 @@ export class SchemaEditor {
     }
   }
   /** Asks before something disappears that a mapping or an integration mentions. */
-  private lost(draft: Draft): SchemaEdit['question'] {
+  private lost(draft: Draft): FileEdit['question'] {
     const now = idsOf(draft.doc), gone = new Set([...idsOf(this.model.doc)].filter(id => !now.has(id))), users = gone.size ? this.usersOf(gone) : [];
     return users.length ? { text: `What this removes is used by ${listed(users)}. ${users.length === 1 ? 'It is' : 'They are'} not changed and will have an error.`, answer: 'Remove it anyway' } : undefined;
   }
@@ -189,7 +173,7 @@ export class SchemaEditor {
         return;
       }
       const at = d.at(on.definition), all = d.doc.definitions[at[1] as number].constraints ?? [], i = all.findIndex(c => c.kind === kind);
-      if (value === undefined) { if (i >= 0) d.text = cut(d.text, all.length > 1 ? [...at, 'constraints', i] : [...at, 'constraints']); }
+      if (value === undefined) { if (i >= 0) d.take(all.length > 1 ? [...at, 'constraints', i] : [...at, 'constraints']); }
       else if (i >= 0) d.put([...at, 'constraints', i], 'value', value, ['kind', 'value']);
       else if (all.length) d.add([...at, 'constraints'], { kind, value });
       else d.put(at, 'constraints', [{ kind, value }], ORDER.definition);
@@ -228,7 +212,7 @@ export class SchemaEditor {
     });
   }
   /** What removing would do, in words, or why it is not possible. */
-  removal(x: Item): { refused: string } | { what: string; edit: SchemaEdit } {
+  removal(x: Item): { refused: string } | { what: string; edit: FileEdit } {
     const { element, definition } = x;
     if (!element) {
       // A definition that contains itself is not kept by that.
@@ -248,4 +232,3 @@ function idsOf(doc: UdmDocument, onlyFields = false): Set<string> {
   for (const d of doc.definitions) { if (!onlyFields) ids.add(d.id); inside(d.type); }
   return ids;
 }
-const listed = (all: string[]) => all.length > 3 ? `${all.slice(0, 3).join(', ')} and ${all.length - 3} more` : all.length > 1 ? `${all.slice(0, -1).join(', ')} and ${all.at(-1)}` : all[0];

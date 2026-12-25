@@ -51,7 +51,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   const findings = [];
   let current = null; // operation, mapping or call being checked: { id, accepted, used, at }
   let base = []; // the target of the enclosing "forEach" operations, so that a location is a path from the output
-  // "at" says where a finding belongs: { id, mapping, operation, call, part, target }, as far as it is known.
+  // "at" says where a finding belongs: { id, mapping, operation, interface, call, part, target }, as far as it is known.
   const report = (severity, rule, text, id = current?.id, at = {}) => {
     const message = id ? `${id}: ${text}` : text;
     if (!findings.some(f => f.rule === rule && f.message === message)) findings.push({ severity, rule, message, at: { ...current?.at, id, ...at } });
@@ -223,29 +223,35 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   })(bmdl.mappings.flatMap(m => m.operations ?? []));
 
   // The schema versions the mapping being checked is designed for.
-  let view = { versions: new Map(), defs: new Map() };
-  function schemas(m, dir = root) {
-    const versions = new Map(), defs = new Map();
+  let view = { versions: new Map(), defs: new Map(), unreadable: new Set() };
+  // "each" runs the check of one entry. With "guard", a wrong entry is reported and the others still count.
+  function schemas(m, dir = root, each = fn => fn()) {
+    const versions = new Map(), defs = new Map(), unreadable = new Set();
     for (const s of m.schemas) {
-      need(s, ['document', 'version'], `schemas of ${m.id}`);
-      if (versions.has(s.document)) stop('syntax', `${m.id} lists ${s.document} more than once`);
-      const wanted = `${s.document} version ${s.version}`, is = matches(s);
-      if (s.path !== undefined) {
-        const file = read(s, dir, '.udm.json').doc;
-        if (!is(file)) stop('reference', `${s.path} contains ${file.id} version ${file.version}, not ${wanted}`);
-      }
-      const doc = docs.get(`${s.document}@${s.version}`) ?? stop('reference', `${wanted} does not exist`);
-      if (s.path === undefined && !beside(dir).some(is)) stop('reference', `${wanted} is in another folder and needs a "path"`);
-      versions.set(s.document, s.version);
-      doc.defs.forEach((d, id) => defs.set(id, d));
+      if (s?.document) unreadable.add(s.document);
+      each(() => {
+        need(s, ['document', 'version'], `schemas of ${m.id}`);
+        if (versions.has(s.document)) stop('syntax', `${m.id} lists ${s.document} more than once`);
+        const wanted = `${s.document} version ${s.version}`, is = matches(s);
+        if (s.path !== undefined) {
+          const file = read(s, dir, '.udm.json').doc;
+          if (!is(file)) stop('reference', `${s.path} contains ${file.id} version ${file.version}, not ${wanted}`);
+        }
+        const doc = docs.get(`${s.document}@${s.version}`) ?? stop('reference', `${wanted} does not exist`);
+        if (s.path === undefined && !beside(dir).some(is)) stop('reference', `${wanted} is in another folder and needs a "path"`);
+        versions.set(s.document, s.version);
+        doc.defs.forEach((d, id) => defs.set(id, d));
+        unreadable.delete(s.document);
+      });
     }
-    return { versions, defs };
+    return { versions, defs, unreadable };
   }
 
   // ---- types; null means the type cannot be known ----
   const def = id => view.defs.get(id) ?? stop('reference', `definition ${id} does not exist`);
   const resolve = t => { while (t?.ref) t = def(t.ref.definition).type; return t; };
-  const named = r => !view.versions.has(r.document) ? stop('reference', `${r.document} is not listed in schemas`)
+  // The type is not known when the entry for its schema is wrong, which is reported once, for that entry.
+  const named = r => !view.versions.has(r.document) && view.unreadable.has(r.document) ? null : !view.versions.has(r.document) ? stop('reference', `${r.document} is not listed in schemas`)
     : def(r.definition).doc === r.document ? { ref: { definition: r.definition } }
     : stop('reference', `${r.definition} is not in ${r.document}`);
   // An element of a oneOf can always be absent. Its own "required" counts only when its option is used: "needed".
@@ -759,33 +765,46 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   function integrate(doc) {
     need(doc, ['id', 'version', 'schemas', 'systems', 'flow'], 'integration');
     const own = id => unique(id, { key: 'integration', id: 'integration' });
-    view = schemas(doc);
+    view = schemas(doc, root, guard);
     const systems = new Set(), interfaces = new Map();
+    // A part without a schema is not finished; one with a wrong schema has an error.
+    const typeOfPart = p => {
+      if (p.schema === undefined) { report('warning', 'completeness', 'no schema is assigned yet', p.id); return null; }
+      need(p.schema, ['document', 'definition'], 'the schema');
+      return named(p.schema);
+    };
     for (const s of doc.systems) {
       need(s, ['id', 'name'], 'system'); own(s.id); systems.add(s.id);
       for (const i of s.interfaces ?? []) guard(() => {
+        current = { id: i.id, at: { interface: i.id }, accepted: [], used: new Set() };
         need(i, ['id', 'name', 'messages'], 'interface'); own(i.id);
         const parts = new Map();
         interfaces.set(i.id, parts);
         // The status says which response or error came back, so it belongs to the interface and not to one message.
         if (i.status) guard(() => {
-          need(i.status, ['id', 'schema'], `status of ${i.id}`); own(i.status.id);
+          need(i.status, ['id'], 'the status'); own(i.status.id);
           if (!i.messages.some(m => m.kind !== 'request')) report('error', 'syntax', 'has a status but no response or error', i.id);
           parts.set(i.status.id, { message: 'status', type: null });
-          parts.get(i.status.id).type = named(i.status.schema);
+          current.id = current.at.part = i.status.id;
+          parts.get(i.status.id).type = typeOfPart(i.status);
         });
+        Object.assign(current, { id: i.id, at: { interface: i.id } });
         if (i.messages.filter(m => m.kind === 'request').length > 1) report('error', 'syntax', 'has more than one request', i.id);
         for (const m of i.messages) guard(() => {
-          if (!['request', 'response', 'error'].includes(m.kind)) stop('syntax', `${i.id} has unknown message kind "${m.kind}"`);
+          Object.assign(current, { id: i.id, at: { interface: i.id } });
+          if (!['request', 'response', 'error'].includes(m.kind)) stop('syntax', `unknown message kind "${m.kind}"`);
           for (const p of m.parts ?? []) guard(() => {
-            need(p, ['id', 'kind', 'schema'], `part of ${i.id}`); own(p.id);
+            Object.assign(current, { id: i.id, at: { interface: i.id } });
+            need(p, ['id', 'kind'], 'a part'); own(p.id);
+            current.id = current.at.part = p.id;
             if (!['payload', 'headers', 'pathParameters', 'queryParameters'].includes(p.kind)) report('info', 'syntax', `part kind "${p.kind}" is not supported`, p.id);
             parts.set(p.id, { message: m.kind, type: null });
-            parts.get(p.id).type = named(p.schema);
+            parts.get(p.id).type = typeOfPart(p);
           });
         });
       });
     }
+    current = null;
     need(doc.flow, ['startedBy', 'calls'], 'flow');
     if (!systems.has(doc.flow.startedBy)) report('error', 'reference', `system ${doc.flow.startedBy} does not exist`, doc.id);
     // All call IDs, so that a source can be told apart from one that exists but is not available yet.

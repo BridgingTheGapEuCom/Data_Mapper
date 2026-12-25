@@ -14,6 +14,7 @@ test.afterEach(() => expect(problems).toEqual([]));
 
 const open = async (page: Page, name: string) => {
   await page.getByRole('tree', { name: 'Integrations' }).getByRole('treeitem', { name }).click();
+  await page.locator('.document:not(.away)').getByRole('radio', { name: 'Details' }).check({ force: true });
   await page.getByRole('navigation').getByRole('button', { name: 'Integrations' }).click();
 };
 const customer = async (page: Page) => {

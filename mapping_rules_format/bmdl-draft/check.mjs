@@ -385,7 +385,24 @@ if (process.argv.includes('--test')) {
   expect('warning', 'completeness', /^map_acknowledgement: el_e_customer_acknowledgement is required but filled only in some cases/, d => { delete reply(d).else; });
   expect('warning', 'completeness', /^call_eapi: part_e_customer_status has no mapping/, d => { delete call(d, 'call_eapi').fills; });
   expect('error', 'reference', /part_s_customer_status of call_sapi is not available here/, d => { call(d, 'call_eapi').fills[0].inputs.status = { call: 'call_sapi', part: 'part_s_customer_status' }; });
-  expect('error', 'syntax', /status of if_e_customer has no "schema"/, d => { delete face(d, 'if_e_customer').status.schema; });
+  expect('warning', 'completeness', /^part_e_customer_status: no schema is assigned yet/, d => { delete face(d, 'if_e_customer').status.schema; });
+  expect('warning', 'completeness', /^part_p_customer_request: no schema is assigned yet/, d => { delete face(d, 'if_p_customer').messages[0].parts[1].schema; });
+  expect('error', 'syntax', /^part_p_customer_request: the schema has no "definition"/, d => { delete face(d, 'if_p_customer').messages[0].parts[1].schema.definition; });
+  // One wrong entry in the list of schemas is one error. Everything that does not depend on it is still checked.
+  for (const [what, wrong] of [['a file that does not exist', { path: 'schemas/none.udm.json', version: '9' }], ['another version', { version: '9' }], ['no version', { version: undefined }]]) {
+    const before = run(() => {}), got = run(d => { Object.assign(d.integration.schemas[3], wrong); }), text = l => l.map(f => f.message);
+    assert.equal(got.filter(f => f.severity === 'error').length, 1, `${what}: ${JSON.stringify(got)}`);
+    assert.deepEqual(text(before).filter(m => !text(got).includes(m)), [], what);
+    assert(run(d => { Object.assign(d.integration.schemas[3], wrong); face(d, 'if_p_customer').messages[0].parts[1].schema.definition = 'def_gone'; }).some(f => /^part_p_customer_request: definition def_gone does not exist/.test(f.message)), what);
+    console.log(`ok  one wrong schema entry does not hide other findings: ${what}`);
+  }
+  {
+    const at = edit => run(edit).find(f => f.at.interface)?.at;
+    assert.deepEqual(at(d => { face(d, 'if_p_customer').messages[0].parts[1].schema.definition = 'def_gone'; }), { interface: 'if_p_customer', part: 'part_p_customer_request', id: 'part_p_customer_request' });
+    assert.deepEqual(at(d => { face(d, 'if_p_customer').messages.push({ kind: 'request' }); }), { interface: 'if_p_customer', id: 'if_p_customer' });
+    assert.deepEqual(at(d => { delete face(d, 'if_e_customer').status.schema; }), { interface: 'if_e_customer', part: 'part_e_customer_status', id: 'part_e_customer_status' });
+    console.log('ok  findings of the systems say which interface and part they are about');
+  }
   expect('error', 'syntax', /if_p_customer: has a status but no response or error/, d => { face(d, 'if_p_customer').messages.splice(1); });
 
   // Literals, on the small schema: "b_kind" gets another type or limit.

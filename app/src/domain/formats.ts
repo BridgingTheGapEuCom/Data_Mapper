@@ -83,7 +83,8 @@ export interface BmdlDocument { id: string; version: string; name?: string; mapp
 
 export interface PartRef { call: string; part: string }
 
-export interface MessagePart { id: string; kind: string; schema: DefinitionRef }
+/** Without a schema, the part is not finished. */
+export interface MessagePart { id: string; kind: string; schema?: DefinitionRef }
 
 export interface Message { kind: string; status?: string; description?: string; parts?: MessagePart[] }
 
@@ -94,9 +95,11 @@ export interface Interface {
   protocol?: string;
   method?: string;
   address?: string;
-  status?: { id: string; schema: DefinitionRef };
+  status?: { id: string; schema?: DefinitionRef };
   messages: Message[];
 }
+
+export interface System { id: string; name: string; interfaces?: Interface[] }
 
 export interface Fill { part: string; mapping?: string; inputs?: Record<string, PartRef>; unchanged?: PartRef }
 
@@ -115,6 +118,6 @@ export interface IntegrationDocument {
   description?: string;
   schemas: FileRef[];
   mappingFiles?: FileRef[];
-  systems: { id: string; name: string; interfaces?: Interface[] }[];
+  systems: System[];
   flow: { startedBy: string; calls: Call[] };
 }

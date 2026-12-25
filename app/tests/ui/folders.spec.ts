@@ -63,6 +63,7 @@ test('without folder access, a read-only copy can be imported', async ({ page })
   await page.getByRole('button', { name: 'Import a read-only copy' }).click();
   await (await chooser).setFiles(examples);
   await page.getByRole('tree', { name: 'Integrations' }).getByRole('treeitem').click();
+  await page.getByRole('radio', { name: 'Details' }).check({ force: true });
   await expect(page.locator('[data-column]')).toHaveCount(6);
   await expect(page.locator('footer')).toContainText('9 warnings');
 });

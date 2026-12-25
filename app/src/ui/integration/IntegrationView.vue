@@ -1,0 +1,180 @@
+<script setup lang="ts">
+// An integration at two levels of detail: the overview with its systems and calls, which can be edited here, and the
+// workspace with the messages and fields of every call.
+import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
+import type { Change, FileEdit } from '../../domain/change';
+import { callKey, findingsOf, worst } from '../../domain/integration';
+import { IntegrationEditor } from '../../domain/integrationEdit';
+import { Schemas } from '../../domain/project';
+import type { TreeNode } from '../../domain/tree';
+import { useSession, type Doc } from '../session';
+import SplitHandle from '../SplitHandle.vue';
+import TreePanel from '../tree/TreePanel.vue';
+import WorkspaceView from '../workspace/WorkspaceView.vue';
+import IntegrationProperties from './IntegrationProperties.vue';
+import LevelSwitch from './LevelSwitch.vue';
+import NewEntity from './NewEntity.vue';
+import OverviewFlow from './OverviewFlow.vue';
+
+const { doc } = defineProps<{ doc: Doc }>();
+const session = useSession(), view = session.view(doc.id), { properties, systems } = session.layout;
+const unit = computed(() => session.unitOf(doc)), file = computed(() => unit.value?.integration?.doc);
+const editor = computed(() => file.value && new IntegrationEditor(session.project.value!, doc.path)), model = computed(() => editor.value?.model);
+const findings = computed(() => session.resultOf(doc)?.findings ?? []), names = computed(() => session.namesOf(doc));
+const schemas = computed(() => new Schemas(session.project.value!, file.value!.schemas, unit.value!.folder));
+
+// ---- the two levels ----
+const root = useTemplateRef('root'), level = computed({ get: () => view.level ?? 'overview', set: change });
+const visited = ref(view.level === 'details');
+async function change(to: 'overview' | 'details', focus = true) {
+  // The call that is selected in one level is shown in the other one.
+  if (to === 'overview' && view.selected && 'column' in view.selected) {
+    const id = view.selected.column.replace(/^view:/, '').split(/[/:]/)[0];
+    if (model.value?.entity(callKey(id))) view.entity = callKey(id);
+  }
+  view.level = to === 'details' ? to : undefined;
+  if (to === 'details') visited.value = true;
+  await nextTick();
+  if (focus) root.value?.querySelector<HTMLElement>(`.level-${to} .bar .modes input:checked`)?.focus();
+  const e = model.value?.entity(view.entity);
+  if (to === 'overview' && view.entity) flow.value?.show(view.entity);
+  if (to === 'details' && e?.kind === 'call') {
+    view.hidden = view.hidden.filter(h => h !== e.use.id);
+    await nextTick();
+    root.value?.querySelector(`[data-column="${CSS.escape(e.use.id)}"]`)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }
+}
+
+// ---- the selection ----
+const flow = useTemplateRef('flow'), tree = useTemplateRef('tree'), panel = useTemplateRef('panel');
+/** What is selected, as long as the file still has it. */
+const selected = computed(() => model.value?.entity(view.entity) ? view.entity : undefined);
+const inventory = computed(() => model.value?.inventory() ?? []), unused = computed(() => {
+  const m = model.value!;
+  return m.doc.systems.reduce((n, x) => n + (x.interfaces?.length ? x.interfaces.filter(i => !m.callsTo(i).length).length : m.starts(x) ? 0 : 1), 0);
+});
+view.expanded.systems ??= inventory.value.map(s => s.key);
+const around = (key: string) => key.split('/').slice(1).map((_, i) => key.split('/').slice(0, i + 1).join('/'));
+const adding = shallowRef<{ system?: string }>();
+function select(key: string) {
+  adding.value = undefined;
+  view.entity = key;
+}
+/** Selects something that can be out of sight. */
+async function show(key: string, focus = false) {
+  select(key);
+  await nextTick();
+  await tree.value?.open(around(key));
+  tree.value?.bring([key], 120);
+  flow.value?.show(key);
+  if (focus) focusPanel();
+}
+const sections = computed(() => { const e = model.value?.entity(selected.value); return e?.kind === 'call' ? session.workspaceOf(doc)?.layers.find(l => l.id === e.use.id)?.contexts[0]?.sections ?? [] : []; });
+watch(session.wanted, async w => {
+  if (w?.doc !== doc.id) return;
+  const { interface: face, part } = w.finding.at, key = face && (part && model.value?.keyOf(part) || model.value?.keyOf(face));
+  // A finding about a mapping or an assignment is shown in the workspace, which also waits for it.
+  if (!key) { if (level.value !== 'details') await change('details', false); return; }
+  session.wanted.value = undefined;
+  if (level.value !== 'overview') await change('overview', false);
+  properties.open = true;
+  // It may be something that no call uses, and that is only there.
+  systems.open = true;
+  await show(key, true);
+}, { immediate: true });
+
+// ---- the panels ----
+const propertiesButton = useTemplateRef('propertiesButton');
+function closeProperties() { adding.value = undefined; properties.open = false; propertiesButton.value?.focus(); }
+function describe() { view.entity = undefined; adding.value = undefined; properties.open = true; propertiesButton.value?.focus(); }
+async function focusPanel() { await nextTick(); if (properties.open) panel.value?.focus(); else propertiesButton.value?.focus(); }
+
+// ---- changes ----
+async function make(c: Change): Promise<string | undefined> {
+  if ('refused' in c) return c.refused;
+  await session.applyFile(doc, c.edit);
+  return undefined;
+}
+async function apply(edit: FileEdit) {
+  if (await session.applyFile(doc, edit) && edit.select) await show(edit.select, true);
+}
+/** The system that gets a new interface: the one that is selected, or that contains what is selected. */
+const owner = computed(() => { const e = model.value?.entity(selected.value); return !e ? undefined : e.kind === 'call' ? e.use.system : e.system; });
+function start(system?: string) { adding.value = { system }; properties.open = true; }
+async function add(name: string, protocol: string): Promise<string | undefined> {
+  const id = adding.value!.system, system = id === undefined ? undefined : model.value!.entity(id);
+  const c = system?.kind === 'system' ? editor.value!.addInterface(system, name, protocol) : editor.value!.addSystem(name);
+  if ('refused' in c) return c.refused;
+  // Nothing uses it yet, so this is the only place where it can be seen.
+  systems.open = true;
+  await apply(c.edit);
+  return undefined;
+}
+function cancel() { adding.value = undefined; focusPanel(); }
+async function remove() {
+  const key = selected.value!, e = model.value!.entity(key)!, r = e.kind === 'call' ? undefined : editor.value!.removal(e);
+  if (!r || !('edit' in r) || !await session.applyFile(doc, r.edit)) return;
+  // What was around it is next.
+  const next = key.includes('/') ? key.slice(0, key.lastIndexOf('/')) : undefined;
+  if (next && model.value?.entity(next)) await show(next, true);
+  else { view.entity = undefined; focusPanel(); }
+}
+// When undo takes away what had the focus, the panel gets it.
+watch(model, async () => {
+  if (session.active.value?.id !== doc.id || level.value !== 'overview') return;
+  await nextTick();
+  if (document.activeElement === document.body && !session.question.value && !adding.value) focusPanel();
+}, { flush: 'post' });
+
+const mark = (n: TreeNode) => { const e = model.value?.entity(n.key); return e && worst(findingsOf(e, findings.value)); };
+const info = (n: TreeNode) => { const l = mark(n); return { notes: l ? [`has ${l === 'error' ? 'an error' : 'a warning'}`] : [] }; };
+</script>
+<template>
+  <div ref="root" class="integration">
+    <div class="level-overview" :class="{ away: level !== 'overview' }" :inert="level !== 'overview'">
+      <div class="bar">
+        <h1 class="cut">{{ session.titleOf(doc) }}</h1><span class="muted">Integration {{ file?.version }}</span>
+        <button v-if="selected" class="bordered" title="Show the version, the file and other facts about the integration" @click="describe">About this integration</button>
+        <LevelSwitch v-model="level" class="switch" />
+        <button class="bordered" :aria-expanded="systems.open" title="Show or hide all systems and interfaces, also those that no call uses" @click="systems.open = !systems.open">Systems<template v-if="model && unused"> ({{ unused }} not used)</template></button>
+        <button ref="propertiesButton" class="bordered" :aria-expanded="properties.open" title="Show or hide the properties" @click="properties.open = !properties.open">Properties</button>
+      </div>
+      <div v-if="editor && model && file" class="area">
+        <template v-if="systems.open">
+          <div class="side" :style="{ width: `${systems.width}px` }">
+            <TreePanel ref="tree" v-model:expanded="view.expanded.systems" :roots="inventory" label="Systems" noun="systems" :selected :info @select="select($event.key)">
+              <template #action="{ node }"><span v-if="mark(node)" class="level" :class="mark(node)" aria-hidden="true">{{ mark(node) === 'error' ? '✕' : '!' }}</span></template>
+            </TreePanel>
+            <div class="add">
+              <button class="bordered" title="Add an application or platform that takes part" @click="start()">Add system</button>
+              <button class="bordered" :disabled="!owner" :title="owner ? `Add an interface that ${owner.name} offers` : 'Select a system first'" @click="start(owner!.id)">Add interface</button>
+            </div>
+          </div>
+          <SplitHandle v-model="systems.width" label="Width of the systems" :min="200" :max="600" />
+        </template>
+        <OverviewFlow ref="flow" :doc="file" :model :findings :selected @select="select" />
+        <template v-if="properties.open">
+          <SplitHandle v-model="properties.width" after label="Width of the properties" :min="260" :max="700" />
+          <div class="side" :style="{ width: `${properties.width}px` }">
+            <NewEntity v-if="adding" :key="adding.system ?? ''" :system="adding.system === undefined ? undefined : owner?.name" :add @cancel="cancel" />
+            <IntegrationProperties v-else ref="panel" :key="selected" :editor :selected :findings :names :path="doc.path" :schemas :sections :change="make" @show="show($event)" @add="'edit' in $event && apply($event.edit)" @interface="start(owner!.id)" @remove="remove" @details="change('details')" @close="closeProperties" />
+          </div>
+        </template>
+      </div>
+    </div>
+    <div v-if="visited" class="level-details" :class="{ away: level !== 'details' }" :inert="level !== 'details'">
+      <WorkspaceView :doc><template #view><LevelSwitch v-model="level" /></template></WorkspaceView>
+    </div>
+  </div>
+</template>
+<style scoped>
+.integration { position: relative; height: 100%; }
+.integration > div { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.integration > .away { visibility: hidden; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); height: var(--bar-height); flex: none; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.switch { margin-left: auto; }
+.area { display: flex; flex: 1; min-height: 0; }
+.side { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.add { display: flex; gap: 6px; flex: none; padding: 6px; border-top: 1px solid var(--line); }
+.side :deep(.action) { min-width: 20px; justify-content: flex-end; }
+</style>

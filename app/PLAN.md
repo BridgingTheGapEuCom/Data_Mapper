@@ -1,6 +1,6 @@
 # GUI implementation plan
 
-Updated after the review of the first plan. Phases 0 to 2b and the read-only Schema Editor (phases A and B) are built.
+Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor (phases A and B) are built. The Integration Editor follows its own [plan](./PLAN_2.md), in stages A to C.
 
 ## Decisions
 
@@ -17,6 +17,9 @@ Updated after the review of the first plan. Phases 0 to 2b and the read-only Sch
 | Saving | Changes only the affected part of a file, with an established JSON editing library. Data integrity comes before formatting. |
 | Schema Editor | Another view in the same application, with the same schema tree. First read-only (A), then editing (B). |
 | Schema rules | Missing rules are added to the checker, never only to the GUI. |
+| Systems and calls | A system is there once; every use of one of its interfaces is a call of its own. The overview groups calls by system. Details and the Mapping Editor keep one layer per call. |
+| Unused systems | Listed under Systems, never added to the flow. |
+| Integration format | Unchanged. Calls have no name, so the interface, the system and the caller tell them apart. |
 | Changing a schema | In place. The architect changes the version; the GUI warns that mappings on the old version no longer find it. |
 
 ## From files to the screen
@@ -35,7 +38,10 @@ Updated after the review of the first plan. Phases 0 to 2b and the read-only Sch
 | 2a. Understand | Connections, All / Focus / Hide, selection, read-only operation card, diagnostics | Built |
 | 2b. Edit | Mapping by dragging, by selection and by keyboard, undo and redo, saving | Built |
 | A. Explore schemas | Structure and Definitions views, Properties panel, findings of the checker | Built |
-| B. Edit schemas | Fields, definitions, types, constraints, promotion, undo and saving | Built, waiting for review |
+| B. Edit schemas | Fields, definitions, types, constraints, promotion, undo and saving | Built |
+| Integration Editor, stage A | Overview, systems, interfaces, message contracts, Properties panel | Built, waiting for review |
+| Integration Editor, stage B | Calls, their relationships, and schema assignments | Next |
+| Integration Editor, stage C | Mapping assignments and the origin of their inputs | After B |
 
 How phase 2a works, to be judged with the examples:
 
@@ -87,10 +93,21 @@ How phase B works:
 - In a new field, required, nullable and role are visible before it is added. The role is the one that the fields around it have.
 - `oneOf` is shown but not changed.
 
+How stage A of the Integration Editor works:
+
+- `workspace.ts` makes both levels from the same list of calls. In the overview, a call is in the row of its caller, or in a row of its own when the caller makes several, so that no line passes another call. The rows and lanes say nothing about the order of the calls.
+- `integration.ts` has what an integration contains, and `integrationEdit.ts` every change to it. The helpers for changes are shared with the Schema Editor in `change.ts`, and the frame of the Properties panel in `ui/properties/`.
+- The flow never changes along with the systems. What it still uses cannot be removed, and the panel lists where that is. A new name keeps the ID, so that all references stay valid.
+- Properties depend on the protocol: a method only for HTTP, parameters only for an HTTP request. What the file already has is always shown.
+- A part without a schema is a warning, and a wrong schema an error. Findings about a contract say which interface and part they are about, and lead to the overview; those about an assignment lead to the details.
+- A call is only shown. Changing it, and choosing a schema, is stage B.
+
 ## Known limits
 
 - New schema files cannot be made in the GUI yet, and fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
 - New mapping files, new inputs and the entry for a field that is left out on purpose cannot be made in the GUI yet.
+- New integration files cannot be made in the GUI. An interface cannot be moved to another system, and messages cannot be put in another order.
+- The lanes of the overview have a fixed width.
 - The examples and imported copies can be changed to try things out, but not saved.
 - `unchanged` parts have no field pairs, so they will be connected as a whole.
 - Example payloads have no format of their own. Other `.json` and `.xml` files are listed and shown as text.

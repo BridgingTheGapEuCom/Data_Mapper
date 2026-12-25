@@ -13,7 +13,9 @@ test.afterEach(({ page }) => expect((page as Page & { problems?: string[] }).pro
 
 const show = (page: Page, list: string) => page.getByRole('navigation').getByRole('button', { name: list }).click();
 const file = (page: Page, name: string) => page.getByRole('tree', { name: /^(Integrations|Mappings|Schemas|Example payloads)$/ }).getByRole('treeitem', { name });
-const invoice = (page: Page) => file(page, 'eShop order to invoice').click();
+const details = (page: Page) => page.locator('.document:not(.away)').getByRole('radio', { name: 'Details' }).check({ force: true });
+const invoice = async (page: Page) => { await file(page, 'eShop order to invoice').click(); await details(page); };
+const customer = async (page: Page) => { await file(page, 'CRM customer to Billing').click(); await details(page); };
 const column = (page: Page, id: string) => page.locator(`[data-column="${id}"]`);
 const row = (page: Page, columnId: string, key: string) => column(page, columnId).locator(`[data-key="${key}"]`);
 const columnIds = (page: Page) => page.locator('[data-column]').evaluateAll(all => all.map(e => (e as HTMLElement).dataset.column));
@@ -37,7 +39,7 @@ test.describe('documents', () => {
 
   test('tabs work with the keyboard', async ({ page }) => {
     await invoice(page);
-    await file(page, 'CRM customer to Billing').click();
+    await customer(page);
     await page.getByRole('tab', { selected: true }).focus();
     await page.keyboard.press('ArrowLeft');
     await expect(page.getByRole('tab', { name: 'eShop order to invoice' })).toBeFocused();
@@ -93,7 +95,7 @@ test.describe('layers', () => {
     expect(await tree('call_billing').evaluate(e => e.scrollTop)).toBe(0);
     expect(await filter.boundingBox()).toEqual(before);
     // The position is still there after another document was open.
-    await file(page, 'CRM customer to Billing').click();
+    await customer(page);
     await invoice(page);
     expect(await tree('call_billing_sapi').evaluate(e => e.scrollTop)).toBe(200);
   });
@@ -123,7 +125,7 @@ test.describe('layers', () => {
   });
 
   test('messaging is not shown as HTTP', async ({ page }) => {
-    await file(page, 'CRM customer to Billing').click();
+    await customer(page);
     const names = await column(page, 'call_eapi').getByRole('treeitem').evaluateAll(all => all.filter(e => e.getAttribute('aria-level') === '1').map(e => e.getAttribute('aria-label')));
     expect(names).toEqual(['Message', 'Acknowledgement status, Filled by "Customer acknowledgement"', 'Acknowledgement ACK, The customer was created, no content', 'Negative acknowledgement NACK, The customer was not created, no content'].map(x => expect.stringContaining(x.split(',')[0])));
   });

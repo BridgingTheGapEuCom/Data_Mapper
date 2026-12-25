@@ -1,6 +1,7 @@
 import type { JSONPath } from 'jsonc-parser';
 import type { Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { omissions } from './cells';
+import { words } from './change';
 import type { Relation } from './connections';
 import type { BmdlDocument, Mapping, Operation, Type } from './formats';
 import { append, cut } from './json';
@@ -100,7 +101,6 @@ function reachable(scope: Scope, before = ''): { from: string; input: string; pa
 }
 
 const starts = (long: string[], short: string[]) => short.every((x, i) => x === long[i]);
-export const words = (name: string) => name.replace(/([a-z\d])([A-Z])/g, '$1_$2').replace(/([A-Z])([A-Z][a-z])/g, '$1_$2').replace(/\W+/g, '_').replace(/^_+|_+$/g, '').toLowerCase();
 
 /** IDs are unique in everything that is checked together with this file. */
 function freeId(project: Project, path: string, name: string): string {

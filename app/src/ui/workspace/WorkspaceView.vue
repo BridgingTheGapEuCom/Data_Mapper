@@ -408,6 +408,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
         <button v-if="selection" class="bordered" title="Scroll the columns so that the connected fields are visible together" @click="together">Reveal related fields</button>
       </span>
       <span class="hidden" role="status">{{ said }}</span>
+      <slot name="view" />
       <fieldset class="modes">
         <legend class="hidden">Connections</legend>
         <span aria-hidden="true" class="muted">Connections</span>

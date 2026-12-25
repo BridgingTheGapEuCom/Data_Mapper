@@ -6,7 +6,8 @@ import { integrationRelations, mappingRelations, type Relation } from '../domain
 import { omissions, type Filled, type Found } from '../domain/cells';
 import { withText, type Edit } from '../domain/edit';
 import { checkSchema, SchemaModel } from '../domain/schema';
-import type { SchemaEdit } from '../domain/schemaEdit';
+import type { FileEdit } from '../domain/change';
+import { IntegrationModel } from '../domain/integration';
 import type { Platform, ProjectFolder } from '../platform/platform';
 
 export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
@@ -29,6 +30,10 @@ export interface View {
   mapping: Record<string, { shown?: boolean; width?: number }>;
   /** The view of a schema: its structure, unless this says otherwise. */
   tab?: 'definitions';
+  /** The level of detail of an integration: the overview, unless this says otherwise. */
+  level?: 'details';
+  /** What is selected in the overview: the key of a system, interface, message, part or call. */
+  entity?: string;
   /** A row of a column, or one relationship. */
   selected?: { column: string; key: string } | { relation: string };
 }
@@ -41,7 +46,7 @@ interface Changes { saved: string; done: Step[]; undone: Step[] }
 
 export type Theme = 'system' | 'light' | 'dark';
 export type Mode = 'all' | 'focus' | 'hide';
-interface Layout { theme: Theme; connections: Mode; problems: boolean; properties: { open: boolean; width: number }; sidebar: { open: boolean; width: number; list: Kind } }
+interface Layout { theme: Theme; connections: Mode; problems: boolean; properties: { open: boolean; width: number }; systems: { open: boolean; width: number }; sidebar: { open: boolean; width: number; list: Kind } }
 interface Saved { tabs: Doc[]; active?: string; views: Record<string, View> }
 
 // Storage can be full, blocked or hold something old; the application works without it.
@@ -53,7 +58,7 @@ function save(key: string, value: unknown) {
 }
 
 export function createSession(platform: Platform) {
-  const layout = reactive(load<Layout>('btg:layout', { theme: 'system', connections: 'all', problems: false, properties: { open: true, width: 340 }, sidebar: { open: true, width: 280, list: 'integration' } }));
+  const layout = reactive(load<Layout>('btg:layout', { theme: 'system', connections: 'all', problems: false, properties: { open: true, width: 340 }, systems: { open: false, width: 260 }, sidebar: { open: true, width: 280, list: 'integration' } }));
   watch(layout, () => save('btg:layout', layout));
 
   const folder = shallowRef<ProjectFolder>(), project = shallowRef<Project>();
@@ -135,8 +140,8 @@ export function createSession(platform: Platform) {
   function record(d: Doc, edit: { path: string; text: string; label: string }, before: string) {
     setText(edit.path, edit.text, { done: [...changes.value.get(edit.path)?.done ?? [], { n: ++steps, doc: d.id, label: edit.label, before, after: edit.text }], undone: [] });
   }
-  /** Changes a schema. The question, if there is one, comes first. */
-  async function applySchema(d: Doc, edit: SchemaEdit): Promise<boolean> {
+  /** Changes a schema or an integration. The question, if there is one, comes first. */
+  async function applyFile(d: Doc, edit: FileEdit): Promise<boolean> {
     const before = project.value!.files.get(edit.path)!.text!;
     if (edit.text === before) return true;
     if (edit.question && await ask(edit.question.text, edit.question.answer) === undefined) return false;
@@ -144,7 +149,7 @@ export function createSession(platform: Platform) {
     record(d, edit, before);
     return true;
   }
-  const pathsOf = (d?: Doc) => d?.kind === 'mapping' || d?.kind === 'schema' ? [d.path] : d?.kind === 'integration' ? unitOf(d)?.mappingFiles.map(f => f.path) ?? [] : [];
+  const pathsOf = (d?: Doc) => d?.kind === 'mapping' || d?.kind === 'schema' ? [d.path] : d?.kind === 'integration' ? [d.path, ...unitOf(d)?.mappingFiles.map(f => f.path) ?? []] : [];
   // Undo works on the files of the document in front, so that nothing changes out of sight.
   const last = (d: Doc | undefined, list: 'done' | 'undone') => pathsOf(d).flatMap(path => { const step = changes.value.get(path)?.[list].at(-1); return step ? [{ path, step }] : []; }).sort((a, b) => list === 'done' ? b.step.n - a.step.n : a.step.n - b.step.n)[0];
   const active = computed(() => docs.tabs.find(d => d.id === docs.active));
@@ -237,9 +242,9 @@ export function createSession(platform: Platform) {
     const doc = unit.integration?.doc;
     if (!doc) return names;
     add(doc.schemas, unit.folder);
-    const systems = new Map(doc.systems.flatMap(s => (s.interfaces ?? []).map(i => [i.id, s.name] as const)));
-    (function visit(calls) { for (const c of calls) { names.set(c.id, systems.get(c.interface) ?? c.id); visit(c.calls ?? []); } })(doc.flow.calls);
-    for (const l of workspaceOf({ id: '', kind: 'integration', path: unit.integration!.path })?.layers ?? []) for (const c of l.contexts) for (const s of c.sections) for (const x of s.parts) names.set(x.ref.part, [s.label, x.label].filter(Boolean).join(' '));
+    const model = new IntegrationModel(doc);
+    for (const c of model.calls) names.set(c.id, c.system?.name ?? c.id);
+    model.names().forEach(([id, name]) => names.set(id, name));
     return names;
   }
   /** What the Mapping column needs: the operations of a document and what its mappings leave out. */
@@ -296,7 +301,7 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, question, told, ask, apply, applySchema, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
+    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
     active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,

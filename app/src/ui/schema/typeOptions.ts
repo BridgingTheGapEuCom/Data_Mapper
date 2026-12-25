@@ -1,6 +1,6 @@
 import type { UdmDocument } from '../../domain/formats';
 import type { Base } from '../../domain/schemaEdit';
-import type { Option } from './PropertyInput.vue';
+import type { Option } from '../properties/PropertyInput.vue';
 
 export const BUILTINS = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
 export const baseValue = (b?: Base) => !b ? '' : 'builtin' in b ? `builtin:${b.builtin}` : 'definition' in b ? `definition:${b.definition}` : 'object';

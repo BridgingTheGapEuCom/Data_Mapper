@@ -15,7 +15,7 @@ const list = computed(() => {
   if (!doc.value || !result.value) return [];
   const schema = session.schemaOf(doc.value), relations = session.relationsOfDoc(doc.value), parts = columns(session.workspaceOf(doc.value) ?? { layers: [] }, []).flatMap(c => Object.keys(c.parts));
   return result.value.findings.toSorted((a, b) => order.indexOf(a.severity) - order.indexOf(b.severity))
-    .map(finding => ({ finding, text: findingText(finding, names.value), where: [finding.at.mapping, finding.at.call].filter(x => x !== undefined).map(id => (names.value.get(id) ?? id).replaceAll('"', '')).join(', '), found: Boolean(schema ? schema.own(finding.at.id ?? '') : locate(finding, relations, parts)?.key) }));
+    .map(finding => ({ finding, text: findingText(finding, names.value), where: [finding.at.mapping, finding.at.call ?? finding.at.interface].filter(x => x !== undefined).map(id => (names.value.get(id) ?? id).replaceAll('"', '')).join(', '), found: Boolean(schema ? schema.own(finding.at.id ?? '') : finding.at.interface || locate(finding, relations, parts)?.key) }));
 });
 const progress = computed(() => (Object.keys(states) as State[]).filter(s => result.value?.progress?.[s]).map(s => ({ n: result.value!.progress![s], text: states[s] })));
 const go = (finding: Finding) => { session.wanted.value = { doc: doc.value!.id, finding }; };

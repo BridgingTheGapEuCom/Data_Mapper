@@ -5,7 +5,7 @@ export interface Finding {
   severity: Severity;
   rule: 'syntax' | 'reference' | 'conflict' | 'compatibility' | 'completeness';
   message: string;
-  at: { id?: string; mapping?: string; operation?: string; call?: string; part?: string; target?: string[] };
+  at: { id?: string; mapping?: string; operation?: string; interface?: string; call?: string; part?: string; target?: string[] };
 }
 
 export interface Source {

@@ -491,6 +491,8 @@ It describes what surrounds the mappings: which systems take part, who calls who
 
 - A message is a `request`, a `response` or an `error`. Its parts are `payload`, `headers`, `pathParameters` or `queryParameters`.
 - A message without parts carries nothing that is mapped, as with the error here.
+- `address` is where the interface is reached, in the form that its protocol uses: for example a path for REST, or the name of the destination for messaging. It does not say what kind of destination that is.
+- A part or a `status` can be left without a `schema` while it is not decided yet. That is a completeness warning. A schema that does not exist, or is not in the list, is an error.
 
 An interface can also have a `status`, which says which response or error came back:
 
@@ -538,7 +540,7 @@ A mapping reads or fills it like any other part. This tells the developer how to
 - `notMapped: [{ part, reason }]` marks a part that needs no mapping, as in BMDL.
 - `systems` never refers to `flow`, so it can become a file of its own when several integrations share a system.
 
-The five checks apply here too. A part without a mapping is a completeness warning. A mapping that reads a field which the earlier mapping leaves empty is one too, even if the field is optional or marked `notMapped`. The first request and the response of a system that calls nothing are made by those systems, so they need none.
+The five checks apply here too. A wrong entry in `schemas` is one error; what does not depend on that schema is still checked. A part without a mapping is a completeness warning. A mapping that reads a field which the earlier mapping leaves empty is one too, even if the field is optional or marked `notMapped`. The first request and the response of a system that calls nothing are made by those systems, so they need none.
 
 **What the example shows.** Of the 14 parts that need filling, 3 have a mapping from rules written in the sheet. Another 6 have no rule there and the same structure on both sides; the architect marked them `unchanged`. The remaining 5 are request headers, reported as not done: `client_id` and `client_secret` do not exist in CRM and Billing, and values such as `Host` normally differ per call, even where the names match. Four more warnings come from the rules themselves: `code` is filled only when CRM returns data; the first and last name are required in the invoice although `data` is optional; and the invoice reads `data`, which no rule fills.
 
