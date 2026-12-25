@@ -183,7 +183,7 @@ const info = (node: TreeNode) => { const l = level(node); return { notes: l ? [`
 </template>
 <style scoped>
 .schema { display: flex; flex-direction: column; height: 100%; }
-.bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); height: var(--bar-height); flex: none; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); min-height: var(--bar-height); flex: none; flex-wrap: wrap; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .modes { margin-left: auto; }
 .area { display: flex; flex: 1; min-height: 0; }
 .trees { flex: 1 1 0; min-width: 220px; display: flex; flex-direction: column; }

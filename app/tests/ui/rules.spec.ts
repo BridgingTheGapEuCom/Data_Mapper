@@ -492,6 +492,114 @@ test('a question names the integrations before the inputs of their mapping chang
   await expect(footer(page)).toContainText('0 errors');
 });
 
+/** The currency in two cases; the second one is the last change. */
+async function twoCases(page: Page) {
+  await start(page);
+  await cell(page, 'orderDate').getByRole('button').click();
+  await button(page, 'Remove this mapping').click();
+  await cell(page, 'currency').getByRole('button').click();
+  await button(page, 'Only when…').click();
+  await combo(page, 'Field', 'order.currency');
+  await box(page, 'Value').fill('EUR');
+  await button(page, 'Add condition').click();
+  await cell(page, 'currency').getByRole('button').click();
+  await button(page, 'Fill it in other cases').click();
+  await box(page, 'Filled with').selectOption('value');
+  await box(page, 'Fixed value').fill('USD');
+  await box(page, 'When').selectOption({ label: 'if order.currency = "EUR": otherwise when…' });
+  await combo(page, 'Field', 'order.currency');
+  await box(page, 'Value').fill('USD');
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'currency')).toContainText('else if order.currency = "USD"');
+}
+
+test('undo while a form is open never moves its rule into another case', async ({ page }) => {
+  await twoCases(page);
+  await field(page, 'output', 'orderDate').click();
+  await button(page, 'Write a rule').click();
+  await combo(page, 'Field', 'order.orderDate');
+  await box(page, 'When').selectOption({ label: 'if order.currency = "EUR": otherwise if order.currency = "USD"' });
+  await box(page, 'When').press('Control+z');
+  await expect(cell(page, 'currency')).not.toContainText('USD');
+  await expect(box(page, 'When').locator('option:checked')).toHaveText('A case that is not there any more');
+  await button(page, 'Add rule').click();
+  await expect(card(page).getByRole('alert')).toHaveText('This case is not there any more. Choose again when the rule applies');
+  await expect(cell(page, 'orderDate')).toHaveText('not mapped');
+  // Nothing has to be written again.
+  await box(page, 'When').selectOption({ label: 'if order.currency = "EUR": otherwise' });
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'orderDate')).toContainText('else → order.orderDate');
+});
+
+test('undo while a condition is being changed is said, and nothing is written', async ({ page }) => {
+  await twoCases(page);
+  await cell(page, 'currency').getByRole('button').click();
+  await card(page).getByRole('button', { name: /→ order\.currency$/ }).click();
+  await button(page, 'Change the condition').click();
+  await page.locator('header').getByRole('button', { name: /^Undo/ }).click();
+  await button(page, 'Change condition').click();
+  await expect(card(page).getByRole('alert')).toHaveText('This condition was changed after the form was opened. Cancel, and open it again');
+});
+
+test('a form with something in it is not discarded without a question', async ({ page }) => {
+  await free(page);
+  const question = page.getByRole('alertdialog');
+  await button(page, 'Write a rule').click();
+  // Nothing is lost here, so nothing is asked.
+  await button(page, 'Inputs').click();
+  await expect(card(page)).toHaveAccessibleName('Inputs');
+  await page.keyboard.press('Escape');
+  await field(page, 'output', 'currency').click();
+  await button(page, 'Write a rule').click();
+  await box(page, 'Description').fill('Agreed with billing');
+  for (const other of [button(page, 'Inputs'), button(page, 'Named values'), cell(page, 'orderDate').getByRole('button')]) {
+    await other.click();
+    await expect(question).toContainText('What you wrote in the open form is not in the file yet');
+    await question.getByRole('button', { name: 'Cancel' }).click();
+    await expect(box(page, 'Description')).toHaveValue('Agreed with billing');
+  }
+  await cell(page, 'orderDate').getByRole('button').click();
+  await question.getByRole('button', { name: 'Discard it' }).click();
+  await expect(button(page, 'Change this rule')).toBeVisible();
+  await expect(cell(page, 'currency')).toHaveText('not mapped');
+});
+
+test('the form of another field starts empty', async ({ page }) => {
+  await free(page);
+  await cell(page, 'orderDate').getByRole('button').click();
+  await button(page, 'Remove this mapping').click();
+  await button(page, 'Write a rule').click();
+  await box(page, 'Filled with').selectOption('value');
+  await field(page, 'output', 'currency').click();
+  await button(page, 'Write a rule').click();
+  await page.getByRole('alertdialog').getByRole('button', { name: 'Discard it' }).click();
+  await expect(card(page)).toHaveAccessibleName('New rule for currency');
+  await expect(box(page, 'Filled with')).toHaveValue('copy');
+});
+
+for (const width of [1500, 1366, 1280, 1024, 640]) test(`the bar and the card fit in a window of ${width} px`, async ({ page }) => {
+  await start(page);
+  await page.setViewportSize({ width, height: width === 640 ? 430 : 768 });
+  await page.getByRole('navigation').getByRole('button', { name: 'Mappings' }).click();
+  await page.evaluate(() => document.querySelector<HTMLElement>('[data-column="output"]')!.scrollIntoView({ inline: 'end' }));
+  const overlaps = () => page.evaluate(() => {
+    const all = [...document.querySelectorAll('.document:not(.away) .bar :is(button, summary, label, h1)')].filter(e => e.checkVisibility() && !e.closest('.layers')).map(e => ({ name: e.textContent!.trim(), r: e.getBoundingClientRect() }));
+    const over = all.flatMap((a, i) => all.slice(i + 1).filter(b => Math.min(a.r.right, b.r.right) - Math.max(a.r.left, b.r.left) > 1 && Math.min(a.r.bottom, b.r.bottom) - Math.max(a.r.top, b.r.top) > 1).map(b => `${a.name} / ${b.name}`));
+    return [...over, ...all.filter(a => a.r.right > innerWidth + 1).map(a => `${a.name} is outside`)];
+  });
+  expect(await overlaps()).toEqual([]);
+  const height = await page.locator('.document:not(.away) .bar').evaluate(e => e.clientHeight);
+  await field(page, 'output', 'currency').click();
+  expect(await overlaps()).toEqual([]);
+  // The columns do not move when something is selected.
+  if (width > 640) expect(await page.locator('.document:not(.away) .bar').evaluate(e => e.clientHeight)).toBe(height);
+  await cell(page, 'currency').getByRole('button').click();
+  await button(page, 'Change this rule').click();
+  const r = (await card(page).boundingBox())!;
+  expect(r.x).toBeGreaterThanOrEqual(0);
+  expect(r.x + r.width).toBeLessThanOrEqual(width);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility problems, ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await free(page);

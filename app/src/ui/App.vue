@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
+import { nextTick, onBeforeUnmount, onMounted, ref, watch, watchEffect } from 'vue';
 import type { Platform } from '../platform/platform';
 import Icon from './Icon.vue';
 import IntegrationView from './integration/IntegrationView.vue';
@@ -34,6 +34,13 @@ watch([() => docs.active, folder], ([id], [, before]) => {
   if (folder.value !== before) visited.value = new Set();
   if (id) visited.value.add(id);
 }, { immediate: true });
+// A link in a document can lead to another one. The keyboard then goes on at the tab, unless the new document takes it.
+watch(() => docs.active, async id => {
+  if (!id || !document.activeElement?.closest('.document')) return;
+  await nextTick();
+  const now = document.activeElement;
+  if (!now || now === document.body || now.closest('[inert]')) document.getElementById(`tab-${id}`)?.focus({ preventScroll: true });
+});
 const saving = () => { if (folder.value?.write && unsaved.value.length && !status.busy) session.saveAll(); };
 /** The usual keys of every editor. In a text field, undo belongs to the text. */
 function key(e: KeyboardEvent) {

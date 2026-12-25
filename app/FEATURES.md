@@ -7,7 +7,7 @@ The application shows, checks and edits files. It never runs a mapping and never
 | Document | View | Edit |
 | --- | --- | --- |
 | Integration (`integration.json`) | Systems, calls, messages and what fills them | All of it |
-| Mapping (`*.bmdl.json`) | Everything | Add copies and loops, and remove operations |
+| Mapping (`*.bmdl.json`) | Everything | Rules, conditions, named values and inputs |
 | Schema (`*.udm.json`) | Everything | Fields, types, limits and definitions |
 | Example payload (other `.json`, `.xml`) | As text | No |
 
@@ -123,7 +123,7 @@ A condition is shown as one operation with its branches.
 - **Accept…** beside a warning in a card records why it is right. **No longer accept** takes that back.
 - **Remove** an operation with the button in its card. The button says what goes with it.
 
-In the form, write part of a name to find a value that can be read there, or choose **Pick** and click the field in a schema. Escape ends picking without closing the form. The file changes only when the rule is complete.
+In the form, write part of a name to find a value that can be read there, or choose **Pick** and click the field in a schema. Escape ends picking without closing the form. The file changes only when the rule is complete. When something else is opened in the meantime, a question asks whether the form can be discarded.
 
 | Function | What it is for |
 | --- | --- |

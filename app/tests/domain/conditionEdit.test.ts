@@ -60,7 +60,7 @@ test('a new rule with a condition of its own, and then for the other cases', () 
   expect(ifs(other)[0].else).toEqual([{ id: 'op_currency_2', transform: { literal: 'USD', target: [CURRENCY] } }]);
   // A branch between the two says for which fields the last one then applies less often.
   const next = got<RuleAt>(ruleAt(other, `output/${CURRENCY}`)).cases;
-  expect(next).toEqual([{ key: 'next:op_currency_condition', label: `${IF}: otherwise when…`, test: true, fewer: ['currency'] }]);
+  expect(next).toEqual([{ key: `next:op_currency_condition::${IF}`, label: `${IF}: otherwise when…`, test: true, fewer: ['currency'] }]);
   const three = add(other, { literal: 'GBP', when: next[0].key, test: { ...euro, right: { literal: 'P' } } });
   expect(ifs(three)[0].elseIf).toEqual([{ if: { equals: [euro.left, { literal: 'P' }] }, then: [{ id: 'op_currency_3', transform: { literal: 'GBP', target: [CURRENCY] } }] }]);
   expect(Object.keys(ifs(three)[0])).toEqual(['id', 'if', 'then', 'elseIf', 'else']);
@@ -108,4 +108,26 @@ test('removing the rule of one branch keeps what the others mean', () => {
   expect(without(p, 'b')).toMatchObject({ elseIf: [{ then: [] }], else: [{}] });
   expect(without(p, 'c')).not.toHaveProperty('else');
   expect(without(make({ then: [lit('a', CURRENCY)], elseIf: [{ if: isEuro, then: [lit('b', CURRENCY)] }] }), 'b')).not.toHaveProperty('elseIf');
+});
+
+test('a form that was opened before the condition changed never writes into another case', () => {
+  const BODY = 'map_invoice_body', eq = (v: string) => ({ equals: [{ from: 'order', path: ['el_order_currency'] }, { literal: v }] }), copy = (id: string, literal: string) => ({ id, map: { source: { literal }, target: ['el_inv_currency'] } });
+  const unit = project.units.find(u => mappingsOf(u).some(m => m.path.includes('order-to-invoice') && m.mapping.id === BODY))!, { path, doc } = mappingsOf(unit).find(m => m.mapping.id === BODY)!;
+  /** The example with a condition for the currency, and nothing for the date. */
+  const having = (...values: string[]): Place => {
+    const d = structuredClone(doc) as typeof doc, m = d.mappings.find(x => x.id === BODY)!, [one, ...more] = values;
+    m.operations = [...m.operations.filter(o => !/el_inv_currency|el_inv_order_date/.test(JSON.stringify(o))), { id: 'op_if', if: eq(one), then: [copy('op_0', one)], ...more.length && { elseIf: more.map((v, i) => ({ if: eq(v), then: [copy(`op_${i + 1}`, v)] })) } }];
+    const p = withText(project, path, JSON.stringify(d, null, 2));
+    return { project: p, unit: p.units.find(u => u.folder === unit.folder)!, mapping: BODY };
+  };
+  const before = having('EUR', 'USD'), at = ruleAt(before, 'output/el_inv_order_date');
+  if ('refused' in at) throw new Error(at.refused);
+  const draft = (when: string) => ({ ...emptyDraft('copy'), source: { from: 'order', path: ['el_order_date'] }, when }), usd = at.cases.find(c => c.label.endsWith('otherwise if order.currency = "USD"'))!.key;
+  expect(writeRule(before, at, draft(usd))).toHaveProperty('edit');
+  // The branch is gone, has another test or place, or the first test is another one.
+  for (const now of [having('EUR'), having('EUR', 'GBP'), having('EUR', 'GBP', 'USD'), having('GBP', 'USD')]) expect(writeRule(now, at, draft(usd))).toEqual({ refused: 'This case is not there any more. Choose again when the rule applies' });
+  const r = mappingRelations(mappingsOf(before.unit).find(m => m.mapping.id === BODY)!.mapping, []).find(x => x.operations.includes('op_0'))!, c = conditionAt(before, r, 'op_if');
+  if ('refused' in c) throw new Error(c.refused);
+  for (const now of [having('EUR'), having('EUR', 'GBP'), having('EUR', 'USD', 'GBP')]) expect(writeCondition(now, c, c.draft)).toEqual({ refused: 'This condition was changed after the form was opened. Cancel, and open it again' });
+  expect(writeCondition(before, c, c.draft)).toHaveProperty('edit');
 });

@@ -189,7 +189,7 @@ const info = (n: TreeNode) => { const l = mark(n); return { notes: l ? [`has ${l
             <NewCall v-if="adding?.call" :key="JSON.stringify(adding.call)" v-bind="adding.call" :callers="callerOptions(editor)" :interfaces="interfaceOptions(editor)" :add="addCall" @cancel="cancel" />
             <NewMapping v-else-if="adding?.mapping" :folder="unit!.folder" :files="fileOptions(editor.mappingChoices())" :sources="originOptions(editor, sources, definition)" :fills="`${model.title(adding.mapping)} of ${describeCall(adding.mapping.use)}`" :suggest :add="addMapping" @cancel="cancel" />
             <NewEntity v-else-if="adding" :key="adding.system ?? ''" :system="adding.system === undefined ? undefined : owner?.name" :add @cancel="cancel" />
-            <IntegrationProperties v-else ref="panel" :key="selected" :editor :selected :findings :names :path="doc.path" :schemas :sections :change="make" @show="show($event)" @add="'edit' in $event && apply($event.edit)" @interface="start(owner!.id)" @call="startCall" @schema="showSchema" @schemas="showSchemas" @new-mapping="startMapping" @mapping="(path, id) => session.openDoc('mapping', path, id)" @remove="remove" @details="change('details')" @close="closeProperties" />
+            <IntegrationProperties v-else ref="panel" :key="selected" :editor :selected :findings :names :path="doc.path" :schemas :sections :change="make" @show="show($event, true)" @add="'edit' in $event && apply($event.edit)" @interface="start(owner!.id)" @call="startCall" @schema="showSchema" @schemas="showSchemas" @new-mapping="startMapping" @mapping="(path, id) => session.openDoc('mapping', path, id)" @remove="remove" @details="change('details')" @close="closeProperties" />
           </div>
         </template>
       </div>
@@ -203,7 +203,7 @@ const info = (n: TreeNode) => { const l = mark(n); return { notes: l ? [`has ${l
 .integration { position: relative; height: 100%; }
 .integration > div { position: absolute; inset: 0; display: flex; flex-direction: column; }
 .integration > .away { visibility: hidden; }
-.bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); height: var(--bar-height); flex: none; border-bottom: 1px solid var(--line); white-space: nowrap; }
+.bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); min-height: var(--bar-height); flex: none; flex-wrap: wrap; border-bottom: 1px solid var(--line); white-space: nowrap; }
 .switch { margin-left: auto; }
 .area { display: flex; flex: 1; min-height: 0; }
 .side { flex: 0 1 auto; min-width: 0; display: flex; flex-direction: column; }

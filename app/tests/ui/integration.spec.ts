@@ -438,3 +438,13 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   await page.getByText('Used in 1 place').click();
   await scan();
 });
+
+test('the keyboard goes on where a link in the panel leads, also in another document', async ({ page }) => {
+  await open(page);
+  await call(page, 'call_billing').click();
+  await panel(page).getByRole('button', { name: /^Request ·/ }).first().press('Enter');
+  await expect(panel(page).getByLabel('Filled by')).toBeFocused();
+  await panel(page).getByRole('button', { name: /Open the mapping/ }).press('Enter');
+  await expect(page.getByRole('tab', { selected: true })).toBeFocused();
+  await expect(page.getByRole('tab', { selected: true })).toContainText('Customer to table row');
+});

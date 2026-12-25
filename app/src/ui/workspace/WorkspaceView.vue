@@ -199,7 +199,20 @@ function beside(left: number, right: number, y: number, width = 400) {
   const r = root.value!.getBoundingClientRect(), x = right - r.left + 12;
   // On the left, the right edge stays where it is when the card becomes wider.
   const fits = x + width + 8 <= r.width, before = left - r.left - width - 12;
-  return { x: Math.max(8, fits ? x : before), ...!fits && left - r.left > 480 && { right: r.width - (left - r.left - 12) }, y: Math.max(42, Math.min(y - r.top, r.height * 0.45)) };
+  return { x: Math.max(8, fits ? x : before), ...!fits && left - r.left > 480 && { right: r.width - (left - r.left - 12) }, y: Math.max(42, Math.min(y - r.top, r.height * 0.45, r.height - 380)) };
+}
+/** The form in the card that something was written in, as long as it is there. */
+let touched: Element | null | undefined;
+const touch = () => { touched = root.value!.querySelector('[role="dialog"] form'); };
+const unwritten = () => Boolean(touched?.isConnected);
+/** Asks before something else takes the place of a form that is being filled in. */
+async function leave(): Promise<boolean> {
+  if (!unwritten()) return true;
+  const from = place.value;
+  if (await session.ask('What you wrote in the open form is not in the file yet.', 'Discard it') === undefined || place.value !== from) return false;
+  open.value = undefined;
+  await nextTick();
+  return true;
 }
 function select(c: Column, n: TreeNode) {
   if (asking.value) return void answer(n);
@@ -207,10 +220,11 @@ function select(c: Column, n: TreeNode) {
   message.value = '';
   view.selected = { column: c.id, key: n.key };
   // A form that is being filled in stays.
-  if (open.value && !large.value && !writing.value) open.value = undefined;
+  if (open.value && !large.value && !writing.value && !unwritten()) open.value = undefined;
 }
-function showOf(c: Column, n: TreeNode, el: HTMLElement) {
+async function showOf(c: Column, n: TreeNode, el: HTMLElement) {
   if (asking.value) return void answer(n);
+  if (!await leave()) return;
   const r = el.closest('[data-column]')!.getBoundingClientRect(), y = el.getBoundingClientRect().top, found = ofRow(c.id, n.key);
   view.selected = found.length === 1 ? { relation: found[0].id } : { column: c.id, key: n.key };
   open.value = { at: beside(r.left, r.right, y), subject: n.label, from: { column: c.id, key: n.key } };
@@ -218,15 +232,16 @@ function showOf(c: Column, n: TreeNode, el: HTMLElement) {
 }
 /** Selects the operation of a line. Its card opens from the button on the line. */
 async function choose(id: string) {
-  if (asking.value) return;
+  if (asking.value || !await leave()) return;
   view.selected = { relation: id };
   if (!large.value) open.value = undefined;
   await nextTick();
   root.value!.querySelector<HTMLElement>('.node')?.focus({ preventScroll: true });
 }
 /** A cell of the Mapping column: its operation, a choice between several, or the full text. */
-function showCell(c: Column, n: TreeNode, { relations: list, text, title }: Cell, el: HTMLElement) {
+async function showCell(c: Column, n: TreeNode, { relations: list, text, title }: Cell, el: HTMLElement) {
   if (asking.value) return void answer(n);
+  if (!await leave()) return;
   const r = el.closest('[data-column]')!.getBoundingClientRect(), y = el.getBoundingClientRect().top;
   if (list.length === 1) return showRelation(list[0].id, r.left, r.right, y, el);
   view.selected = { column: c.id, key: n.key };
@@ -234,8 +249,8 @@ function showCell(c: Column, n: TreeNode, { relations: list, text, title }: Cell
   nextTick(() => card.value?.focus());
 }
 const textOf = (r: Relation) => mappingText([r], find.value, names.value, '…');
-function showList(list: Relation[], el: HTMLElement) {
-  if (asking.value) return;
+async function showList(list: Relation[], el: HTMLElement) {
+  if (asking.value || !await leave()) return;
   const r = el.getBoundingClientRect(), at = whereIs(list[0].target);
   // Beside the column of the target, so that the field stays visible.
   const column = at && el.classList.contains('node') ? box.value!.querySelector(`[data-column="${CSS.escape(at.column)}"]`)!.getBoundingClientRect() : r;
@@ -246,7 +261,8 @@ function showList(list: Relation[], el: HTMLElement) {
   open.value = { at: beside(left, right, r.top), subject: fieldName(at.key).field, from: at };
   nextTick(() => card.value?.focus());
 }
-function showSelected(el: HTMLElement) {
+async function showSelected(el: HTMLElement) {
+  if (!await leave()) return;
   if (related.value!.length === 1) return showList(related.value!, el);
   const r = el.getBoundingClientRect();
   open.value = { at: beside(r.left, r.left, r.bottom + 6), subject: fieldName(row.value!.key).field, from: row.value };
@@ -328,7 +344,7 @@ async function finish(node: TreeNode) {
 }
 const drag: Drag = {
   can: n => n.kind === 'field' && Boolean(place.value) && !writing.value,
-  start: n => { cancel(); if (!large.value) open.value = undefined; picked.value = n.key; },
+  start: n => { cancel(); if (!large.value && !unwritten()) open.value = undefined; picked.value = n.key; },
   over: n => {
     if (!picked.value || n.kind !== 'field') { goal.value = undefined; return false; }
     goal.value = n.key;
@@ -364,8 +380,10 @@ const several = computed(() => {
   const r = severalAt(place.value, row.value.key);
   return 'refused' in r ? undefined : row.value;
 });
-function startRule(at?: { column: string; key: string }, inside = false) {
-  const { column, key } = at ?? writable.value ?? open.value!.from!, r = (inside ? severalAt : ruleAt)(place.value!, key);
+async function startRule(at?: { column: string; key: string }, inside = false) {
+  const { column, key } = at ?? writable.value ?? open.value!.from!;
+  if (!await leave()) return;
+  const r = (inside ? severalAt : ruleAt)(place.value!, key);
   if ('refused' in r) { message.value = r.refused; return; }
   message.value = '';
   const c = box.value!.querySelector(`[data-column="${CSS.escape(column)}"]`)!.getBoundingClientRect(), y = point(key)?.y ?? 0;
@@ -373,6 +391,13 @@ function startRule(at?: { column: string; key: string }, inside = false) {
   formCard = open.value;
   rule.value = r;
 }
+// Undo, or a change in another tab, can happen while the form is open. It then offers what is there now.
+watch(place, now => {
+  const at = rule.value;
+  if (!at || !now) return;
+  const next = at.value ? valueAt(now, { key: at.key, ...at.value }, at.value.was) : at.several ? severalAt(now, at.key) : ruleAt(now, at.key, at.operation === undefined ? undefined : opened.value);
+  if (!('refused' in next) && next.operation === at.operation) rule.value = next;
+});
 function changeRule() {
   if (!opened.value) return startRule();
   const r = editable.value;
@@ -400,7 +425,8 @@ async function finishForm(key: string, w: Written): Promise<string | undefined> 
 // ---- named values ----
 const values = computed(() => open.value?.values && place.value ? valueGroups(place.value) : undefined);
 const named = computed(() => Boolean(place.value && valueGroups(place.value).length));
-function showValues(el: HTMLElement) {
+async function showValues(el: HTMLElement) {
+  if (!await leave()) return;
   const r = el.getBoundingClientRect();
   message.value = '';
   open.value = { at: beside(r.left, r.left, r.bottom + 6, 460), back: el, list: [], values: true };
@@ -428,7 +454,8 @@ const inputs = computed(() => {
   const m = open.value?.inputs ? session.mappingOf(doc) : undefined;
   return m && { all: inputsOf(session.project.value!, m.path, m.mapping.id), definitions: definitionOptions(session.project.value!.schemas), change: changeInput };
 });
-function showInputs(el: HTMLElement) {
+async function showInputs(el: HTMLElement) {
+  if (!await leave()) return;
   const r = el.getBoundingClientRect();
   message.value = '';
   open.value = { at: beside(r.left, r.left, r.bottom + 6, 460), back: el, list: [], inputs: true };
@@ -467,6 +494,8 @@ async function fill() {
   open.value = undefined;
   await goTo(key);
 }
+/** Something was typed, chosen or added in a form of the card. */
+function written(e: Event) { const el = e.target as HTMLElement; if (el.closest('[role="dialog"] form') && (e.type !== 'click' || el.closest('button[type="button"]'))) touch(); }
 async function acceptWarning(f: Finding, reason: string): Promise<string | undefined> {
   const w = accept(place.value!, opened.value!, f, reason, shortName(opened.value!.target)!);
   return 'refused' in w ? w.refused : await session.apply(doc, w.edit) ? undefined : 'Nothing was changed';
@@ -493,6 +522,7 @@ async function answer(n: TreeNode) {
     way = found;
   }
   now.done(way.operand);
+  touch();
   cancel();
 }
 
@@ -545,7 +575,7 @@ watch(session.wanted, async w => {
   if (w?.doc !== doc.id) return;
   session.wanted.value = undefined;
   const at = locate(w.finding, relations.value, parts.value);
-  if (!at?.key) return;
+  if (!at?.key || !await leave()) return;
   open.value = undefined;
   await goTo(at.key);
   const r = document.activeElement?.getBoundingClientRect();
@@ -569,10 +599,10 @@ const modes: { mode: Mode; label: string; title: string }[] = [
 ];
 </script>
 <template>
-  <div ref="root" class="workspace" @keydown.esc="cancel">
+  <div ref="root" class="workspace" @keydown.esc="cancel" @input="written" @change="written" @click="written">
     <div class="bar" :inert="large">
       <h1 class="cut">{{ session.titleOf(doc) }}</h1>
-      <span class="muted">{{ heading.kind }} {{ heading.version }}</span>
+      <span class="muted kind">{{ heading.kind }} {{ heading.version }}</span>
       <span v-if="!selection && !mappable && !several" class="muted cut about" :title="heading.about">{{ heading.about }}</span>
       <span v-else class="about">
         <button v-if="selection" class="selection cut" :disabled="Boolean(asking)" :title="`Show the mapping. ${selection}`" @click="showSelected($event.currentTarget as HTMLElement)">{{ selection }}</button>
@@ -591,7 +621,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       </details>
       <fieldset class="modes">
         <legend class="hidden">Connections</legend>
-        <span aria-hidden="true" class="muted">Connections</span>
+        <span aria-hidden="true" class="muted word">Connections</span>
         <label v-for="m in modes" :key="m.mode" :title="m.title" :class="{ on: layout.connections === m.mode }"><input v-model="layout.connections" class="hidden" type="radio" :name="`connections-${doc.id}`" :value="m.mode" />{{ m.label }}</label>
       </fieldset>
       <details @keydown.esc="($event.currentTarget as HTMLDetailsElement).open = false">
@@ -626,13 +656,22 @@ const modes: { mode: Mode; label: string; title: string }[] = [
   </div>
 </template>
 <style scoped>
-.workspace { position: relative; display: flex; flex-direction: column; height: 100%; }
+.workspace { container-type: inline-size; position: relative; display: flex; flex-direction: column; height: 100%; }
 .bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); height: var(--bar-height); flex: none; border-bottom: 1px solid var(--line); }
 .bar > * { white-space: nowrap; }
 .about { flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0; }
 .muted.about { display: block; }
-.selection { color: var(--accent); }
+.selection { color: var(--accent); min-width: 48px; }
 .about .bordered { flex: none; }
+/* Words that are also somewhere else go first. Then the selection gets a row of its own, always, so that nothing moves when it changes. */
+@container (max-width: 1300px) { .kind, .word { display: none; } }
+@container (max-width: 1080px) {
+  .bar { flex-wrap: wrap; height: auto; row-gap: 0; }
+  .bar > * { min-height: var(--control-height); }
+  .bar > h1 { flex: 1 1 120px; line-height: var(--bar-height); }
+  .about, .muted.about { order: 1; flex: 0 0 100%; flex-wrap: wrap; min-height: var(--bar-height); }
+  .muted.about { line-height: var(--bar-height); }
+}
 .node { position: absolute; z-index: 2; width: 24px; height: 24px; padding: 0; border: 1px solid var(--accent); border-radius: 50%; background: var(--raised); color: var(--accent); font-weight: var(--strong); line-height: 1; }
 .node:hover:not(:disabled) { background: var(--selected); }
 .node svg { display: block; margin: auto; }

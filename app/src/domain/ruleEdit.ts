@@ -216,6 +216,7 @@ export const targetsOf = (found: Found, operations: Operation[]) => [...new Map(
 export const fieldNames = (targets: string[][], names: ReadonlyMap<string, string>) => [...new Set(targets.filter(t => !targets.some(o => o.length < t.length && starts(t, o))).map(t => names.get(t.at(-1) ?? '') ?? 'the whole item'))];
 
 /** The branches in which this target can still be filled. When it is filled already, only those of the same conditions. */
+// A key has the tests in words, because the same place in another condition is another case.
 function casesFor(found: Found, list: OperationList, goal: string[], names: ReadonlyMap<string, string>, partly: boolean): Case[] {
   const out: Case[] = [], own = list.loop ? spotOf(found.mapping.operations, list.loop, [])!.op.forEach!.operations : found.mapping.operations;
   const fills = (ops: Operation[]) => targetsOf(found, ops).some(t => starts(t, goal) || starts(goal, t));
@@ -224,12 +225,12 @@ function casesFor(found: Found, list: OperationList, goal: string[], names: Read
       if (!op.if || (root && partly && !fills([op]))) continue;
       const all = [{ if: op.if, then: op.then ?? [] }, ...op.elseIf ?? []], text = (c: typeof op.if) => conditionText(c, names, o => operandText(o, names)), first = `${outer}if ${text(op.if)}`, rest = op.else ?? [];
       const branch = (list: Operation[], i: number, label: string) => {
-        if (!fills(list)) out.push({ key: `in:${op.id}:${i}`, label });
+        if (!fills(list)) out.push({ key: `in:${op.id}:${i}:${label}`, label });
         visit(list, `${label}, `, false);
       };
       all.forEach((b, i) => branch(b.then, i, i ? `${first}: otherwise if ${text(b.if)}` : first));
       branch(rest, all.length, `${first}: otherwise`);
-      out.push({ key: `next:${op.id}`, label: `${first}: otherwise when…`, test: true, ...rest.length && { fewer: fieldNames(targetsOf(found, rest), names) } });
+      out.push({ key: `next:${op.id}::${first}`, label: `${first}: otherwise when…`, test: true, ...rest.length && { fewer: fieldNames(targetsOf(found, rest), names) } });
     }
   };
   visit(own, '', true);
@@ -416,6 +417,9 @@ function operationOf(d: Draft, at: RuleAt, old: Operation | undefined, id: strin
 
 /** The text with a new operation, always or in one case only. */
 function putIn(text: string, found: Found, at: RuleAt, d: Draft, op: Operation, condition: string): string {
+  if (at.list.loop && !spotOf(found.mapping.operations, at.list.loop, [])) return refuse('The loop around this field is not there any more');
+  // The conditions may have changed since the form was opened, and a rule never goes into another case than the chosen one.
+  if (d.when && d.when !== 'new' && !casesFor(found, at.list, at.goal, at.names, at.partly).some(c => c.key === d.when)) return refuse('This case is not there any more. Choose again when the rule applies');
   const list = listAt(found, at.list), [sort, id, branch] = d.when.split(':');
   if (!d.when) return at.partly ? refuse('This field is filled in other cases already. Choose when this rule applies') : append(text, list, op);
   if (sort === 'new') return append(text, list, { id: condition, if: conditionOf(d.test), then: [op] });

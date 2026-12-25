@@ -61,7 +61,7 @@ async function start(f: Finding) { accepting.value = f.message; reason.value = w
 async function give(f: Finding) { wrong.value = await accept(f, reason.value) ?? ''; if (!wrong.value) { accepting.value = undefined; focus(); } }
 </script>
 <template>
-  <div class="card" :class="{ large, writing: rule || condition || values || inputs }" role="dialog" :aria-label="heading" :style="large ? {} : { ...at.right === undefined ? { left: `${at.x}px` } : { right: `${at.right}px` }, top: `${at.y}px`, maxHeight: `calc(100% - ${at.y + 8}px)` }" @keydown.esc.stop="escape">
+  <div class="card" :class="{ large, writing: rule || condition || values || inputs }" role="dialog" :aria-label="heading" :style="large ? {} : { [at.right === undefined ? 'left' : 'right']: `max(8px, min(${at.right ?? at.x}px, 100% - var(--card) - 8px))`, top: `${at.y}px`, maxHeight: `calc(100% - ${at.y + 8}px)` }" @keydown.esc.stop="escape">
     <header>
       <button v-if="!rule && !condition && relation && subject && relations.length > 1" class="icon" aria-label="Back to the list" title="Back to the list" @click="pick()"><Icon name="chevron" class="back" /></button>
       <h2 class="cut">{{ heading }}</h2>
@@ -70,8 +70,8 @@ async function give(f: Finding) { wrong.value = await accept(f, reason.value) ??
       <button class="icon" aria-label="Close the card" title="Close" @click="emit('close')"><Icon name="close" /></button>
     </header>
     <div ref="box" class="content" tabindex="-1">
-      <RuleForm v-if="rule" :at="rule" :write @cancel="emit('cancel')" @pick="(done, from) => emit('pick', done, from)" />
-      <ConditionForm v-else-if="condition" :at="condition" :write="writeCondition" @cancel="emit('cancel')" @pick="emit('pick', $event)" />
+      <RuleForm v-if="rule" :key="JSON.stringify([rule.key, rule.operation, rule.several, rule.value])" :at="rule" :write @cancel="emit('cancel')" @pick="(done, from) => emit('pick', done, from)" />
+      <ConditionForm v-else-if="condition" :key="`${condition.key} ${condition.condition}`" :at="condition" :write="writeCondition" @cancel="emit('cancel')" @pick="emit('pick', $event)" />
       <ValueList v-else-if="values" :groups="values" @edit="(g, name) => emit('value', g, name)" @remove="(g, name) => emit('unvalue', g, name)" />
       <InputList v-else-if="inputs" :inputs="inputs.all" :definitions="inputs.definitions" :change="inputs.change" />
       <template v-else-if="!relation && note">
@@ -143,9 +143,9 @@ async function give(f: Finding) { wrong.value = await accept(f, reason.value) ??
   </div>
 </template>
 <style scoped>
-.card { position: absolute; z-index: 4; display: flex; flex-direction: column; width: 400px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
-.card.writing { width: 460px; }
-.card.large { inset: 10px; width: auto; }
+.card { position: absolute; z-index: 4; display: flex; flex-direction: column; --card: 400px; width: var(--card); max-width: calc(100% - 16px); background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
+.card.writing { --card: 460px; }
+.card.large { inset: 10px; width: auto; max-width: none; }
 header { display: flex; align-items: center; gap: 4px; padding: 6px 6px 6px 12px; border-bottom: 1px solid var(--line); flex: none; }
 h2 { flex: 1; font-size: var(--text-title); }
 h3 { margin: 14px 0 4px; font-size: var(--text-body); font-weight: var(--strong); }

@@ -67,6 +67,8 @@ export function writeCondition(place: Place, at: ConditionAt, d: ConditionDraft)
       const description = d.description.trim();
       return checked(place, at, edit(`new condition for ${field}`, replace(before, spot.at, [{ id: freeId(place.project, path, `${field} condition`), ...description && { description }, if: conditionOf(d.tests[0]), then: [spot.op] }])));
     }
+    // The form has a test for each branch that was there when it was opened.
+    if (JSON.stringify([old.op.if, ...(old.op.elseIf ?? []).map(b => b.if)].map(testOf)) !== JSON.stringify(at.draft.tests)) return { refused: 'This condition was changed after the form was opened. Cancel, and open it again' };
     let text = before;
     const { op } = old, description = d.description === op.description ? d.description : d.description.trim();
     d.tests.forEach((t, i) => {

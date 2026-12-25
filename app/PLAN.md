@@ -44,6 +44,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Integration Editor, stage C | Mapping assignments and the origin of their inputs | Built |
 | New files | Creating integrations, mappings and schemas | Built |
 | 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Built |
+| Validation, checkpoint 1 | Defects found by the audit of [plan 4](./PLAN_4.md) | Fixed |
 
 How phase 2a works, to be judged with the examples:
 
@@ -171,11 +172,18 @@ How phase 2c works, stage D:
 - An input that something reads cannot be removed; the list says what reads it. A mapping keeps at least one input.
 - Every rule of the examples that has a form is written back without changing a byte. A test does this for all of them.
 
+How forms stay safe (checkpoint 1 of plan 4):
+
+- The file can change while a form is open, by undo or in another tab. The form then offers what is there now. The case that was chosen under **When** is found by its tests and not by its position; when it is gone, the rule is not written until another case is chosen.
+- A condition that changed after its form was opened is not written. The form says so.
+- Something typed or chosen in a form is only discarded after a question.
+- In a narrow window, the bar has a second row for the selection. It is there all the time, so that the columns do not move.
+
 ## Known limits
 
 - Fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
 - Expressions and functions that the application does not know are shown and kept, but only changed in the file.
-- A form that is open is lost when another card is opened.
+- A form that is open is lost when its card or its tab is closed. Opening something else asks first.
 - An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.
 - The lanes of the overview have a fixed width.
 - The examples and imported copies can be changed to try things out, but not saved.
