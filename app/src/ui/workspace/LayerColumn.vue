@@ -107,7 +107,4 @@ header { padding: 6px var(--edge); border-bottom: 1px solid var(--line); backgro
 .own:not(:disabled, :hover, .on) { color: var(--control); }
 .layer :deep(.action) { min-width: 24px; justify-content: flex-end; }
 button.own.on:not(:disabled) { color: var(--accent); background: var(--selected); }
-.level { width: 16px; height: 16px; align-self: center; margin-left: 4px; border: 1px solid; border-radius: 50%; font-size: var(--text-mark); font-weight: var(--strong); line-height: 14px; text-align: center; }
-.error { color: var(--error); }
-.warning { color: var(--warning); }
 </style>

@@ -125,10 +125,14 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   const unique = (id, owner) => {
     const seen = ids.get(id) ?? ids.set(id, new Set()).get(id);
     const clash = seen.has(owner.key) || [...seen].some(k => docs.get(k)?.id !== owner.id);
-    if (clash) report('error', 'syntax', `duplicate id ${id}`);
+    if (clash) report('error', 'syntax', `duplicate id ${id}`, undefined, { id });
     seen.add(owner.key);
   };
   const usable = new Set(); // the valid oneOf rules
+  const builtins = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
+  // A name that is used twice. XML can use one name for an attribute and for an element of the same object.
+  const twice = (all, same) => all.filter((x, i) => x.name && all.slice(0, i).some(y => y.name === x.name && same(x, y)));
+  const above = (low, high) => typeof low === 'number' && typeof high === 'number' && low > high;
   for (const doc of udm) guard(() => {
     need(doc, ['id', 'version'], `UDM document ${doc.id}`);
     const key = `${doc.id}@${doc.version}`, defs = new Map();
@@ -159,6 +163,28 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         usable.add(c);
       });
     }
+    // What a type says, down to the next element or definition, which is reported by itself.
+    const checkType = (t, id) => {
+      if (t?.array) {
+        if (above(t.array.minItems, t.array.maxItems)) report('error', 'syntax', `needs at least ${t.array.minItems} items but allows at most ${t.array.maxItems}`, id);
+        checkType(t.array.items, id);
+      } else if (t?.ref) {
+        if (!defs.has(t.ref.definition)) report('error', 'reference', `its type ${t.ref.definition} does not exist in this schema`, id);
+      } else if (t?.builtin !== undefined) {
+        if (!builtins.includes(t.builtin)) report('warning', 'syntax', `type "${t.builtin}" is not known`, id);
+      } else if (!t?.object) report('error', 'syntax', 'has no type', id);
+    };
+    for (const d of doc.definitions) {
+      const elements = d.type.object?.elements ?? [], limit = kind => (d.constraints ?? []).find(c => c.kind === kind)?.value;
+      checkType(d.type, d.id);
+      for (const [low, high] of [['minLength', 'maxLength'], ['minimum', 'maximum']]) if (above(limit(low), limit(high))) report('error', 'syntax', `${low} ${limit(low)} is more than ${high} ${limit(high)}`, d.id);
+      for (const e of elements) {
+        if (typeof e.name !== 'string' || !e.name.trim()) report('error', 'syntax', 'has no name', e.id);
+        checkType(e.type, e.id);
+      }
+      for (const e of twice(elements.filter(e => e.role !== 'text'), (x, y) => (x.role === 'attribute') === (y.role === 'attribute'))) report('warning', 'syntax', `the name "${e.name}" is used twice in this object`, e.id);
+    }
+    for (const d of twice(doc.definitions, () => true)) report('warning', 'syntax', `the name "${d.name}" is used by two definitions`, d.id);
     // Defaults come last, because the type may refer to a later definition.
     for (const e of doc.definitions.flatMap(d => d.type.object?.elements ?? [])) if (e.default !== undefined) {
       let t = e.type, limits = [];

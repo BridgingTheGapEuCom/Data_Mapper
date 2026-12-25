@@ -13,6 +13,7 @@ const emit = defineEmits<{ select: [node: TreeNode]; menu: [node: TreeNode, row:
 
 const ROW = 28, SPARE = 8;
 const box = ref<HTMLElement>(), top = ref(0), height = ref(600), bar = ref(0), current = ref(selected);
+watch(() => selected, key => { if (key) current.value = key; });
 const open = computed(() => new Set(expanded.value));
 const found = computed(() => rows(roots, open.value, filter));
 const list = computed(() => found.value.rows);

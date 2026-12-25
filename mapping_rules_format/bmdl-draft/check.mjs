@@ -364,6 +364,17 @@ if (process.argv.includes('--test')) {
   gives('the same without a default', ({ b }) => { b.elements[4].required = true; }, /^warning: .*b_note: optional source, required target/);
   gives('an empty target with a default', ({ b, copy, text }) => { b.elements[4].default = 'none'; return [copy('kind'), text('card')]; }, /b_note is optional and not mapped; the schema declares the default "none"/);
   gives('a default of the wrong type', ({ a }) => { a.elements[4].default = 5; }, /^error: a_note: default 5 does not fit its type/);
+  gives('a type that is not in the schema', ({ doc }) => { doc.definitions.push({ id: 'def_x', name: 'X', type: { array: { items: { ref: { definition: 'def_gone' } } } } }); }, /^error: def_x: its type def_gone does not exist in this schema/);
+  gives('a type nobody knows', ({ doc }) => { doc.definitions.push({ id: 'def_x', name: 'X', type: { builtin: 'strnig' } }); }, /^warning: def_x: type "strnig" is not known/);
+  gives('no type', ({ doc }) => { doc.definitions.push({ id: 'def_x', name: 'X', type: { array: { items: {} } } }); }, /^error: def_x: has no type/);
+  gives('an empty field name', ({ a }) => { a.elements[4].name = ' '; }, /^error: a_note: has no name/);
+  gives('a field name used twice', ({ a }) => { a.elements[4].name = a.elements[0].name; }, /^warning: a_note: the name "kind" is used twice in this object/);
+  gives('an attribute and an element with the same name', ({ a }) => { a.elements[4].name = a.elements[0].name; a.elements[4].role = 'attribute'; });
+  gives('a definition name used twice', ({ doc }) => { doc.definitions[1].name = doc.definitions[0].name; }, /^warning: def_b: the name "def_a" is used by two definitions/);
+  const limitsOf = (type, constraints) => ({ doc }) => { doc.definitions.push({ id: 'def_x', name: 'X', type, constraints }); };
+  gives('more items needed than allowed', limitsOf({ array: { items: { builtin: 'string' }, minItems: 5, maxItems: 1 } }), /^error: def_x: needs at least 5 items but allows at most 1/);
+  gives('a list with possible limits', limitsOf({ array: { items: { builtin: 'string' }, minItems: 1, maxItems: 1 } }));
+  gives('a length that is not possible', limitsOf({ builtin: 'string' }, [{ kind: 'minLength', value: 3 }, { kind: 'maxLength', value: 2 }]), /^error: def_x: minLength 3 is more than maxLength 2/);
   gives('a default on a required field', ({ a }) => { a.elements[0].default = 'CARD'; }, /^info: a_kind: has a default that is never used/);
 
   // The status of an answer: ACK or NACK, from an HTTP status.

@@ -39,7 +39,8 @@ export function shape(type: Type | undefined, schemas: Schemas, inside: string[]
     const item = shape(type.array.items, schemas, inside, followed);
     return { ...item, label: `list of ${item.label}` };
   }
-  const definition = schemas.definition(type.ref.definition);
+  // A file that is not finished can have a type that says nothing.
+  const definition = schemas.definition(type.ref?.definition);
   // A reference that leads back to itself without an object in between has no type.
   if (!definition || followed.includes(definition.id)) return { label: 'unknown', inside };
   return shape(definition.type, schemas, [...inside, definition.id], [...followed, definition.id]);

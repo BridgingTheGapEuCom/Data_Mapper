@@ -569,6 +569,7 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 - Every UDM element states `required` and `nullable`. There is no default; leaving one out is a syntax error. The editor always saves both, and an import fills them in from the source format's rules.
 - Every UDM revision has its own version. A mapping stays on its version until the architect moves it.
 - A UDM object can say that only one of several elements is used (`composition` with `oneOf`), and a UDM element can have a `default`.
+- In a schema, a type that is not in the same document, a missing name, and a lower limit above its upper limit are errors. An unknown built-in type and a name that is used twice are warnings; an attribute and an element of one object may share a name.
 - Conditions on a call and parallel calls belong in a sequence diagram, not in the integration file. What an answer means and what to send back, such as ACK or NACK, belongs in a mapping.
 - Every mapping file has its own ID and version, with the same rules as a schema.
 - Every schema is UDM inside the tool. Other formats are converted on import.

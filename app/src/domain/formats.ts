@@ -5,7 +5,7 @@ export interface DefinitionRef { document: string; definition: string }
 export type Type =
   | { builtin: string }
   | { ref: { definition: string } }
-  | { array: { items: Type } }
+  | { array: { items: Type; minItems?: number; maxItems?: number } }
   | { object: ObjectType };
 
 export interface ObjectType {

@@ -1,6 +1,6 @@
 # GUI implementation plan
 
-Updated after the review of the first plan. Phases 0 to 2b are built.
+Updated after the review of the first plan. Phases 0 to 2b and the read-only Schema Editor (phase A) are built.
 
 ## Decisions
 
@@ -15,7 +15,9 @@ Updated after the review of the first plan. Phases 0 to 2b are built.
 | Reused mappings | Never changed silently: the GUI says where else a mapping is used. |
 | Connections | A straightforward version in the gutters first, refined after seeing it with the examples. |
 | Saving | Changes only the affected part of a file, with an established JSON editing library. Data integrity comes before formatting. |
-| Schema Editor | Designed separately. It will use the same schema tree. |
+| Schema Editor | Another view in the same application, with the same schema tree. First read-only (A), then editing (B). |
+| Schema rules | Missing rules are added to the checker, never only to the GUI. |
+| Changing a schema | In place. The architect changes the version; the GUI warns that mappings on the old version no longer find it. |
 
 ## From files to the screen
 
@@ -31,7 +33,9 @@ Updated after the review of the first plan. Phases 0 to 2b are built.
 | 0. Foundation | Shared checker, project loading, view model, lineage | Built |
 | 1. Workspace | Shell, explorer, tabs, layers, messages, schema trees, own columns, resizing, themes | Built |
 | 2a. Understand | Connections, All / Focus / Hide, selection, read-only operation card, diagnostics | Built |
-| 2b. Edit | Mapping by dragging, by selection and by keyboard, undo and redo, saving | Built, waiting for review |
+| 2b. Edit | Mapping by dragging, by selection and by keyboard, undo and redo, saving | Built |
+| A. Explore schemas | Structure and Definitions views, Properties panel, findings of the checker | Built, waiting for review |
+| B. Edit schemas | Fields, definitions, types, constraints, promotion, undo and saving | Next |
 
 How phase 2a works, to be judged with the examples:
 
@@ -61,6 +65,22 @@ How phase 2b works, to be judged with the examples:
 - A mapping that is used in several places is changed only after a question that says in how many.
 - Undo and redo work on the files of the document in front. Changes stay in memory until they are saved.
 - Saving reads the file again and compares it, byte by byte, with what was opened. If it differs, nothing is written and the user decides. The permission to write is asked for when it is first needed.
+
+How phase A works:
+
+- `schema.ts` works everything out from the UDM document. There is no second model of a schema.
+- The Structure view follows references, so a field can be there several times; its key is the path of IDs that leads to it. It starts with the definitions that no other definition uses. Those that only use each other are added, so that nothing is left out.
+- The Definitions view has each definition once, with only its own fields. An anonymous one is called after the field that it belongs to.
+- The Properties panel keeps a field apart from the definitions behind its type, because those can be shared. For a list there are two: the list with its limits, and its items. Constraints belong to a definition, never to a field.
+- Properties that the application does not know are shown as they are written.
+- A schema is checked by itself, without the files around it. A problem of a definition is also marked at the fields that use it.
+
+Agreed for phase B:
+
+- A constraint on a field with a plain type makes an anonymous definition for that field, and the panel says so. For a reusable definition, the panel says how many places change.
+- Removing a field that a mapping uses is possible after a question that names the mappings. The mappings are not changed.
+- Removing a field also removes the anonymous definitions that belong to it. "Promote to reusable definition" is an action of its own and only adds a name.
+- `oneOf` is shown but not edited.
 
 ## Known limits
 

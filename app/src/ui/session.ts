@@ -5,6 +5,7 @@ import { integrationWorkspace, mappingWorkspace, type Workspace } from '../domai
 import { integrationRelations, mappingRelations, type Relation } from '../domain/connections';
 import { omissions, type Filled, type Found } from '../domain/cells';
 import { withText, type Edit } from '../domain/edit';
+import { checkSchema, SchemaModel } from '../domain/schema';
 import type { Platform, ProjectFolder } from '../platform/platform';
 
 export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
@@ -25,6 +26,8 @@ export interface View {
   hidden: string[];
   /** The Mapping column of a layer, when it differs from the standard. */
   mapping: Record<string, { shown?: boolean; width?: number }>;
+  /** The view of a schema: its structure, unless this says otherwise. */
+  tab?: 'definitions';
   /** A row of a column, or one relationship. */
   selected?: { column: string; key: string } | { relation: string };
 }
@@ -37,7 +40,7 @@ interface Changes { saved: string; done: Step[]; undone: Step[] }
 
 export type Theme = 'system' | 'light' | 'dark';
 export type Mode = 'all' | 'focus' | 'hide';
-interface Layout { theme: Theme; connections: Mode; problems: boolean; sidebar: { open: boolean; width: number; list: Kind } }
+interface Layout { theme: Theme; connections: Mode; problems: boolean; properties: { open: boolean; width: number }; sidebar: { open: boolean; width: number; list: Kind } }
 interface Saved { tabs: Doc[]; active?: string; views: Record<string, View> }
 
 // Storage can be full, blocked or hold something old; the application works without it.
@@ -49,7 +52,7 @@ function save(key: string, value: unknown) {
 }
 
 export function createSession(platform: Platform) {
-  const layout = reactive(load<Layout>('btg:layout', { theme: 'system', connections: 'all', problems: false, sidebar: { open: true, width: 280, list: 'integration' } }));
+  const layout = reactive(load<Layout>('btg:layout', { theme: 'system', connections: 'all', problems: false, properties: { open: true, width: 340 }, sidebar: { open: true, width: 280, list: 'integration' } }));
   watch(layout, () => save('btg:layout', layout));
 
   const folder = shallowRef<ProjectFolder>(), project = shallowRef<Project>();
@@ -189,6 +192,15 @@ export function createSession(platform: Platform) {
     const p = project.value, done = new Map<Unit, Findings>();
     return (unit: Unit) => done.get(unit) ?? done.set(unit, checkUnit(p!, unit)).get(unit)!;
   });
+  // The same for schemas, which are checked and shown one at a time.
+  const schemas = computed(() => {
+    const p = project.value, done = new Map<string, { model: SchemaModel; findings: Finding[] } | undefined>();
+    return (path: string) => {
+      if (!done.has(path)) { const doc = p?.schemas.find(s => s.path === path)?.doc; done.set(path, doc && { model: new SchemaModel(doc), findings: checkSchema(p!, path) }); }
+      return done.get(path);
+    };
+  });
+  const schemaOf = (d: Doc) => d.kind === 'schema' ? schemas.value(d.path)?.model : undefined;
   const unitOf = (d: Doc) => project.value?.units.find(u => d.kind === 'integration' ? u.integration?.path === d.path : d.kind === 'mapping' && u.mappingFiles.some(f => f.path === d.path));
   const mappingOf = (d: Doc) => { const u = unitOf(d); return u && mappingsOf(u).find(m => m.path === d.path && m.mapping.id === d.mapping); };
 
@@ -203,6 +215,7 @@ export function createSession(platform: Platform) {
   }
   /** Names for all IDs that a finding or an operation of this document can contain. */
   function namesOf(d: Doc): Map<string, string> {
+    if (d.kind === 'schema') return schemaOf(d)?.names() ?? new Map();
     const unit = unitOf(d), p = project.value;
     if (!unit || !p) return new Map();
     const names = new Map<string, string>();
@@ -262,6 +275,7 @@ export function createSession(platform: Platform) {
   }
   /** The findings and progress of a document: all of an integration, or only one mapping. */
   function resultOf(d: Doc) {
+    if (d.kind === 'schema') { const s = schemas.value(d.path); return s && { findings: s.findings, progress: undefined }; }
     const unit = unitOf(d);
     if (!unit) return undefined;
     const all = checks.value(unit), id = d.kind === 'integration' ? unit.integration!.doc.id : d.mapping!;
@@ -269,7 +283,7 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, question, told, ask, apply, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
+    platform, layout, folder, project, docs, status, question, told, ask, apply, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
     active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,

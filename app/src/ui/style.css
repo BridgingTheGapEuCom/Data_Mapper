@@ -56,3 +56,16 @@ select, input[type='search'] { padding: 0 6px; height: var(--control-height); bo
 .cut { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .muted { color: var(--muted); }
 .hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* A choice between a few views. */
+.modes { margin: 0; padding: 0; border: 0; display: flex; align-items: center; }
+.modes span { margin-right: 6px; }
+.modes label { position: relative; display: flex; align-items: center; padding: 0 9px; min-height: var(--control-height); border: 1px solid var(--control); margin-left: -1px; cursor: pointer; }
+.modes label:first-of-type { border-radius: var(--radius) 0 0 var(--radius); }
+.modes label:last-of-type { border-radius: 0 var(--radius) var(--radius) 0; }
+.modes label:not(.on):hover { background: var(--hover); }
+.modes .on { background: var(--selected); font-weight: var(--strong); }
+.modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
+/* The mark of a row with a problem. */
+.level { width: 16px; height: 16px; align-self: center; margin-left: 4px; border: 1px solid; border-radius: 50%; font-size: var(--text-mark); font-weight: var(--strong); line-height: 14px; text-align: center; }
+.level.error { color: var(--error); }
+.level.warning { color: var(--warning); }

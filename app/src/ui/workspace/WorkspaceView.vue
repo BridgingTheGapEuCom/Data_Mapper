@@ -464,14 +464,6 @@ summary:hover { background: var(--hover); }
 fieldset { margin: 0; padding: 0; border: 0; }
 .layers { position: absolute; right: 0; top: 100%; z-index: 5; display: grid; gap: 2px; margin: 4px 0 0; padding: 8px 12px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
 label { display: flex; align-items: center; gap: 6px; min-height: 26px; }
-.modes { display: flex; align-items: center; }
-.modes span { margin-right: 6px; }
-.modes label { position: relative; padding: 0 9px; min-height: var(--control-height); border: 1px solid var(--control); margin-left: -1px; cursor: pointer; }
-.modes label:first-of-type { border-radius: var(--radius) 0 0 var(--radius); }
-.modes label:last-of-type { border-radius: 0 var(--radius) var(--radius) 0; }
-.modes label:not(.on):hover { background: var(--hover); }
-.modes .on { background: var(--selected); font-weight: var(--strong); }
-.modes label:has(:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; z-index: 1; }
 /* Over the lower edge, so that nothing moves while a field is dragged. */
 .hint { position: absolute; left: 50%; bottom: 12px; z-index: 3; transform: translateX(-50%); pointer-events: none; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 24px); padding: 4px 6px 4px 12px; background: var(--raised); border: 1px solid var(--control); border-radius: var(--radius-large); box-shadow: var(--shadow); }
 /* Still in the page, so that a new text is read out. */
