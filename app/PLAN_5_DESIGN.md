@@ -1,14 +1,18 @@
 # Import and export of schemas: design
 
-**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). All phases are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has), [what phase 3 has](#what-phase-3-has), [what phase 4 has](#what-phase-4-has) and [what phase 5 has](#what-phase-5-has).
+**This document has two parts.** Part 1 is the conversion between formats, which is built. [Part 2](#part-2-keeping-the-original) is the new direction: an export in the format of the original keeps what UDM cannot say. Its approach is approved. [Phase A](#what-phase-a-has) is built and approved; the other phases are not built.
+
+**Status of part 1:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). All phases are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has), [what phase 3 has](#what-phase-3-has), [what phase 4 has](#what-phase-4-has) and [what phase 5 has](#what-phase-5-has).
 
 **Contents:** [1 Agreed](#1-what-is-agreed) · [2 Conversion result](#2-the-result-of-a-conversion) · [3 Import](#3-the-import-step-by-step) · [4 Approximations](#4-rules-for-approximations) · [5 Origin](#5-where-a-schema-came-from) · [6 Originals](#6-keeping-the-originals) · [7 Newer versions](#7-newer-versions-and-stable-ids) · [8 Import tables](#8-what-each-format-becomes) · [9 Export](#9-export) · [10 Tests](#10-tests) · [11 References and safety](#11-references-and-safety) · [12 Large files](#12-large-files) · [13 Phases](#13-phases) · [14 Decisions](#14-decisions)
+
+**Part 2:** [15 Goal](#15-the-new-goal) · [16 Three ways](#16-three-ways-to-do-it) · [17 What is stored](#17-what-is-stored) · [18 Links](#18-links-between-udm-and-the-original) · [19 Kinds of information](#19-three-kinds-of-information) · [20 Changes and conflicts](#20-changes-and-conflicts) · [21 Two ways to export](#21-two-ways-to-export) · [22 Guarantees](#22-what-is-guaranteed) · [23 Each format](#23-each-format) · [24 In the application](#24-in-the-application) · [25 Tests](#25-tests-of-part-2) · [26 Phases](#26-phases-of-part-2) · [27 Decisions](#27-decisions-for-part-2) · [28 Safe changes](#28-where-a-small-change-is-safe) · [29 Risks](#29-open-risks)
 
 ## 1. What is agreed
 
 - UDM is the only schema format inside the application. Mappings refer to UDM, never to an original.
 - JSON Schema, OpenAPI and XSD are supported **in both directions**. Both are core functions.
-- The goal is a representation that can be trusted for mapping. It is not a perfect conversion between all formats.
+- The goal is a representation that can be trusted for mapping. It is not a perfect conversion between all formats. For an export in the format of the original, [part 2](#15-the-new-goal) proposes more.
 - Nothing is lost silently, nothing is guessed, and nothing is fetched.
 - An import makes new files. An export changes nothing in the project.
 - Import and export are tabs in the existing application, with the tree of the Schema Editor.
@@ -408,7 +412,7 @@ A later version is refused, with its number.
 
 - The file is valid in its format.
 - Everything that the tables call preserved is in it with the same meaning. Everything else is in the report.
-- It is **not** the original contract. What an import lost cannot come back, so it is not equal to the original, even without a single note.
+- It is **not** the original contract. What an import lost cannot come back, so it is not equal to the original, even without a single note. Part 2 proposes to [change this](#21-two-ways-to-export) for the format of the original.
 
 If the schema has a `source`, the tab says at the top: "This schema was imported from orders.xsd. That file stays the authority. The export does not contain what the import lost."
 
@@ -737,3 +741,670 @@ All seven were approved on 2026-12-25.
 | 5 | UDM files can have up to 25 MB. Nesting and all other sizes are limited too ([section 12](#12-large-files)) |
 | 6 | The export of JSON Schema is at the end of phase 2 |
 | 7 | `yaml` is added to the application, and `@hyperjump/json-schema` to the tests |
+
+# Part 2: keeping the original
+
+**Status:** the approach was approved on 2026-12-25, with clarifications, which are worked in. The [open decisions](#27-decisions-for-part-2) wait for a review. Nothing of it is built. Part 1 describes what is built, and stays valid for conversions between formats.
+
+## 15. The new goal
+
+An architect imports a schema, changes it here, and exports an updated schema **in the same format**. What was not changed stays as it was, also if UDM cannot express it.
+
+| | Part 1, built | Part 2, only phase A is built |
+| --- | --- | --- |
+| Export in the format of the original | Made from UDM. What the import lost is missing | The original, with the changes of the architect |
+| Export in another format | Made from UDM | The same as today |
+| The original | Kept as evidence | Also the base of the export. It is still never changed |
+
+- UDM stays small. It gets no properties of XSD, JSON Schema or OpenAPI.
+- An exported file contains nothing about BTG.
+- Mappings refer to UDM only, as today.
+
+## 16. Three ways to do it
+
+| | A. Only store what UDM cannot say | B. Store the original as a structure, and write that | C. Both, with links |
+| --- | --- | --- | --- |
+| Idea | A list of extra properties per UDM ID. The export makes a new file and adds them | A tree of the file is stored, changed and written | Originals, links to UDM, and UDM for editing |
+| References, inheritance, several files | Have to be described again in a format of our own. That would become a second UDM, for three formats | Kept | Kept |
+| Something we do not know | Lost, or put in the wrong place | Kept, if the tree has it | Kept |
+| Comments, order, spelling | Lost | Lost, unless the tree has all of it | Kept |
+| Main risk | Every gap in our knowledge is a silent loss | Writing a tree again changes the file | The links have to be right |
+
+**Approved: C. The export is the text of the original with small changes in it, not a structure that is written again.**
+
+### The structure is only a tool
+
+A structure is still needed, but only for a moment, in memory. It is never stored, and never written.
+
+```text
+original ──read──> structure with positions ──> who owns a fact, what refers to it
+                                                        │
+UDM − imported state = changes of the architect ──> planned changes
+                                                        │
+original text ──────────────────────────────> text with small changes ──> read again and checked
+```
+
+1. The original is read into a structure in which each part knows where it starts and ends in the text.
+2. References are followed in this structure, never by searching for a text.
+3. The planned changes are made at these positions. Two changes that overlap are a defect, and end the export.
+4. The result is read again, and compared with the plan. [Section 22](#22-what-is-guaranteed) says what is checked.
+
+**A text is never searched and replaced.** In a small example, `#/$defs/Qty` was there three times, but only one of them was a reference. The others were an allowed value and an unknown keyword.
+
+- **What is not touched is safe by construction.** It is copied, not understood and written again.
+- **The application works like this already**, for UDM, BMDL and integration files (`json.ts`).
+- **An original never changes, so a place in it never moves.** A file and a pointer are a permanent address.
+
+## 17. What is stored
+
+```text
+schemas/
+  orders-1.1.udm.json          what mappings use, as today
+  orders-1.1.source.json       new, optional
+  originals/orders-1.1/        as today, never changed
+    orders.xsd
+    common/types.xsd
+```
+
+UDM gets one optional property, `source.links`, with the path of the companion file. Nothing else about a format is in UDM.
+
+```json
+"source": {
+  "format": "xsd",
+  "main": "originals/orders-1.1/orders.xsd",
+  "others": ["originals/orders-1.1/common/types.xsd"],
+  "links": "orders-1.1.source.json"
+}
+```
+
+Compared with the other ways: links inside UDM would add something to every field. A companion file that is only found by its name would be lost when one of the two is renamed.
+
+### The companion file
+
+```json
+{
+  "sourceVersion": "0.1",
+  "document": "udm_orders",
+  "version": "1.1",
+  "files": [
+    { "path": "originals/orders-1.1/orders.xsd", "sha256": "9f2c…" },
+    { "path": "originals/orders-1.1/common/types.xsd", "sha256": "41ab…" }
+  ],
+  "import": { "chosen": ["…"], "picked": {} },
+  "imported": {
+    "def_order": {
+      "at": ["0#/nodes/3"],
+      "was": { "name": "Order", "type": "object" },
+      "fields": {
+        "el_order_qty": {
+          "at": ["0#/nodes/3/nodes/0/nodes/2"],
+          "was": { "name": "Qty", "role": "element", "required": true, "type": { "builtin": "integer" } }
+        }
+      }
+    }
+  },
+  "changes": [
+    { "on": "el_order_price", "property": "fractionDigits", "was": 2, "value": 4 }
+  ],
+  "decisions": [
+    { "on": "el_order_discount", "about": "0#/nodes/5", "rule": "digits-of-text", "choice": "take-out", "for": "c03e9a" }
+  ]
+}
+```
+
+| Part | Meaning | Changes after the import |
+| --- | --- | --- |
+| `sourceVersion` | The version of this file format. It is separate from the version of UDM. A higher one than the application knows is not used, and not changed | Never |
+| `files` | Which files the links lead into. The checksum shows if one was changed | Never |
+| `import` | What the architect chose, so that the import can be repeated | Never |
+| `imported` | **The imported state:** the places of each UDM thing, and what UDM said about it directly after the import | Never |
+| `changes` | Values of properties that UDM does not have, with the value of the original | When one is edited |
+| `decisions` | How conflicts were decided | When one is decided |
+
+Who owns a fact is not stored. It follows from the original, and is found again when it is needed.
+
+### The imported state
+
+An import already approximates and leaves things out. So **a difference between UDM and the original is not a change of the architect.** Only a difference between UDM now and the imported state is one.
+
+| | Original | Imported state | UDM now | Change of the architect |
+| --- | --- | --- | --- | --- |
+| Text or number | `anyOf` of both | `any` | `any` | None. `anyOf` stays |
+| Maximum | 100 | 100 | 80 | Yes |
+| Digits after the point | 2 | Nothing: UDM cannot say it | Nothing | None. The rule stays |
+
+- Changes are not recorded one after the other. They are this difference. So their order does not matter, nothing has to be replayed, and **a change in a text editor is found too**.
+- A change that was undone by hand is no difference any more.
+
+Three forms were measured, with 5,000 types and 50,000 fields:
+
+| Form | Size | Packed | If a newer converter reads the file differently |
+| --- | --- | --- | --- |
+| One checksum per field | 8.3 MB | 1.0 MB | Only says **that** something is different. The old value is gone |
+| A checksum per fact | 13.5 MB | 0.7 MB | Says which fact, but not the old value |
+| **The facts themselves** | 14.9 MB | 0.6 MB | Says which fact, and what it was |
+
+I now recommend the facts, not the checksum of the first version of this design. The reasons are that a converter can change (phase 5 changed how two things are read), that a [newer version](#a-newer-version) needs the old values, and that a person can read them. Only long descriptions are a checksum. For the example `source.xsd` it is 18 KB. The UDM file of the large example has 17 MB, so the pair doubles in size. This is the price. The table was measured with long pointers for every field. Fields inside their definition, as above, need less.
+
+| Situation | What happens |
+| --- | --- |
+| Saving | An import writes originals, then the companion file, then UDM. A later change touches only one of the two files. So a failure in between never leaves links without a file |
+| Undo and redo | A change to the companion file is a step like any other. An import stays one step |
+| Files moved or renamed together | All paths are relative, so nothing changes |
+| Copied to another project | The UDM file, the companion file and the folder with the originals belong together. **About this schema** names them |
+| Companion file is missing or not readable | The schema and its mappings work as today. Only the updated original is not offered, and the reason is given |
+| An original is missing or was changed | The same. The links would lead to wrong places, so they are not used |
+| `document` or `version` do not fit | The same, and the checker warns |
+| A UDM file from today, without `links` | Works as today. **Connect with the original** repeats the import and compares it, with the same questions as for a newer version. Nothing is connected by guessing |
+| An older version of this application | Ignores `links`, and lists the companion file as an example message |
+
+## 18. Links between UDM and the original
+
+There is no one-to-one relation, so two things are kept apart:
+
+- **A link** says which place a UDM field or definition was read from. It is stored.
+- **An owner** says which place is responsible for one *fact*, such as the name, "required" or the maximum. It is not stored. The converter knows it while it reads: today it already marks each keyword that it has dealt with, for the report. It would also note for which fact.
+
+An example. In JSON Schema, one field has four owners:
+
+| Fact of the field `qty` | Owner |
+| --- | --- |
+| Name | The key in `properties` |
+| Required | The list `required` of the object around it |
+| Type, maximum | The shared type `Quantity`, which it refers to |
+| Description | Beside the reference |
+
+### The difficult relations
+
+| Relation | Example | How it is linked |
+| --- | --- | --- |
+| Named definition | `$defs`, `xs:complexType` | One place, one UDM definition, however often it is used |
+| Definition without a name | A type inside an element | Its place, inside the field that it belongs to |
+| **One place, several UDM things** | A base type, group or attribute group whose fields are copied into each type | Each has a link to the same place. The place is **shared** |
+| **Several places, one UDM thing** | `allOf`; the same element twice; alternatives that became one object | All places. Each fact has its own owners |
+| In the source, not in UDM | Keys, conditions, unknown keywords, wildcards | No link is needed. They stay, because they are not touched. The report names them |
+| In UDM, not in the source | A field that was added | No link. That is how it is recognised as new |
+
+### Which place is changed
+
+1. The fact is different from the [imported state](#the-imported-state). Otherwise nothing is touched.
+2. **One owner, used once:** it is changed.
+3. **One owner, one UDM definition that is used in several places:** it is changed. That is what the architect did in UDM as well, where the editor already says how many places use it. The report lists them.
+4. **Several owners:** all of them that stand against the new value. If two `allOf` parts have a maximum of 50 and 80, and the new one is 100, both are changed.
+5. **A shared place:** if all UDM things that come from it have the same change, it is changed, and the report lists them. Otherwise this is a [conflict](#20-changes-and-conflicts).
+6. **A place that is also used by something that was not imported:** this is always a conflict, because UDM does not show it. An example is a type that `Invoice` uses too, although only `Order` was taken over. The places are listed, and the architect chooses.
+
+### When the converter gets better
+
+A newer version of the application can read the same file differently, as phase 5 did. The [imported state](#the-imported-state) is not made again then, so no unchanged field looks changed. Only a field that **was** changed, and that is also read differently now, is asked about.
+
+## 19. Three kinds of information
+
+| Kind | Where it is edited | Where it is stored |
+| --- | --- | --- |
+| **Common:** names, types, required, nullable, limits, descriptions, definitions | Schema Editor, as today | UDM |
+| **Only in this format, editable** | Properties, in a section of its own | `changes` in the companion file |
+| **Only in this format, for reading** | Shown in words, with the line in the original | Nowhere: it is in the original |
+
+**What can be edited first.** Only properties that are one value at one place, that no other rule depends on, and that are common in practice:
+
+| Format | Property | Shown as |
+| --- | --- | --- |
+| JSON Schema, OpenAPI | `multipleOf` | Multiple of |
+| | `uniqueItems` | Entries have to be different |
+| | `additionalProperties`, only if it is missing, `true` or `false` | Other fields are allowed |
+| | `format` of a text, such as `email` or `uuid` | Format |
+| OpenAPI | `readOnly`, `writeOnly` | Only in responses, only in requests |
+| XSD | `totalDigits`, `fractionDigits` | Digits, digits after the point |
+
+For reading at first: **the namespaces of an XSD**, in **About this schema**; keys and uniqueness, the order of elements, conditions, `not`, `patternProperties`, alternatives that UDM cannot say, inheritance, wildcards, discriminators, `x-` extensions, and everything that is not understood.
+
+A property that has the same meaning in UDM is never in this list. So one fact is never edited in two places.
+
+**These changes are treated like changes to UDM.** They have a value from the original, so they are compared in the same way, for conflicts, for shared places and for a newer version. If a field with "digits after the point" becomes a text, that is a conflict, whoever wrote the 2.
+
+**Changing a namespace is a separate function, for later.** It touches the declaration, every prefix that stands for it, every import in other files, and paths in keys. It also makes every existing message invalid. In a test, changing only the declaration made the file invalid.
+
+## 20. Changes and conflicts
+
+| Outcome | Meaning | What the architect does |
+| --- | --- | --- |
+| **Preserved** | Not touched. Only counted | Nothing |
+| **Updated** | The source was changed as wanted. Consequences are named | Nothing. A significant consequence needs the [one confirmation](#one-confirmation) |
+| **Conflict** | The change and a rule of the source do not fit together | Decides |
+| **Unsupported** | The format, or this application, cannot write the change into the source | Undoes it, or exports without it. The second is a decision too, and is recorded |
+
+Neither side ever wins by itself. A conflict never prevents editing or saving. It only prevents the export of the updated original.
+
+### What each change does
+
+| Change | Updated | Conflict | Unsupported |
+| --- | --- | --- | --- |
+| **Rename a field** | The name. Also what names it and is understood: `required`, `dependentRequired`, `discriminator`, simple paths in `xs:key`, `xs:unique` and `xs:keyref` | A path or condition that is too complex; the new name fits another rule, such as `patternProperties`; a shared place | A name that XML does not allow |
+| **Add a field** | After the field that it follows in UDM. Its position is named for XSD | Beside `xs:any`, or into an object whose alternatives UDM cannot say | A role that the format does not have |
+| **Remove a field** | It and its entry in `required`. If other fields are allowed, the note says that messages can still have it | A key, condition or discriminator uses it; a shared place; the last option of a choice | |
+| **Change the type** | The type, with the limits from UDM | A rule that only made sense for the old type: `multipleOf` for a text, `fractionDigits` for a date; a type that another one restricts | Object to attribute |
+| **Required, nullable** | `required`, `minOccurs`, `use`; `null` as a type, `nullable`, `nillable` | "Required" for a field of merged alternatives | Null in OpenAPI 2.0, and for an attribute |
+| **Limits, allowed values** | At all owners that stand against the new value | A shared place; a derived XSD type that is stricter or looser than allowed afterwards; a pattern whose meaning is not certain | |
+| **Reusable definition** | Once, for all places | It is also used by a type that restricts it | |
+| **Rename a definition** | All references in all files | Two definitions would have the same name | A name the format does not allow. For OpenAPI and XSD, another one can be given |
+| **Give a definition a name** | It moves to the reusable ones **with everything in it**, also what UDM does not know. A reference takes its place | Something refers into it, and that cannot be followed | |
+| **Move a field** | The Schema Editor cannot do this today. When it can: the text moves with everything in it | A rule at the old place names it | |
+| **Edit a property of the format** | Its place | It does not fit the type any more | |
+| **Undo a change by hand** | The value is the same as in the imported state again, so nothing is touched | | |
+
+"Conflict" for a shared place always offers the same:
+
+- **Change it for all.** All places that are affected are listed **before** this can be chosen, also those that were not imported. The UDM of the others is changed too, as one step.
+- **Only here.** Offered only if it is safe, see below. The preview shows what is added or copied.
+- **Cancel:** the change in UDM is taken back.
+
+Nothing is restructured without this choice.
+
+**When "Only here" is offered:**
+
+| Case | Offered | How |
+| --- | --- | --- |
+| A stricter limit for one use of a JSON type | Yes | Beside the reference, or with `allOf` in older drafts. The shared type stays |
+| A looser limit for one use of a JSON type | Only as a copy | Beside the reference it has no effect, as tested |
+| A simple XSD type for one element or attribute | Yes, if the limit is stricter | A type inside the element, made from the shared one |
+| A JSON type that contains itself | No | The copy leads back to the old type at the next level, as tested |
+| A type with `$anchor`, `$id` or `$dynamicRef` inside | No | The name would be there twice, or lead somewhere else |
+| The base type of an XSD extension | No, at first | A type with its own copy of the base is no longer made from it. `xsi:type` and substitution groups fail then, as tested, and messages from outside can use `xsi:type` |
+| A group or attribute group | Yes, if it has no own keys or wildcards | Its content is written into this type |
+| A value with a YAML anchor | No, at first | |
+
+For a rule that no longer fits: **Take the rule out**, or **Undo my change**. For names in a key: **Update the rule** is done by itself only when the path is simple.
+
+**Unknown keywords.** An `x-` keyword can contain the old name of a field, and nobody can know what it means. It stays as it is. The report says: "`x-index` contains the text `qty`, which was renamed. It was not changed."
+
+### How a decision is recorded
+
+- "Undo my change" is a normal change to UDM. There is nothing else to record.
+- Every other decision is in `decisions`, with a checksum of the value that it was made for. If the field changes again, the question comes again.
+- It is not asked at every export. **About this schema** lists the decisions, and each can be taken back.
+
+### A newer version
+
+Today, a newer version takes everything from the new file, except descriptions that the source lacks, and "sensitive". That would throw away changes that were made on purpose. So three states are compared, fact by fact:
+
+- **Before:** the imported state of the version that is open.
+- **Mine:** its UDM now, and its `changes`.
+- **New:** what the import of the new file gives.
+
+| Before → New | Before → Mine | Result |
+| --- | --- | --- |
+| Same | Same | Stays |
+| Different | Same | New |
+| Same | Different | **Mine**, and it is listed |
+| Different | Different, but both the same | That value |
+| Different | Different | **Conflict:** "The new file says 60, you had changed it to 80". The architect chooses |
+| Gone | Different | **Conflict:** "The new file does not have this field any more, you had changed it" |
+| Not there | A field that I added | Mine. If the new file has a field with this name too, it is a conflict |
+| Same | A field that I removed | It stays removed, and is listed. If the new file changed it, it is a conflict |
+
+- Everything without a conflict is merged by itself. The import waits until each conflict is decided.
+- The facts of one field can also contradict each other after the merge, such as a new type and an old limit. So the rules for conflicts run once more over the result.
+- The imported state of the new version is **what the new file says**, not the merged result. So changes that were kept are still changes.
+- IDs are matched as today, without guessing. Decisions are not carried over, because their reason is in the old file.
+- The new version is a new UDM file with its own companion file. **Mappings stay on their version** until an architect moves them.
+- Without a companion file for the old version, it works as today, and the tab says that changes made by hand are not kept.
+
+## 21. Two ways to export
+
+```text
+Export   (•) Updated original: XSD, 2 files
+         ( ) Another format   [JSON Schema 2020-12 ▾]
+```
+
+| | **Updated original** | **Another format** |
+| --- | --- | --- |
+| Base | The text of the original | UDM |
+| Contains | Everything, all files | What UDM can say, and what was chosen as the start |
+| Version | The one of the original, such as draft 7 or OpenAPI 2.0 | The newest |
+| Report | What was changed, conflicts, consequences | As today. **New:** also what the original has and UDM does not |
+| In the file | No mark | "Generated from…" |
+| Offered for | Schemas with an original | Every schema |
+
+- **One never replaces the other.** If the updated original is not possible, it stays chosen, with the reason, and the button does not work. The other way is only taken if the architect chooses it.
+- A schema without an original has only the second one, without the choice.
+- The second list also has the format of the original, as "XSD, made new from UDM". It is for somebody who wants a simple file from one definition. Its text says that the original is not used.
+- The files have different names: `orders.xsd` as in the original, and `orders-1.1.generated.xsd`.
+
+```text
+┌ Export: Orders 1.1 ──────────────────────────────────────────────┐
+│ (•) Updated original: XSD, 2 files, 1 changed                    │
+│ ( ) Another format                                               │
+├──────────────────────────────────────────────────────────────────┤
+│ orders.xsd                          [x] Only what changed        │
+│   41 - <xs:element name="Qty" type="ord:Quantity"/>              │
+│   41 + <xs:element name="Quantity" type="ord:Quantity"/>         │
+│  226 - <xs:field xpath="ord:Qty"/>                               │
+│  226 + <xs:field xpath="ord:Quantity"/>                          │
+├──────────────────────────────────────────────────────────────────┤
+│ 2 changes · 1 conflict · everything else is not touched          │
+│ ▾ Conflict: 1                                                    │
+│     Order / discount is a text now. The original allows only     │
+│     2 digits after the point.                                    │
+│     [Take the rule out]  [Undo my change]                        │
+│ ▾ Updated: 2                                                     │
+│     Order / Quantity was renamed. The rule "UniqueLine" too.     │
+│ [Save a copy]   Decide 1 conflict first                          │
+└──────────────────────────────────────────────────────────────────┘
+```
+
+**Several files.** One file is saved as today. Several are saved as one `.zip`, with the folders of the original, so that the references work. A small writer without compression is enough, and needs no library.
+
+## 22. What is guaranteed
+
+| | Guarantee |
+| --- | --- |
+| **Nothing was changed** | The files are the originals, byte for byte. They are copied |
+| **Something was changed** | Outside of the planned places, the text is the same. Every planned place, and everything that is known to depend on it, is in the report |
+| **Something cannot be established** | It is a conflict or unsupported, and nothing is exported before it is decided |
+
+**What we do not say:** that the original and the result mean the same. A file that can be read, or that a validator accepts, is no proof of that. Two tests show it:
+
+- After a rename, an `xs:unique` rule had no effect any more. The XSD was valid.
+- `xmllint` accepted two XSDs that break a rule of the standard: two elements with one name but different types in one sequence, and a restriction that no longer fits its base.
+
+Also not guaranteed: that the original was correct; that systems which use the schema can work with the result; that an unknown keyword still makes sense after a change; the encoding of a changed file (it becomes UTF-8, and the report says so); the spacing of new text.
+
+### How an export is checked
+
+Each export checks itself before it can be saved. Each step has another question:
+
+| Step | Question | If the answer is no |
+| --- | --- | --- |
+| 1. **Untouched text** | Are all differences to the original inside the planned places? | Defect: refused |
+| 2. **Changed declarations** | Read again: does each changed declaration say what was planned, and nothing else? Are all others equal, part by part? | Defect: refused |
+| 3. **What depends on it** | Is each thing that refers to a changed declaration, or that has its name, understood? That means references, keys, conditions, discriminators, derived types and alternatives | Conflict |
+| 4. **Rules of the format** | Is the result allowed? See below | Conflict, with the rule |
+| 5. **UDM** | Imported again: is it the UDM of the architect, except for what was approximated from the start or decided? | Defect: refused |
+
+**Dependencies are found by a list of known constructs.** For each format, the list says which parts can refer to a name, a type or a place. A construct that is not in the list, and that stands around or beside the change, counts as "not established". So an unknown rule is a question, not a silence. An unknown keyword that only contains the same word far away is a note.
+
+**Rules of the format.** The browser has no validator for XSD. So the application checks what a change can break:
+
+| Format | Checked in the application |
+| --- | --- |
+| All | References lead somewhere. Names are there only once. A default and allowed values fit their type |
+| JSON Schema, OpenAPI | The keyword exists in this draft and has a value of the right kind. The path parameters of an operation are complete |
+| XSD | A limit fits its type, and is not looser than the one of the base. Elements with the same name in one content have the same type. It is always clear which element of the schema a message element belongs to. A key that is referred to exists. A type is not left empty by a removed choice |
+
+In the tests, `xmllint` and `@hyperjump/json-schema` are used in addition. If the application itself should have a complete validator later, that is a new library and a decision of its own.
+
+The check costs about one more import. 5,000 types took 0.6 seconds.
+
+## 23. Each format
+
+### JSON Schema
+
+| Part | In the updated original |
+| --- | --- |
+| All drafts | Kept. New rules are written in the way of the draft, such as `exclusiveMinimum` in draft 4 |
+| `$ref`, `$defs`, anchors, recursion | Kept. After a rename, references by path are updated. Those by anchor need no change |
+| `allOf` | Fields and limits can be changed at their owners |
+| `oneOf`, `anyOf` that UDM can say | Fields can be changed. The structure is for reading at first |
+| `oneOf`, `anyOf` that became one object | The same. A field that is in several alternatives is changed in all of them |
+| `additionalProperties` as a schema, `patternProperties`, `if`, `not` | For reading. Checked for names of fields |
+| Unknown keywords | Kept. Names in them are reported |
+| Keywords beside `$ref` in drafts 4 to 7 | They have no effect, and stay so. A new limit goes into an `allOf` around the reference |
+
+### OpenAPI
+
+| Part | In the updated original |
+| --- | --- |
+| 2.0, 3.0, 3.1 | Each stays what it is |
+| Paths, operations, security, servers, examples, extensions | Kept |
+| Schemas in components, requests, responses and headers | Can be changed |
+| Parameters | One UDM definition comes from several parameters. Name, required, type and limits can be changed. Adding one is for later |
+| Shared parameters and responses | A shared place, see [section 18](#18-links-between-udm-and-the-original) |
+| Content in JSON and in XML | Only the one that was read is linked. If the other has its own schema, the report says that it was not changed |
+| YAML | Changed in place, except for the cases in [section 28](#28-where-a-small-change-is-safe) |
+| **Interfaces of an integration** | They are a copy. A new address or method in the integration does **not** go into the export at first. The tab says so |
+
+If parts of one OpenAPI file were imported as two schemas, each export contains only the changes of its own schema. The report names the other schema.
+
+### XSD
+
+| Part | In the updated original |
+| --- | --- |
+| Namespaces, prefixes, includes, imports | Kept. New references use the prefix that the file has for the namespace |
+| Global and local elements, types with and without names | Can be changed |
+| Order of elements | Kept. A new element comes after the one that it follows in UDM |
+| Extension | A field is changed where it is declared. If that is the base type, it is a shared place |
+| Restriction of a complex type | It repeats the fields of its base. **For reading at first:** both have to change together |
+| Groups, attribute groups | Shared places |
+| Choice | Fields can be changed. The structure is for reading at first |
+| Keys and uniqueness | Simple paths are updated. Others are a conflict. This is needed for the first version, because a rename would otherwise switch a rule off without a message |
+| Mixed content, wildcards, `xsi:type`, substitution | Kept, for reading |
+| Changing a namespace | Not at first. A separate function, see [section 19](#19-three-kinds-of-information) |
+| `xs:redefine`, `xs:override` | Cannot be imported today |
+
+## 24. In the application
+
+No new editor and no new kind of tab. What is added:
+
+| Where | What |
+| --- | --- |
+| **About this schema** | "Imported from orders.xsd (XSD). 3 changes since then." The files that belong together, the decisions, and **Compare with the original** as today. For XSD, the namespaces, for reading |
+| **Properties of a field or definition** | One more section, "In the original", closed at first, with the number of entries |
+| **Tree** | A conflict has the sign that a warning has today, with the text in Properties |
+| **Export** | The [two ways](#21-two-ways-to-export), and the report with the new groups |
+
+```text
+┌ Properties ──────────────────────────┐
+│ Quantity                             │
+│ Name       [Quantity              ]  │
+│ Type       [integer             ▾]   │
+│ Maximum    [100                   ]  │
+│ ▾ In the original (JSON Schema)   3  │
+│   Multiple of   [5                ]  │
+│   Used by a condition      line 48   │
+│   x-index                  line 31   │
+│   Comes from "Line", which "Return"  │
+│   uses too                           │
+└──────────────────────────────────────┘
+```
+
+- An entry that cannot be edited is a text, not a grey field. Its line number opens the original.
+- A value that differs from the original has "Original: 5" below it, with **Take back**.
+- Without an original, the section is not there.
+- Conflicts are looked for in the background after a change. Editing never waits for it.
+- Everything works with the keyboard, and nothing is said only by a colour.
+
+## 25. Tests of part 2
+
+| Test | How it is judged |
+| --- | --- |
+| Export without a change, for every test file of all formats | Same bytes |
+| **Random schema, one random change** | The self-check. And messages: an independent validator (`xmllint`, `@hyperjump/json-schema`) has to give the same answer with the original and the export, except where the change says otherwise |
+| Each row of "What each change does", for each format | Expected text and expected report |
+| **A change and its opposite** | Same bytes as the original |
+| Rename a field that a key, a condition, a discriminator or an unknown keyword names | Updated, conflict or note. The duplicates from the experiment are still refused |
+| Shared places: base type, group, `allOf`, a type that was not imported | The question comes, and both answers work |
+| Recursion, several files, the same name in two namespaces | The right file changes, the others keep their bytes |
+| An invented keyword in every place, with each change | It is still there |
+| Damage: companion file missing, broken, or for another document; original changed by one byte | No updated original, with a reason. Everything else works |
+| A converter that reads differently, simulated | No change that nobody made |
+| What the import approximated, exported without touching it | The original rule is still there |
+| The updated original is not possible | It is refused, and nothing else is made |
+| Two elements with one name and different types; a restriction that no longer fits | Our own check finds it, because `xmllint` does not |
+| Undo, redo, save, reopen; a change in a text editor | Same export |
+| A newer version: each row of the table in section 20 | |
+| UDM and BMDL files from today | Unchanged, same findings of the checker |
+| Large files | 25 MB within the limit of 60 seconds, without blocking the window |
+
+To check the self-check, some tests damage the result on purpose, and it has to notice.
+
+## 26. Phases of part 2
+
+| Phase | Contents | Done when |
+| --- | --- | --- |
+| **A. Foundation** | See below | See below |
+| **B. JSON Schema** | Owners, changes in the text, shared places, conflicts, decisions, the check of an export | All rows of [section 20](#20-changes-and-conflicts) for JSON Schema. 1,000 random changes, and the validator disagrees only where the report says so |
+| **C. In the original** | The section in Properties, the first editable properties, signs in the tree | Each property can be edited, taken back, undone, saved and exported. Both themes, and with the keyboard |
+| **D. OpenAPI** | 2.0, 3.0, 3.1, YAML in place, parameters | As B. Paths, security and extensions are unchanged after every change |
+| **E. XSD** | Changes in the text, keys, inheritance, several files, digits | As B, with `xmllint` and our own checks. The two example files with one change of each kind |
+| **F. Versions and other formats** | The comparison of three states; what the original has is in the report for another format; all tests again | Each row of the version table. No mapping changes |
+| **Later** | Changing a namespace | Needs a design of its own |
+
+Each phase ends with a report and a review. B has the most risk. If its review shows that the approach does not work well enough, D and E are not started, and A is still useful.
+
+### Phase A, the first checkpoint
+
+It changes no text of a schema yet. So it cannot damage one, and it tests what everything else needs: the links and the imported state.
+
+| Step | Contents | Accepted when |
+| --- | --- | --- |
+| **A1. Format** | `source.links`, the companion file with its own version, descriptions of both, checker warnings | The example files and all UDM and BMDL files from today give the same findings. A missing, broken or wrong companion file gives a warning, never an error in a mapping |
+| **A2. Imported state and links** | The three converters say where each field and definition comes from. An import writes the companion file, in one step with the rest | **Every** field and definition of all test files and 1,000 random schemas has a place, and at this place the original has its name. Shared places are recognised |
+| **A3. Finding changes** | UDM now against the imported state. **About this schema** says "3 changes since the import" and lists them | Directly after an import: no change, for every test file, also where the import approximated. Each kind of change in the editor and in a text editor is found. A change and its opposite: none |
+| **A4. Schemas from today** | **Connect with the original** | The examples can be connected. What is not certain is asked |
+| **A5. Updated original, without changes** | The two ways to export, several files as `.zip` | All files come back byte for byte. With changes, it is refused with "not possible yet", and nothing else is made |
+
+Also in A: YAML files with merge keys (`<<`). Today, the import takes `<<` for the name of a field, and its content is not understood. It should be read as what it means, or refused.
+
+**Not part of phase A:** changing text, owners of facts, conflicts, new properties, newer versions.
+
+### Clarifications before phase B
+
+Phase A was approved on 2026-12-25, with these additions.
+
+| | Clarification |
+| --- | --- |
+| **Goal of phase B** | An export of a JSON Schema that keeps its source, with the changes that are supported. A new name, type, "required" or limit in UDM changes the declaration it came from. Unrelated keywords, references, spacing, and comments where a file can have them, stay. A change that is not supported, or that is in conflict, stays blocked, with a clear reason |
+| **Order of fields** | The order in UDM has no meaning for an export into an XSD. The order of the original stays, until a function is designed for changing it. An `xs:sequence` is never changed because fields have another order in UDM |
+| **Tests and other files** | Tests must not depend on files in the folder that do not belong to the project. The correction is separate from import and export |
+| **More tests** | More tests of the links for OpenAPI, in the OpenAPI phase. Real schema files and other browsers are needed before the whole function counts as complete |
+| **When to stop** | Before anything new in a canonical format, and before conflicts are decided in another way than described here |
+
+### What phase A has
+
+| Part | What it does | Where |
+| --- | --- | --- |
+| Companion file | Made, read and checked. A long description is a checksum | `companion.ts` |
+| Links | All three converters note the places while they read | `jsonRead.ts`, `openapi.ts`, `xsdRead.ts` |
+| Changes | UDM now against the imported state, with the comparison that newer versions use. An ID that is still there is the same thing | `changesSince` in `companion.ts` |
+| Connect | The import tab, with other words | `connectedSchema` in `create.ts`, `ImportView.vue` |
+| Export | Two ways, and a `.zip` for several files | `ExportView.vue`, `zip.ts` |
+| Checksums | SHA-256, written here, because the one of the browser is not there on every page | `sha256.ts` |
+| Merge keys | Read as what they stand for. `"<<"` in quotes is still a name | `read.ts` |
+
+**Decided while building:**
+
+- **An original is read again as bytes for an export.** The application only keeps the text of a file in the folder, and a text does not say in which encoding it was written.
+- **"Sensitive" is a change that does not concern the original**, because no other format has it. It is listed as "only in UDM", and does not prevent the export.
+- **The order of fields is not a change.** UDM says nothing about it.
+- **Another version number in Properties goes into the companion file too**, as one step. In a text editor it does not, and the checker warns.
+- **A companion file that is there is never overwritten**, because it can be from a newer application. A new one gets another name.
+- **A type of XSD itself has no place**, such as `xs:positiveInteger`. It is in no file.
+- **After an import of a newer version, a description that was kept counts as a change.** The new file does not say it.
+- **An example or another schema without an original can be connected too.** The architect chooses the file, and it is kept from then on.
+
+**How it was tested**
+
+| Test | Result |
+| --- | --- |
+| All sample files, both examples, 1,000 random JSON Schemas and 1,000 random XSDs | Every field and definition has a place, the place is there and has its name, and nothing counts as changed after the import |
+| Each kind of change in the editor, and the opposite | Found, and gone again |
+| Changes in a text editor, also other IDs and another order | Found, or rightly no change |
+| Companion file missing, broken, newer, for another schema, and 2,000 random damages | A reason, no failure, and the schema works |
+| Export after an import, after saving, and after reading the folder again, also UTF-16 with a mark at the start | Same bytes. Another program reads the `.zip` |
+| 5,000 types with 50,000 fields | Compared in less than 3 seconds |
+
+**Limits**
+
+- The random OpenAPI files of the other tests are not used here. OpenAPI is tested with the sample and with small files.
+- Not tested with real files of a project, in Firefox or Safari, or with a real folder on a disk.
+- A field that was removed and added again with the same name counts as the same field.
+
+**Not part of part 2:** a full editor for XSD or OpenAPI; changing inheritance, choices or keys here; interfaces of an integration in an OpenAPI export; merging changes of several schemas into one original; downloads; checking whether a change breaks other systems.
+
+## 27. Decisions for part 2
+
+| | Decision | State |
+| --- | --- | --- |
+| 1 | The text of the original is changed in small places. A structure is only made in memory | **Approved** |
+| 2 | A companion file `*.source.json` with its own version, and one small reference in UDM | **Approved.** The name `source.links` and the contents in [section 17](#17-what-is-stored) are my proposal |
+| 3 | The imported state is stored | **Approved.** As the facts, not as checksums: **approved** |
+| 4 | An export that cannot be shown to be safe is refused. No claim that both files mean the same | **Approved** |
+| 5 | Shared places: for all, only here if it is safe, or cancel | **Approved.** The table of what is safe is my proposal |
+| 6 | Newer versions compare three states. Mappings stay | **Approved** |
+| 7 | First editable properties: those of JSON Schema and OpenAPI, and digits for XSD. Namespaces are only shown | **Approved** |
+| 8 | Two ways to export, and never one instead of the other | **Approved** |
+| 9 | Several files are saved as one `.zip`, with a small writer of our own | **Approved** |
+| 10 | Interfaces of an integration are not written into an OpenAPI export at first | **Approved** |
+| 11 | Merge keys in YAML are read as what they mean. This changes today's import | **Approved** |
+| 12 | Phase A as described, with its five steps | **Approved** |
+
+## 28. Where a small change is safe
+
+Tested outside of the project, with small programs for the changes. Each result was read again and compared with what the change should do.
+
+| Format | Random changes | Right | Wrong | Refused |
+| --- | --- | --- | --- | --- |
+| JSON, four ways of writing it (one line, spaces, tabs with Windows line ends, unusual spaces) | 17,807 | 17,807 | 0 | 0 |
+| YAML, with comments, inline and in blocks, three kinds of quotes, both line ends | 11,331 | 10,682 | 0 | 649 |
+| XSD: the two examples and random ones, both line ends | 8,999 | 8,999 | 0 | 0 |
+
+- JSON was changed with the functions that the application already has. Replacing one entry of a list is missing there, and has to be added.
+- Of the 649 for YAML, 634 were the last entry of a block, which the small program did not try. In the other 15, the program made a wrong text, and **reading it again found all of them.** This is why the check is part of every export.
+- This shows that text can be changed safely. It does not show that the right place is chosen. That is what phase B has to prove.
+- Copies of shared types, keys, limits and changed bases were tried one by one, with `xmllint` and `@hyperjump/json-schema`.
+- **Not tried yet, only thought through:** definitions that move, references across several files, prefixes with two meanings, and changed encodings.
+
+### Safe
+
+| Construct | Note |
+| --- | --- |
+| Nested objects and lists, any depth and spacing | |
+| Long numbers, unusual spellings, signs written as `\u…` | Not touched, because they are not read and written again |
+| References by path, also in other files | Found in the structure. Names with `/`, `~` or spaces are written in the way of the format |
+| XSD attributes over several lines, with both kinds of quotes | |
+| `<xs:element …/>` that needs content | It is opened, and keeps its attributes |
+| Comments beside a value | Stay. A comment above something that is removed stays too, and can be misleading. The preview shows it |
+
+### Safe only with more work
+
+| Construct | What is needed |
+| --- | --- |
+| YAML: the last entry of a block is removed | The empty block becomes `{}` or `[]` |
+| YAML: a block is replaced by a single value, or a key has no value | The line has to be made new |
+| YAML: folded or literal text | Becomes a text in quotes if it is changed |
+| XSD: a prefix | The same namespace can have another prefix in each file, and a prefix can mean something else further inside. The one that is valid at this place is used. If there is none, it is a conflict |
+| XSD: the type of an element is replaced by one inside it | The attribute goes and the content comes, as one change |
+| A definition gets a name and moves | References that lead into it, or from it to somewhere near, have to be corrected |
+| A file without a namespace that others include | It takes the namespace of each file that includes it, so it is a shared place |
+
+### Not possible as a small change, or not safe
+
+| Construct | Why | What happens |
+| --- | --- | --- |
+| YAML anchor or alias at the changed place | One text stands for several places | Conflict: for all, or cancel |
+| YAML merge key (`<<`) at the changed place | The value comes from somewhere else | Unsupported at first |
+| YAML with several documents | Not read today | Refused at the import, as today |
+| References that depend on the way (`$dynamicRef`, `$recursiveRef`) | The target is not fixed | Refused at the import, as today |
+| `$id` or `$anchor` is changed or copied | Others can use it from outside | Unsupported |
+| The base type is changed for one derived type only | It would no longer be its base | Not offered |
+| A complex type that restricts another one | Both have to change together, and `xmllint` does not find mistakes | Unsupported at first |
+| A new optional element beside `xs:any` | It is no longer clear what an element belongs to. The XSD is invalid | Conflict |
+| Two elements with one name, and only one gets another type | Forbidden by XSD | Conflict: both, or cancel |
+| Paths in keys with `//`, `*` or alternatives (`\|`) | It is not certain which elements are meant | Conflict |
+| XSD with entities of its own (`<!ENTITY`) | What is read is not what is in the text | Refused at the import, as today |
+| Text in another encoding | New signs may not exist in it | The file becomes UTF-8, and its first line is corrected |
+| `x-` keywords and texts that contain a name | Nobody can know what is meant | Not touched, with a note |
+| Changes in alternatives that became one object | UDM no longer knows which alternative is meant | Fields that are the same in all: updated. Otherwise unsupported |
+
+## 29. Open risks
+
+| Risk | What it means | What we do |
+| --- | --- | --- |
+| **A dependency that we do not know** | A rule could lose its effect without a message, like the `xs:unique` in the test | A list of known constructs per format; everything else near a change is a question; tests with messages. The risk gets smaller, not zero |
+| **Too many questions** | If too much counts as "not established", architects confirm without reading | Measured in phase B with real files. If a normal rename asks more than it should, the list is improved before OpenAPI starts |
+| **No complete XSD validator in the application** | Some invalid files could be exported | Our own checks for what a change can break, and `xmllint` in the tests, which misses things too |
+| **No real files** | The project has two real XSDs, and no real JSON Schema or OpenAPI file. The random ones only contain what we thought of | A few real files are needed before the end of phase B |
+| **Links that are wrong** | The right change would be made at the wrong place | Phase A tests each link. The check of an export would find it as well |
+| **The companion file is large** | For very large schemas about as large as UDM. A pair of 5,000 types needs about 32 MB | Read only when needed. Its limit is that of UDM, 25 MB |
+| **Merging a change in Git** | Two people change the same schema: UDM can be merged, but `decisions` can be left over | A decision only counts for the value that it was made for |

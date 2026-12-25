@@ -63,6 +63,22 @@ if (process.argv.includes('--test')) {
   expect('error', 'syntax', /source: the path of an original .*: undefined/, from({ format: 'xsd' }));
   expect('error', 'syntax', /source: "format" must say which format it was/, from({ main: 'README.md' }));
   expect('error', 'syntax', /source: "others" must be a list/, from({ format: 'xsd', main: 'README.md', others: 'a.xsd' }));
+  // The links to an original. "companion" is what their file contains; without it, there is none.
+  const linked = (companion, links = 'links.source.json') => d => {
+    const { open, exists } = d, own = p => p === 'links.source.json';
+    d.udm[0].source = { format: 'xsd', main: 'README.md', links };
+    d.open = (p, base) => own(p) ? companion : open(p, base);
+    d.exists = (p, base) => own(p) ? companion !== undefined : exists(p, base);
+  };
+  const links = { sourceVersion: '0.1', document: 'udm_eshop_batch', version: '0.1', files: [{ path: 'README.md', sha256: '' }], imported: {} };
+  clean('a schema with links to its original', linked(links));
+  expect('warning', 'reference', /^udm_eshop_batch: the links to the original cannot be used: links\.source\.json does not exist/, linked());
+  expect('warning', 'reference', /cannot be used: the path must be relative and use "\/": \/a\.source\.json/, linked(links, '/a.source.json'));
+  expect('warning', 'reference', /links\.source\.json is not a file with links/, linked([]));
+  expect('warning', 'reference', /has the version 0\.2, which is not known here/, linked({ ...links, sourceVersion: '0.2' }));
+  expect('warning', 'reference', /is for udm_other 0\.1, not for udm_eshop_batch 0\.1/, linked({ ...links, document: 'udm_other' }));
+  expect('warning', 'reference', /links\.source\.json is not complete/, linked({ ...links, imported: undefined }));
+  expect('warning', 'reference', /is about other files than the originals/, linked({ ...links, files: [] }));
   expect('error', 'syntax', /^el_t_currency: "required" must be true or false/, d => { delete elem(d, 'el_t_currency').required; });
   expect('error', 'syntax', /^el_s_tier: "nullable" must be true or false/, d => { elem(d, 'el_s_tier').nullable = 'yes'; });
   clean('description and sensitive on a field', d => { Object.assign(elem(d, 'el_s_tier'), { description: 'Set by the loyalty programme', sensitive: false }); });

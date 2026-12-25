@@ -1,4 +1,5 @@
 import type { Definition, Element, ObjectType, Type } from '../formats';
+import { Origins } from './adapter';
 import { fileName } from '../project';
 import { step } from './read';
 import { Blocked, LIMITS, Look, Report, type Alternatives, type Place } from './report';
@@ -14,7 +15,7 @@ type Limits = Map<string, unknown>;
 interface Simple { builtin: string; limits: Limits; list?: boolean; of?: () => Type }
 interface Where { label: string; path: string; holder: string; udm: Place['udm']; depth: number }
 /** A field that can occur between min and max times. */
-interface Field { /** Its place in the order of the file. */ nr?: number; role: 'element' | 'attribute' | 'text'; name: string; uri: string; min: number; max: number; node: Node; file: File; /** Its descriptions in several alternatives. */ versions?: Field[]; choice?: Alternatives; /** For a text: what it is. */ simple?: (w: Where) => Type; /** For the names of XML itself. */ fixed?: Type }
+interface Field { /** Its place in the order of the file. */ nr?: number; role: 'element' | 'attribute' | 'text'; name: string; uri: string; min: number; max: number; node: Node; file: File; /** Its descriptions in several alternatives. */ versions?: Field[]; /** All other places that describe it. */ also?: { node: Node; file: File }[]; choice?: Alternatives; /** For a text: what it is. */ simple?: (w: Where) => Type; /** For the names of XML itself. */ fixed?: Type }
 interface Choice { required: boolean; options: Field[][] }
 /** What is in an object. A field is in "fields", or in one option of one choice. */
 interface Group { fields: Field[]; choices: Choice[] }
@@ -35,6 +36,7 @@ const equal = (a: Node, b: Node): boolean => a === b || (a.uri === b.uri && a.lo
   && Object.entries(a.attrs).every(([k, v]) => b.attrs[k] === v) && a.nodes.every((n, i) => equal(n, b.nodes[i])));
 
 export class XsdReader {
+  readonly origins = new Origins();
   private count = 0;
   private readonly definitions: Definition[] = [];
   private readonly byId = new Map<string, Definition>();
@@ -131,6 +133,8 @@ export class XsdReader {
     if (there !== undefined) return there;
     const name = this.free(wanted), d: Definition = { id: `def ${step(name)}`, name, type: { builtin: 'any' } }, udm = { definition: d.id };
     this.known.set(key, d.id);
+    // A type of XSD itself is in no file.
+    this.origins.link(d.id, place.external?.file === undefined ? [] : [{ file: place.external.file, pointer: place.external.pointer }]);
     if (name !== own) this.report.note({ outcome: 'approximated', code: 'renamed', text: `Two things are called "${own}". This one becomes "${name}".`, significant: false, ...place, at: name, udm });
     this.definitions.push(d); this.byId.set(d.id, d);
     this.open.push({ definition: d, place: { ...place, at: name, udm }, make });
@@ -480,7 +484,7 @@ export class XsdReader {
   /** The same field with several descriptions. */
   private together(fs: Field[], choice?: Alternatives): Field {
     const each = fs.flatMap(x => x.versions ?? [x]), different = each.filter((x, i) => !each.slice(0, i).some(y => y.node === x.node || (x.file === y.file && equal({ ...x.node, attrs: { ...x.node.attrs, minOccurs: '', maxOccurs: '', use: '' } }, { ...y.node, attrs: { ...y.node.attrs, minOccurs: '', maxOccurs: '', use: '' } }))));
-    return { ...fs[0], versions: different.length > 1 ? different : undefined, choice: choice ?? fs.find(x => x.choice)?.choice };
+    return { ...fs[0], also: fs.flatMap((x, i) => [...i ? [{ node: x.node, file: x.file }] : [], ...x.also ?? []]), versions: different.length > 1 ? different : undefined, choice: choice ?? fs.find(x => x.choice)?.choice };
   }
   /** Fields without the choices between them. */
   private loose(g: Group): Group { return { fields: [...g.fields, ...g.choices.flatMap(c => c.options.flat()).map(x => ({ ...x, min: 0 }))], choices: [] }; }
@@ -512,7 +516,7 @@ export class XsdReader {
     const common: Field[] = [];
     if (shared.length) {
       // What all alternatives have in the same way is not part of the choice.
-      for (const x of options[0]) { const each = options.map(o => o.find(y => same(x, y))); if (!empty && each.every(y => y && y.min === x.min && y.max === x.max && y.min > 0) && !this.together(each as Field[]).versions) common.push(x); }
+      for (const x of options[0]) { const each = options.map(o => o.find(y => same(x, y))); if (!empty && each.every(y => y && y.min === x.min && y.max === x.max && y.min > 0) && !this.together(each as Field[]).versions) common.push({ ...x, also: this.together(each as Field[]).also }); }
       const left = options.map(o => o.filter(x => !common.some(c => same(c, x))));
       if (left.flat().some((x, i, a) => a.some((y, j) => i !== j && same(x, y)))) {
         this.say(n, f, w, 'approximated', 'choice', `One of these is there: ${titles.join('; ')}. Their fields are in one object, and what only one of them requires is optional.`);
@@ -561,6 +565,10 @@ export class XsdReader {
       const label = `${w.label} / ${x.name}`, path = w.path + own, id = `el ${path}`, udm = { definition: w.holder, element: id };
       const e: Element = { id, name: x.name, role: x.role, required: x.min > 0, nullable: false, type: { builtin: 'any' } }, inner: Where = { label, path, holder: `def ${path}`, udm, depth: w.depth + 1 };
       elements.push(e); ids.set(x, id);
+      const places = [x, ...x.also ?? []], at = (inner: boolean) => places.map(p => ({ file: p.file.place, pointer: ((inner && child(p.node, 'complexType', 'simpleType')) || p.node).pointer }));
+      this.origins.link(id, at(false));
+      // A definition without a name belongs to this place. That it is a list is said at the element.
+      this.origins.link(inner.holder, at(x.max <= 1)); this.origins.link(`${inner.holder} item`, at(true));
       this.report.preserved++;
       if (twice) this.say(x.node, x.file, inner, 'approximated', 'same-field', `There is another "${x.name}" in another namespace. UDM does not keep namespaces, so both have the same name.`);
       this.report.attempt(this.at(x.node, x.file, inner), () => { this.fill(e, x, inner); });

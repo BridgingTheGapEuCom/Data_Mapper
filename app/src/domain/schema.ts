@@ -153,7 +153,7 @@ export class SchemaModel {
 export function checkSchema(project: Project, path: string): Finding[] {
   const name = fileName(path);
   try {
-    return [...check(open('', { parse: f => f === name ? project.source.parse(path) : undefined, exists: f => f === name || project.source.exists(join(folderOf(path), f)), list: f => f === '' ? [{ name, folder: false }] : [] }))];
+    return [...check(open('', { parse: f => f === name ? project.source.parse(path) : /\.json$/i.test(f) ? project.source.parse(join(folderOf(path), f)) : undefined, exists: f => f === name || project.source.exists(join(folderOf(path), f)), list: f => f === '' ? [{ name, folder: false }] : [] }))];
   } catch (e) {
     return [{ severity: 'error', rule: 'syntax', message: `The check stopped: ${(e as Error).message}`, at: {} }];
   }

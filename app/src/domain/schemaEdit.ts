@@ -1,7 +1,8 @@
 import type { JSONPath } from 'jsonc-parser';
 import { listed, many, Refusal, refuse, Text, words, type Change, type FileEdit } from './change';
+import { readCompanion } from './convert/companion';
 import type { Definition, Element, Type, UdmDocument } from './formats';
-import { folderOf, mappingsOf, Schemas, type Project } from './project';
+import { folderOf, linksOf, mappingsOf, Schemas, type Project } from './project';
 import { elementName, SchemaModel, type Item } from './schema';
 
 // Changes to a schema.
@@ -91,11 +92,21 @@ export class SchemaEditor {
 
   // ---- the schema, fields and definitions ----
 
+  /** The file with the links names the version too. It goes along, if it was the right one. */
+  private links(version: string): { path: string; text: string } | undefined {
+    const { doc } = this.model, [path] = linksOf({ path: this.path, doc }) ?? [], c = path === undefined ? undefined : this.project.source.parse(path);
+    if (path === undefined || c === undefined || 'problem' in readCompanion(c, doc)) return undefined;
+    const text = new Text<object>(this.project.files.get(path)!.text!);
+    text.put([], 'version', version, []);
+    return { path, text: text.text };
+  }
   setDocument(key: 'name' | 'version', value: string): Change {
     if (key === 'version' && !value.trim()) return { refused: 'A schema needs a version' };
     const users = key === 'version' && value !== this.model.doc.version ? this.usersOf() : [];
-    return this.make(`change of the ${key} of the schema`, d => d.put([], key, value.trim() || undefined, ORDER.document),
+    const c = this.make(`change of the ${key} of the schema`, d => d.put([], key, value.trim() || undefined, ORDER.document),
       users.length ? { text: `Version ${this.model.doc.version} is used by ${listed(users)}. ${users.length === 1 ? 'It' : 'They'} will not find this schema until the version there is changed too.`, answer: 'Change the version' } : undefined);
+    const links = key === 'version' && 'edit' in c ? this.links(value.trim()) : undefined;
+    return links && 'edit' in c ? { edit: { ...c.edit, also: [links] } } : c;
   }
   /** Sets a property of a field. No value takes the property out of the file. */
   setField(id: string, key: 'name' | 'description' | 'role' | 'required' | 'nullable' | 'sensitive' | 'default', value: unknown): Change {

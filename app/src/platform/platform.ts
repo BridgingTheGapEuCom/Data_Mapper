@@ -18,6 +18,8 @@ export interface ProjectFolder {
   origin: 'folder' | 'import' | 'examples';
   /** Reads the files again each time, so the project can be reloaded. */
   read(): Promise<ProjectFile[]>;
+  /** A file exactly as it is, whatever its size. Nothing if it is not there. The text of a file does not say how it was written. */
+  bytes(path: string): Promise<Uint8Array | undefined>;
   /** Writes only if the file still has the expected text (no text: only if it does not exist). Bytes are written as they are. Not there when files cannot be changed. */
   write?(path: string, content: Content, expected?: string): Promise<Written>;
 }
@@ -30,7 +32,7 @@ export interface Platform {
   /** Schema files from anywhere, or all of a folder. Nothing is returned when the user cancels. */
   chooseSchemas: (folder: boolean) => Promise<Chosen[] | undefined>;
   /** Gives a file to the user, outside of the project. */
-  download: (name: string, text: string) => void;
+  download: (name: string, content: Content) => void;
   /** Conversions in the background. */
   convert: typeof convert;
   openExamples: () => Promise<ProjectFolder>;
@@ -48,5 +50,5 @@ export const schemaFile = (path: string) => /\.(json|ya?ml|xsd)$/i.test(path) &&
 export const readFile = async (path: string, file: File): Promise<ProjectFile> => ({
   path,
   // Only a file that is never written back is read in the encoding that it names.
-  ...file.size <= (path.endsWith('.udm.json') ? LARGE_SCHEMA : LARGE) && { text: /\.json$/i.test(path) ? await file.text() : readable(new Uint8Array(await file.arrayBuffer())) },
+  ...file.size <= (/\.(udm|source)\.json$/.test(path) ? LARGE_SCHEMA : LARGE) && { text: /\.json$/i.test(path) ? await file.text() : readable(new Uint8Array(await file.arrayBuffer())) },
 });

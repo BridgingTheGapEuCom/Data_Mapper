@@ -13,7 +13,15 @@ export interface Operation {
   key: string; name: string; method: string; address: string;
   messages: { kind: 'request' | 'response' | 'error'; status?: string; description?: string; parts: { kind: string; definition: string }[] }[];
 }
-export interface Found { definitions: Definition[]; /** The ones that were chosen. */ operations?: Operation[] }
+/** Where each field and definition was read from, by its ID: a file and a pointer in it. */
+export class Origins extends Map<string, { file: string; pointer: string }[]> {
+  link(id: string, places: { file: string; pointer: string }[]) {
+    const all = this.get(id) ?? [];
+    for (const p of places) if (!all.some(x => x.file === p.file && x.pointer === p.pointer)) all.push({ file: p.file, pointer: p.pointer });
+    this.set(id, all);
+  }
+}
+export interface Found { definitions: Definition[]; origins: Origins; /** The ones that were chosen. */ operations?: Operation[] }
 
 /** What the architect has decided for a file. */
 export interface Decisions { version?: string; picked: Record<string, number> }

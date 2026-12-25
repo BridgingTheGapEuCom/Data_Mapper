@@ -6,11 +6,12 @@ import type { Comparison, Thing } from '../../domain/convert/versions';
 import type { SchemaUser } from '../../domain/schemaUse';
 import Icon from '../Icon.vue';
 
-const { comparison, title, used, users, decided, fixed } = defineProps<{
+const { comparison, title, used, users, decided, fixed, connecting } = defineProps<{
   comparison: Comparison; title: string;
   /** How many mappings and integrations use an ID, and which ones. */ used: Map<string, SchemaUser[]>; users: (id: string) => SchemaUser[];
   /** What was decided, in words. */ decided: { id: string; was: string; now: string }[];
   /** Only to look at. */ fixed?: boolean;
+  /** The other side is the original that the schema was made from, and not something new. */ connecting?: boolean;
 }>();
 const emit = defineEmits<{ decide: [id: string, now: string | undefined]; user: [user: SchemaUser] }>();
 
@@ -19,9 +20,9 @@ const MANY = 200, FEW = 30, root = useTemplateRef('root'), asked = ref<string>()
 const gone = computed(() => comparison.gone.filter(t => !t.inside || used.has(t.id))), rest = computed(() => comparison.gone.length - gone.value.length);
 const groups = computed(() => [
   { key: 'unclear', title: 'Unclear', text: 'there are several with this name', list: comparison.unclear as Thing[], ask: true, more: 0 },
-  { key: 'gone', title: fixed ? 'Only in the original' : 'Gone', text: fixed ? '' : 'not in the new version', list: gone.value as Thing[], ask: true, more: rest.value },
-  { key: 'different', title: 'Different', text: '', list: comparison.different as (Thing & { text?: string; moved?: boolean })[], ask: false, more: 0 },
-  { key: 'added', title: fixed ? 'Only in the schema' : 'New', text: '', list: comparison.added as Thing[], ask: false, more: 0 },
+  { key: 'gone', title: connecting ? 'Only in the schema' : fixed ? 'Only in the original' : 'Gone', text: connecting ? 'counts as added after the import' : fixed ? '' : 'not in the new version', list: gone.value as Thing[], ask: true, more: rest.value },
+  { key: 'different', title: 'Different', text: connecting ? 'counts as changed after the import' : '', list: comparison.different as (Thing & { text?: string; moved?: boolean })[], ask: false, more: 0 },
+  { key: 'added', title: connecting ? 'Only in the original' : fixed ? 'Only in the schema' : 'New', text: connecting ? 'counts as removed after the import' : '', list: comparison.added as Thing[], ask: false, more: 0 },
 ].filter(g => g.list.length || g.more));
 const summary = computed(() => [`${comparison.unchanged.toLocaleString('en')} unchanged`, ...groups.value.filter(g => g.list.length).map(g => `${g.list.length.toLocaleString('en')} ${g.title.toLowerCase()}`)].join(' · '));
 const options = computed(() => { const of = [...comparison.unclear, ...comparison.gone].find(t => t.id === asked.value), f = filter.value.trim().toLowerCase(); return of ? comparison.free.filter(t => t.kind === of.kind && t.at.toLowerCase().includes(f)) : []; });
@@ -31,6 +32,7 @@ const focus = async (selector: string) => { await nextTick(); root.value?.queryS
 function ask(t: Thing) { asked.value = t.id; filter.value = ''; void focus('.ask input, .ask select'); }
 function stop() { const id = asked.value; asked.value = undefined; void focus(`[data-ask="${CSS.escape(id ?? '')}"]`); }
 function decide(id: string, now: string | undefined) { if (now === '') return; asked.value = undefined; emit('decide', id, now); void focus(now ? `[data-back="${CSS.escape(id)}"]` : `[data-ask="${CSS.escape(id)}"], summary`); }
+const word = computed(() => connecting ? 'comes from' : 'is now');
 const usedText = (n: number) => `used by ${n}`;
 </script>
 <template>
@@ -38,25 +40,25 @@ const usedText = (n: number) => `used by ${n}`;
     <h2>{{ title }}</h2>
     <p>{{ summary }}</p>
     <details v-if="decided.length" open>
-      <summary><Icon name="chevron" /><strong>Decided: {{ decided.length }}</strong><span class="muted">keeps the ID that mappings use</span></summary>
-      <ul><li v-for="d in decided" :key="d.id">{{ d.was }} <span class="muted">is now</span> {{ d.now }} <button class="bordered" :data-back="d.id" :aria-label="`Take back: ${d.was} is now ${d.now}`" @click="decide(d.id, undefined)">Take back</button></li></ul>
+      <summary><Icon name="chevron" /><strong>Decided: {{ decided.length }}</strong><span v-if="!connecting" class="muted">keeps the ID that mappings use</span></summary>
+      <ul><li v-for="d in decided" :key="d.id">{{ d.was }} <span class="muted">{{ word }}</span> {{ d.now }} <button class="bordered" :data-back="d.id" :aria-label="`Take back: ${d.was} ${word} ${d.now}`" @click="decide(d.id, undefined)">Take back</button></li></ul>
     </details>
     <details v-for="g in groups" :key="g.key" :open="g.key === 'unclear' || g.list.length <= 20 || undefined">
       <summary><Icon name="chevron" /><strong :class="{ warn: g.ask && !fixed }">{{ g.title }}: {{ g.list.length.toLocaleString('en') }}</strong><span class="muted">{{ g.text }}</span></summary>
       <ul>
         <li v-for="t in g.list.slice(0, MANY)" :key="t.id">
           {{ t.at }}<template v-if="'text' in t">: {{ t.text }}</template>
-          <template v-if="g.key !== 'added' && !fixed">
+          <template v-if="g.key !== 'added' && !fixed && !connecting">
             {{ ' ' }}<button v-if="used.get(t.id)" class="link" :aria-expanded="opened === t.id" :aria-label="`${t.at}, ${usedText(used.get(t.id)!.length)}`" @click="opened = opened === t.id ? undefined : t.id">{{ usedText(used.get(t.id)!.length) }}</button><span v-else class="muted">– no mapping names it</span>
           </template>
           <template v-if="g.ask && !fixed">
             {{ ' ' }}<span v-if="asked === t.id" class="ask" @keydown.esc.stop="stop">
               <input v-if="long" v-model="filter" type="search" placeholder="Filter" :aria-label="`Filter what ${t.at} is now`" />
-              <select :aria-label="`What ${t.at} is now`" @change="decide(t.id, ($event.target as HTMLSelectElement).value)"><option value="">Choose what it is now</option><option v-for="o in options.slice(0, 500)" :key="o.id" :value="o.id">{{ o.at }}</option></select>
+              <select :aria-label="connecting ? `What ${t.at} comes from` : `What ${t.at} is now`" @change="decide(t.id, ($event.target as HTMLSelectElement).value)"><option value="">{{ connecting ? 'Choose what it comes from' : 'Choose what it is now' }}</option><option v-for="o in options.slice(0, 500)" :key="o.id" :value="o.id">{{ o.at }}</option></select>
               <span v-if="options.length > 500" class="muted">and {{ (options.length - 500).toLocaleString('en') }} more. Use the filter.</span>
               <button class="bordered" @click="stop">Cancel</button>
             </span>
-            <button v-else-if="possible(t)" class="bordered" :data-ask="t.id" :aria-label="`${t.at} is now…`" @click="ask(t)">Is now…</button>
+            <button v-else-if="possible(t)" class="bordered" :data-ask="t.id" :aria-label="`${t.at} ${word}…`" @click="ask(t)">{{ connecting ? 'Comes from…' : 'Is now…' }}</button>
           </template>
           <ul v-if="opened === t.id" :aria-label="`What uses ${t.at}`"><li v-for="(u, i) in users(t.id)" :key="i"><button class="link" @click="emit('user', u)">{{ u.name }}</button> {{ u.text }}</li></ul>
         </li>

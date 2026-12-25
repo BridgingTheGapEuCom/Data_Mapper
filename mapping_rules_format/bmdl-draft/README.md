@@ -461,12 +461,50 @@ Every schema is UDM inside the tool. An OpenAPI specification, XSD or other form
 A UDM document can say where it came from. The property belongs to this version of the document, and is optional:
 
 ```json
-"source": { "format": "xsd", "main": "originals/order-batch-1.1/orders.xsd", "others": ["originals/order-batch-1.1/common/types.xsd"] }
+"source": { "format": "xsd", "main": "originals/order-batch-1.1/orders.xsd", "others": ["originals/order-batch-1.1/common/types.xsd"], "links": "order-batch-1.1.source.json" }
 ```
 
 - `format` is `json-schema`, `openapi` or `xsd`. `main` is the file where the import started, and `others` are the other files that it used, if there are any. The paths are relative to the UDM file and use `/`.
 - It does not say that the UDM document still equals the original: it can be changed after the import. The original stays the authority for everything that UDM cannot express.
 - An original that does not exist is a warning.
+- `links` is optional. It names the file that says where each field comes from. Everything that is wrong with this file is a warning, never an error: mappings do not need it.
+
+### The file with the links
+
+The name of this file ends with `.source.json`. It has a version of its own, `sourceVersion`, because it can change without a change to UDM. A tool does not use or change a file with a version that it does not know.
+
+```json
+{
+  "sourceVersion": "0.1",
+  "document": "udm_order_batch",
+  "version": "1.1",
+  "files": [{ "path": "originals/order-batch-1.1/orders.xsd", "sha256": "9f2c…" }],
+  "import": { "chosen": ["element Order"] },
+  "imported": {
+    "def_order": {
+      "at": ["0#/nodes/3"],
+      "was": { "name": "Order", "type": "object" },
+      "fields": {
+        "el_order_qty": { "at": ["0#/nodes/3/nodes/0/nodes/2"], "was": { "name": "Qty", "role": "element", "required": true, "type": { "builtin": "integer" } } }
+      }
+    }
+  },
+  "changes": [],
+  "decisions": []
+}
+```
+
+| Property | Meaning |
+| --- | --- |
+| `document`, `version` | The UDM document that it belongs to. Both have to be the same there |
+| `files` | The originals, in the order of `main` and `others`. The checksum shows if one was changed. The links are not used then |
+| `import` | What was chosen, so that the import can be made again: `chosen`, and if they were needed, `version` of the format and `picked` alternatives |
+| `imported` | Each definition and field directly after the import. It never changes afterwards |
+| `at` | The places it was read from: the number of the file, `#` and a pointer. In XML, `/nodes/3` is the fourth element inside. One field can have several places, and one place can belong to several fields. A type of XSD itself, such as `xs:positiveInteger`, has none |
+| `was` | What UDM said about it. `required` and `nullable` are only there if they are true. A description of more than 200 characters is only a checksum |
+| `changes`, `decisions` | Empty for now. They are for properties that UDM does not have |
+
+What was changed since the import is not written down. It is the difference between the UDM document and `imported`, so a change in a text editor counts too.
 
 ## Patterns
 

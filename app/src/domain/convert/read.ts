@@ -62,7 +62,7 @@ function json(text: string): Parsed {
 }
 
 async function yaml(text: string): Promise<Parsed> {
-  const { isPair, isScalar, LineCounter, parseDocument, visit: walk } = await import('yaml'), lines = new LineCounter(), doc = parseDocument(text, { lineCounter: lines, prettyErrors: false }), [problem] = [...doc.errors, ...doc.warnings];
+  const { isAlias, isMap, isPair, isScalar, isSeq, LineCounter, parseDocument, visit: walk } = await import('yaml'), lines = new LineCounter(), doc = parseDocument(text, { lineCounter: lines, prettyErrors: false, merge: true }), [problem] = [...doc.errors, ...doc.warnings];
   if (problem && /call stack/i.test(problem.message)) throw tooDeep();
   if (problem) throw new Blocked('not-readable', `This is not valid YAML: ${problem.message}, in line ${lines.linePos(problem.pos[0]).line}`);
   let value: unknown;
@@ -76,8 +76,18 @@ async function yaml(text: string): Promise<Parsed> {
     if (key !== 'key') inexact.set(at.map(s => step(s)).join(''), node.source);
   } });
   return { value, inexact, line: p => {
-    const at = doc.getIn(steps(p), true) as { range?: [number, number, number] } | undefined;
-    return at?.range && lines.linePos(at.range[0]).line;
+    // What an alias or a merge key ("<<") stands for is somewhere else in the file.
+    const real = (n: unknown) => isAlias(n) ? n.resolve(doc) : n;
+    const inside = (n: unknown, key: string): unknown => {
+      const x = real(n);
+      if (isSeq(x)) return x.items[Number(key)];
+      if (!isMap(x)) return undefined;
+      const own = x.items.find(i => isScalar(i.key) && String(i.key.value) === key && !merges(i.key));
+      return own ? own.value : x.items.filter(i => merges(i.key)).flatMap(i => { const v = real(i.value); return isSeq(v) ? v.items : [v]; }).map(v => inside(v, key)).find(v => v !== undefined);
+    };
+    const merges = (k: unknown) => isScalar(k) && (typeof k.value === 'symbol' || (k.value === '<<' && k.type === 'PLAIN'));
+    const at = steps(p).reduce<unknown>(inside, doc.contents) as { range?: [number, number, number] | null } | undefined;
+    return at?.range ? lines.linePos(at.range[0]).line : undefined;
   } };
 }
 

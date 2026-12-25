@@ -58,7 +58,7 @@ class Side {
 const keyOf = (e: Element) => `${e.role} ${e.name}`;
 const known = new Set(['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive', 'constraints']);
 /** What the application does not know is not lost. */
-const others = (o: object) => Object.fromEntries(Object.entries(o).filter(([k]) => !known.has(k)));
+export const others = (o: object) => Object.fromEntries(Object.entries(o).filter(([k]) => !known.has(k)));
 
 /** "same" is what the architect has decided: from an ID of the old version to one of the new version. */
 export function compareVersions(old: Definition[], next: Definition[], same: Record<string, string> = {}): Comparison {
@@ -105,7 +105,7 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
     const limits = (x: Definition) => { for (const c of x.constraints ?? []) add(c.kind, c.value); for (const c of objectOf(x)?.composition ?? []) add(c.kind, `${c.required ? 'one of' : 'at most one of'} ${c.options.map(o => o.map(i => fieldName(s, i)).sort().join(' with ')).sort().join(', ')}`); };
     const { lists, entry, end } = s.chain(t), last = entry && !entry.name ? entry : undefined, words = entry?.name ? nameOf(s, entry) : last && 'ref' in last.type ? said(s, last.type).get('type')! : ((x: Type) => 'builtin' in x ? x.builtin : 'object' in x ? 'object' : 'missing definition')(last?.type ?? end);
     add('type', `${lists.map(() => 'list of ').join('')}${words}`);
-    lists.forEach(l => { add('minimum entries', l.min); add('maximum entries', l.max); });
+    lists.forEach(l => { add('minimum entries', l.min); add('maximum entries', l.max); if (l.definition && l.definition !== d) limits(l.definition); });
     if (d) limits(d);
     if (last) limits(last);
     return out;

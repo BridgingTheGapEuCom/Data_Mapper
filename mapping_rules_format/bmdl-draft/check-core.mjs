@@ -176,12 +176,26 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     if (docs.has(key)) stop('syntax', `${doc.id} has two documents with version ${doc.version}`);
     docs.set(key, { id: doc.id, defs });
     if (doc.source !== undefined) {
-      const { format, main, others = [] } = doc.source ?? {}, file = [...files].find(([, d]) => d === doc)?.[0];
+      const { format, main, others = [], links } = doc.source ?? {}, file = [...files].find(([, d]) => d === doc)?.[0];
       if (typeof format !== 'string' || !format.trim()) report('error', 'syntax', 'source: "format" must say which format it was', doc.id);
       if (!Array.isArray(others)) report('error', 'syntax', 'source: "others" must be a list', doc.id);
       for (const f of [main, ...Array.isArray(others) ? others : []]) {
         if (!relative(f)) report('error', 'syntax', `source: the path of an original must be relative and use "/": ${f}`, doc.id);
         else if (file !== undefined && !exists(f, path.dirname(file))) report('warning', 'reference', `the original ${f} does not exist`, doc.id);
+      }
+      // Nothing depends on the links but the export into the original, so what is wrong with them is never an error.
+      if (links !== undefined) {
+        const wrong = text => report('warning', 'reference', `the links to the original cannot be used: ${text}`, doc.id), base = file === undefined ? undefined : path.dirname(file);
+        if (!relative(links)) wrong(`the path must be relative and use "/": ${links}`);
+        else if (base !== undefined && !exists(links, base)) wrong(`${links} does not exist`);
+        else if (base !== undefined) {
+          const c = open(links, base);
+          if (typeof c !== 'object' || c === null || typeof c.sourceVersion !== 'string') wrong(`${links} is not a file with links`);
+          else if (c.sourceVersion !== '0.1') wrong(`${links} has the version ${c.sourceVersion}, which is not known here`);
+          else if (c.document !== doc.id || c.version !== doc.version) wrong(`${links} is for ${c.document} ${c.version}, not for ${doc.id} ${doc.version}`);
+          else if (!Array.isArray(c.files) || typeof c.imported !== 'object' || c.imported === null || Array.isArray(c.imported)) wrong(`${links} is not complete`);
+          else if (JSON.stringify(c.files.map(f => f?.path)) !== JSON.stringify([main, ...Array.isArray(others) ? others : []])) wrong(`${links} is about other files than the originals of this schema`);
+        }
       }
     }
     for (const d of doc.definitions) {

@@ -96,7 +96,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
     return payload(schema(first), name);
   };
   /** One object for the parameters of one kind, or for headers. */
-  const group = (at: Target, name: string, label: string, all: { name: string; required: boolean; source: Target & { description?: string } }[]): string | undefined => {
+  const group = (at: Target, from: Target, name: string, label: string, all: { name: string; required: boolean; source: Target & { description?: string }; /** Where its name is, if that is somewhere else. */ key?: Target }[]): string | undefined => {
     if (!all.length) return undefined;
     return reader.parameters(at, name, all.map(p => {
       const { source } = p, value = object(source.value), where = `${label} / ${p.name}`;
@@ -115,13 +115,13 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
         }
         once(source, where, ['name', 'in', 'required', 'description', 'schema', 'content'], look => { for (const k of ['style', 'explode', 'allowReserved', 'allowEmptyValue']) look.note(k, 'lost', 'style', 'How a value is written is not kept', false); });
       }
-      return { name: p.name, required: p.required, description: source.description ?? text(value.description), schema: schema.value ?? {}, place: schema.place, pointer: schema.pointer };
-    }));
+      return { name: p.name, required: p.required, description: source.description ?? text(value.description), schema: schema.value ?? {}, place: schema.place, pointer: schema.pointer, from: p.key ?? source };
+    }), from);
   };
   const headers = (of: Target, name: string, label: string) => {
     const all = inside(of, 'headers');
     // The standard says that this one is described by the content.
-    return group(all, name, label, Object.keys(object(all.value)).filter(n => !/^content-type$/i.test(n)).map(n => { const source = real(sources, inside(all, n)); return { name: n, required: object(source.value).required === true, source }; }));
+    return group(all, all, name, label, Object.keys(object(all.value)).filter(n => !/^content-type$/i.test(n)).map(n => { const key = inside(all, n), source = real(sources, key); return { name: n, required: object(source.value).required === true, source, key }; }));
   };
 
   function operation({ key, method, address, item, operation: t }: Offered) {
@@ -135,7 +135,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
     for (const [where, kind, name] of [['path', 'pathParameters', 'path'], ['query', 'queryParameters', 'query'], ['header', 'headers', 'headers']] as const) {
       const ignored = (n: string) => where === 'header' && !old && /^(accept|content-type|authorization)$/i.test(n), all = named(where);
       for (const p of all.filter(p => ignored(p.name))) { lost(p.source, 'ignored-header', `OpenAPI does not count "${p.name}" as a parameter`, false); once(p.source, label, Object.keys(object(p.source.value))); }
-      add(parts, kind, group({ ...inside(t, 'parameters'), pointer: `${t.pointer}/parameters?${name}` }, `${called} ${name}`, `${label} / ${name}`, all.filter(p => !ignored(p.name))));
+      add(parts, kind, group({ ...inside(t, 'parameters'), pointer: `${t.pointer}/parameters?${name}` }, t, `${called} ${name}`, `${label} / ${name}`, all.filter(p => !ignored(p.name))));
     }
     for (const p of parameters) {
       const { in: where, name } = object(p.value);
@@ -176,7 +176,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
   once(base, 'The file', ['openapi', 'swagger', 'info', 'paths', 'components', 'definitions', 'parameters', 'responses', 'consumes', 'produces', 'jsonSchemaDialect', '$self']);
   once(inside(base, 'components'), 'The file', ['schemas', 'parameters', 'responses', 'requestBodies', 'headers', 'examples', 'links', 'callbacks', 'pathItems', 'securitySchemes']);
   reader.run();
-  return { definitions: reader.definitions, operations: done };
+  return { definitions: reader.definitions, origins: reader.origins, operations: done };
 }
 
 export const openapi: Adapter = {

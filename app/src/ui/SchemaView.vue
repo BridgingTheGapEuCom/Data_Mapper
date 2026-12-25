@@ -7,6 +7,7 @@ import { schemaUsers } from '../domain/schemaUse';
 import { SchemaEditor, type Change, type NewDefinition, type NewField } from '../domain/schemaEdit';
 import type { TreeNode } from '../domain/tree';
 import NewItem from './schema/NewItem.vue';
+import { useOriginal } from './convert/original';
 import PropertiesPanel from './schema/PropertiesPanel.vue';
 import { useSession, type Doc } from './session';
 import SplitHandle from './SplitHandle.vue';
@@ -34,6 +35,8 @@ const tabs: { tab: Tab; label: string; title: string }[] = [
 const tab = computed<Tab>(() => view.tab ?? 'structure');
 /** The selected row, as long as the schema still has it. */
 const selected = computed(() => view.selected && 'key' in view.selected && model.value?.item(view.selected.key) ? view.selected.key : undefined);
+/** It is only looked at while the panel describes the schema. */
+const original = useOriginal(session, () => properties.open && !selected.value && session.active.value?.id === doc.id ? doc.path : undefined);
 const idOf = (key: string) => key.slice(key.lastIndexOf('/') + 1);
 
 /** The rows around a key that have to be open. */
@@ -182,7 +185,7 @@ const info = (node: TreeNode) => { const l = level(node); return { notes: l ? [`
         <SplitHandle v-model="properties.width" after label="Width of the properties" :min="260" :max="700" />
         <div class="side" :style="{ width: `${properties.width}px` }">
           <NewItem v-if="adding" :key="adding.into ?? ''" :doc="model.doc" :field="adding.field" :add @cancel="cancelAdding" />
-          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies :users :originals @original="session.openDoc('payload', $event)" @export="session.openDoc('export', doc.path)" @newer="session.openDoc('import', doc.path)" @compare="session.openDoc('compare', doc.path)" @user="session.showUser" @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
+          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies :users :originals :origin="original" @connect="session.openDoc('connect', doc.path)" @original="session.openDoc('payload', $event)" @export="session.openDoc('export', doc.path)" @newer="session.openDoc('import', doc.path)" @compare="session.openDoc('compare', doc.path)" @user="session.showUser" @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
         </div>
       </template>
     </div>

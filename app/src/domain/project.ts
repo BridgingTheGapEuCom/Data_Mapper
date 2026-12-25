@@ -60,13 +60,17 @@ const shapes = {
   udm: (d: unknown) => isObject(d) && isList(d.definitions) && (d.definitions as Record<string, unknown>[]).every(x => isObject(x.type) && (x.type.object === undefined || (isObject(x.type.object) && isList(x.type.object.elements)))),
 };
 
+const links = new WeakMap<ProjectFile, unknown>();
 export function openProject(list: ProjectFile[]): Project {
   const files = new Map([...list].sort((a, b) => (a.path < b.path ? -1 : 1)).map(f => [f.path, f]));
-  const parsed = new Map<string, unknown>();
+  // A file with links can be as large as its schema, and stays the same while the schema is edited.
+  const parsed = new Map<string, unknown>(), large = (path: string) => /\.source\.json$/i.test(path) ? files.get(path) : undefined;
   const parse = (path: string) => {
     if (!parsed.has(path)) {
       let value: unknown;
-      try { value = JSON.parse(files.get(path)?.text ?? ''); } catch { /* reported as broken */ }
+      const f = large(path);
+      if (f && links.has(f)) value = links.get(f);
+      else { try { value = JSON.parse(files.get(path)?.text ?? ''); } catch { /* reported as broken */ } if (f) links.set(f, value); }
       parsed.set(path, value);
     }
     return parsed.get(path);
@@ -103,7 +107,7 @@ export function openProject(list: ProjectFile[]): Project {
   }
   const source: Source = { parse, exists: f => files.has(f), list: f => [...folders.get(f) ?? []].map(([name, folder]) => ({ name, folder })) };
   // The original of a schema is not an example of a message.
-  const originals = new Set(schemas.flatMap(s => originalsOf(s)));
+  const originals = new Set(schemas.flatMap(s => [...originalsOf(s), ...linksOf(s) ?? []]));
   const payloads = paths.filter(p => /\.(json|xml)$/i.test(p) && !/\.(udm|bmdl)\.json$/.test(p) && fileName(p) !== 'integration.json' && !originals.has(p));
   return { files, units, schemas, payloads, broken, source };
 }
@@ -113,6 +117,9 @@ export function originalsOf({ path, doc }: { path: string; doc: UdmDocument }): 
   const { main, others } = doc.source ?? {};
   return [main, ...Array.isArray(others) ? others : []].filter(p => typeof p === 'string').map(p => join(folderOf(path), p));
 }
+
+/** The file that says where each field of a schema comes from. It is not read before something needs it. */
+export const linksOf = ({ path, doc }: { path: string; doc: UdmDocument }): [string] | undefined => typeof doc.source?.links === 'string' ? [join(folderOf(path), doc.source.links)] : undefined;
 
 // The checker's rule for a listed file: the path says where to look, the ID and version which file is meant.
 export function find<T extends { path: string; doc: { id: string; version: string } }>(ref: FileRef, folder: string, all: T[]): T[] {

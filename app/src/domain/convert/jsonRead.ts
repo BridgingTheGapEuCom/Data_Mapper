@@ -1,4 +1,5 @@
 import type { Definition, Element, ObjectType, Type } from '../formats';
+import { Origins } from './adapter';
 import { fileName } from '../project';
 import { ABOUT, CANNOT, LISTS, means, NAMES, REFERENCES, REMARKS, RULES, says, type Draft, type Kind } from './jsonDrafts';
 import { fromJson } from './pattern';
@@ -11,7 +12,7 @@ import type { Sources, Target } from './sources';
 
 type Limits = Map<string, unknown>;
 /** A schema at its place in a file. "mixed" is made here: the versions of one field in several alternatives. */
-interface Part { schema: unknown; place: string; pointer: string; mixed?: Part[][] }
+interface Part { schema: unknown; place: string; pointer: string; mixed?: Part[][]; /** Other places that say the same, or that name the same field. */ also?: Part[] }
 interface Where { label: string; path: string; /** The definition that holds an object which is found here. */ holder: string; udm: Place['udm']; depth: number; /** Inside alternatives, a reference is copied. */ copy?: boolean; /** What was copied on the way here, and how often. */ inside: Map<string, number>; /** What is known about the kind of value from around the alternatives. */ base?: Set<Kind>; /** It is a definition with this name already. */ name?: string }
 interface OneOf { kind: 'oneOf' | 'anyOf'; options: Part[][]; key?: string; place: Place }
 interface Flat { looks: { look: Look; schema: Record<string, unknown>; part: Part }[]; alternatives: OneOf[]; ref?: Target; description?: string }
@@ -38,6 +39,8 @@ function both(a: Set<Kind> | undefined, b: Set<Kind> | undefined): Set<Kind> | u
 }
 /** What a value is made of. The same parts always give the same result. */
 const keyOf = (parts: Part[]): string => [...new Set(parts.map(p => p.mixed ? `(${p.mixed.map(keyOf).join('|')})` : `${p.place}#${p.pointer}`))].sort().join(' & ');
+/** All places that a value was read from. */
+const placesOf = (parts: Part[]): { file: string; pointer: string }[] => parts.flatMap(p => [...p.mixed ? p.mixed.flatMap(placesOf) : [{ file: p.place, pointer: p.pointer }], ...placesOf(p.also ?? [])]);
 /** How often something can be copied into itself, before it is certain that this does not end. */
 const AGAIN = 3;
 
@@ -51,6 +54,7 @@ export const nameAt = (t: Target) => {
 
 export class Reader {
   readonly definitions: Definition[] = [];
+  readonly origins = new Origins();
   private readonly known = new Map<string, string>();
   private readonly names = new Set<string>();
   private readonly working = new Map<string, Working>();
@@ -70,6 +74,7 @@ export class Reader {
     if (there !== undefined) return there;
     const name = this.free(wanted), definition: Definition = { id: `def ${step(name)}`, name, type: { builtin: 'any' } };
     this.known.set(key, definition.id);
+    this.origins.link(definition.id, [{ file: target.place, pointer: target.pointer }]);
     if (name !== wanted) this.report.note({ outcome: 'approximated', code: 'renamed', text: `Two things are called "${wanted}". This one becomes "${name}".`, significant: false, ...this.at(target, name, { definition: definition.id }) });
     this.definitions.push(definition);
     this.open.push({ target, definition });
@@ -78,11 +83,12 @@ export class Reader {
   /** What a message contains as a whole. Nothing around it can say that it can be null. */
   message(target: Target, wanted?: string) { this.tops.add(`${target.place}#${target.pointer}`); return this.definition(target, wanted); }
   /** One object with parameters or headers, which the format describes one by one. */
-  parameters(target: Target, wanted: string, all: { name: string; required: boolean; description?: string; schema: unknown; place: string; pointer: string }[]): string {
+  parameters(target: Target, wanted: string, all: { name: string; required: boolean; description?: string; schema: unknown; place: string; pointer: string; /** The parameter itself. */ from: Target }[], from: Target): string {
     const id = this.definition(target, wanted), waiting = this.open.at(-1)!;
+    this.origins.set(id, [{ file: from.place, pointer: from.pointer }]);
     if (waiting.definition.id === id) waiting.make = w => {
       const object = this.object({ properties: new Map(all.map(p => [p.name, [{ schema: p.schema, place: p.place, pointer: p.pointer }]])), required: new Set(all.filter(p => p.required).map(p => p.name)), composition: [], must: new Set() }, w);
-      for (const e of object.elements) { const said = all.find(p => p.name === e.name)?.description; if (said !== undefined) e.description = said; }
+      for (const e of object.elements) { const { description: said, from } = all.find(p => p.name === e.name)!; if (said !== undefined) e.description = said; this.origins.set(e.id, [{ file: from.place, pointer: from.pointer }]); }
       return { object };
     };
     return id;
@@ -500,14 +506,14 @@ export class Reader {
       const lists = all.map(x => x.items);
       min = Math.max(min ?? 0, Math.min(...all.map(x => x.min ?? 0))) || min;
       if (all.every(x => x.max !== undefined)) max = Math.min(max ?? Infinity, Math.max(...all.map(x => x.max!)));
-      if (lists.every(l => l.length)) items.push(lists.every(l => l.length === lists[0].length && l.every((p, i) => this.alike(p, lists[0][i]))) ? lists[0][0] : { schema: undefined, place: this.sources.main, pointer: '', mixed: lists });
+      if (lists.every(l => l.length)) items.push(lists.every(l => l.length === lists[0].length && l.every((p, i) => this.alike(p, lists[0][i]))) ? { ...lists[0][0], also: lists.flat().slice(1) } : { schema: undefined, place: this.sources.main, pointer: '', mixed: lists });
       if (all.length > 1) this.report.note({ outcome: 'approximated', code: a.kind, text: `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these has to fit: ${this.titles(a)}. Only what they have in common is kept.`, significant: true, ...a.place });
     }
     const inner: Where = { ...w, path: `${w.path} item`, holder: `def ${w.path} item`, depth: this.deeper(w), name: undefined }, index = this.definitions.length, r = items.length ? this.solve(items, inner) : undefined;
     if (r && r.nullable !== r.any) note('lost', 'null-in-list', `The entries of the list ${r.nullable ? 'can' : 'cannot'} be null. UDM can only say this about a field.`);
     if (r?.description !== undefined) note('lost', 'item-description', 'UDM has no description of the entries of a list', false);
     if (r?.default !== undefined) note('lost', 'type-default', 'UDM has a default only for a field', false);
-    return { type: { array: { items: r ? this.use(r, inner, index) : { builtin: 'any' }, ...min !== undefined && { minItems: min }, ...max !== undefined && { maxItems: max } } }, limits: new Map() };
+    return { type: { array: { items: r ? this.use(r, inner, index, items) : { builtin: 'any' }, ...min !== undefined && { minItems: min }, ...max !== undefined && { maxItems: max } } }, limits: new Map() };
   }
   /** The entries and the limits of a list that is one of several alternatives. */
   private shapeOfList(flat: Flat) {
@@ -529,8 +535,9 @@ export class Reader {
   private deeper(w: Where) { if (w.depth >= LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`); return w.depth + 1; }
 
   /** The type for one place. Limits, lists and objects need a definition, which belongs to this place only. */
-  private use(r: Solved, w: Where, index: number): Type {
+  private use(r: Solved, w: Where, index: number, parts: Part[]): Type {
     if (!r.limits.size && !('object' in r.type) && !('array' in r.type)) return r.type;
+    this.origins.link(w.holder, placesOf(parts));
     this.definitions.splice(index, 0, { id: w.holder, ...r.name !== undefined && { name: r.name }, type: r.type, ...r.limits.size && { constraints: [...r.limits].map(([kind, value]) => ({ kind, value })) } });
     return { ref: { definition: w.holder } };
   }
@@ -610,9 +617,9 @@ export class Reader {
     if (all.length > 20 && !names.some(n => all.every(o => o.properties.has(n)))) throw new Blocked('too-many-alternatives', `These are ${all.length} alternatives without a common field. One object with all of them would only be a list of unrelated fields.`, a.key ? { key: a.key, options: a.options.map(o => this.title(o)) } : undefined);
     for (const n of names) {
       // What is said around the alternatives counts for all of them. What only some of them add does not.
-      if (f.properties.has(n) && !all.every(o => o.properties.has(n))) { note('approximated', 'only-in-some', `Only some of the alternatives say more about "${n}". This is not kept.`); continue; }
+      if (f.properties.has(n) && !all.every(o => o.properties.has(n))) { note('approximated', 'only-in-some', `Only some of the alternatives say more about "${n}". This is not kept.`); const [p, ...more] = f.properties.get(n)!; f.properties.set(n, [{ ...p, also: [...p.also ?? [], ...all.flatMap(o => o.properties.get(n) ?? [])] }, ...more]); continue; }
       const versions = all.flatMap(o => o.properties.has(n) ? [o.properties.get(n)!] : []), one = versions.every(v => v.length === versions[0].length && v.every((p, i) => this.alike(p, versions[0][i])));
-      f.properties.set(n, [...f.properties.get(n) ?? [], ...one ? versions[0] : [{ schema: undefined, place: a.place.external!.file!, pointer: a.place.external!.pointer, mixed: versions }]]);
+      f.properties.set(n, [...f.properties.get(n) ?? [], ...one ? [{ ...versions[0][0], also: [...versions[0][0].also ?? [], ...versions.slice(1).flat()] }, ...versions[0].slice(1)] : [{ schema: undefined, place: a.place.external!.file!, pointer: a.place.external!.pointer, mixed: versions }]]);
     }
     for (const n of new Set(all.flatMap(o => [...o.required]))) if (all.every(o => o.required.has(n))) f.required.add(n);
     for (const o of all) for (const [k, n] of o.inside) w.inside.set(k, Math.max(n, w.inside.get(k) ?? 0));
@@ -627,10 +634,11 @@ export class Reader {
       if (parts.some(p => p.schema === false && !p.mixed)) { this.report.note({ outcome: 'lost', code: 'forbidden', text: 'This field must not be there. UDM leaves it out.', significant: true, ...place, udm: { definition: w.holder } }); continue; }
       const e: Element = { id, name, role: 'property', required: f.required.has(name) || f.must.has(name), nullable: false, type: { builtin: 'any' } };
       elements.push(e); ids.set(name, id);
+      this.origins.link(id, placesOf(parts));
       this.report.preserved++;
       this.report.attempt(place, () => {
         const inner: Where = { label, path, holder: `def ${path}`, udm, depth, inside: parts.some(p => p.mixed) || w.copy ? w.inside : new Map() }, index = this.definitions.length, r = this.solve(parts, inner);
-        e.type = this.use(r, inner, index);
+        e.type = this.use(r, inner, index, parts);
         e.nullable = r.nullable;
         if (r.description !== undefined) e.description = r.description;
         if (r.default !== undefined) { this.defaults.push({ element: e, value: r.default, place }); }

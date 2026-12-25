@@ -179,7 +179,7 @@ describe('in the project', () => {
   });
   test('a new version has the same ID and another file, and changes nothing else', () => {
     const { doc, path } = used, version = nextVersion(project, doc), file = versionPath(path, doc.version, version), next = compareVersions(doc.definitions, withIds(structuredClone(doc.definitions), i => `new_${i}`)).definitions;
-    const add = (v: string, f = file) => importedSchema(project, { name: 'ignored', file: f, format: 'json-schema', definitions: next, originals: [{ path: 'a.json', bytes: new Uint8Array([1]) }], newer: { path, version: v } });
+    const add = (v: string, f = file) => importedSchema(project, { name: 'ignored', file: f, format: 'json-schema', definitions: next, links: { links: {}, definitions: next, import: { chosen: [] } }, originals: [{ path: 'a.json', bytes: new Uint8Array([1]) }], newer: { path, version: v } });
     const c = add(version);
     if ('refused' in c) throw new Error(c.refused);
     const after = withFiles(project, new Map([...c.edit.also!.map(f => [f.path, f.text] as const), [c.edit.path, c.edit.text]]));

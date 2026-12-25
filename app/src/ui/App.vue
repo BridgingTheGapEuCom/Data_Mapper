@@ -63,7 +63,7 @@ const leaving = (e: BeforeUnloadEvent) => { if (folder.value?.write && unsaved.v
 onMounted(() => { addEventListener('keydown', key); addEventListener('beforeunload', leaving); });
 onBeforeUnmount(() => { removeEventListener('keydown', key); removeEventListener('beforeunload', leaving); });
 
-const views = { integration: IntegrationView, mapping: WorkspaceView, schema: SchemaView, payload: PayloadView, import: ImportView, compare: ImportView, export: ExportView };
+const views = { integration: IntegrationView, mapping: WorkspaceView, schema: SchemaView, payload: PayloadView, import: ImportView, compare: ImportView, connect: ImportView, export: ExportView };
 </script>
 <template>
   <div class="app">

@@ -76,7 +76,7 @@ describe('a schema in several files', () => {
     expect(Object.keys(shapes(b.conversion.result))).toEqual(['Line', 'Sku', 'positiveInteger']);
   });
   test('the imported file can be used in the project without errors', async () => {
-    const a = await importSchema({ files, main: 'orders.xsd', used: [] }), project = openProject(exampleFiles()), c = importedSchema(project, { name: 'Orders', file: 'bmdl-draft/orders.udm.json', format: 'xsd', definitions: a.conversion.result!, originals: a.originals.map(o => ({ path: o.path, bytes: files.find(f => f.path === o.file)!.bytes })) });
+    const a = await importSchema({ files, main: 'orders.xsd', used: [] }), project = openProject(exampleFiles()), c = importedSchema(project, { name: 'Orders', file: 'bmdl-draft/orders.udm.json', format: 'xsd', definitions: a.conversion.result!, links: { links: a.links, definitions: a.conversion.result!, import: { chosen: [] } }, originals: a.originals.map(o => ({ path: o.path, bytes: files.find(f => f.path === o.file)!.bytes })) });
     if ('refused' in c) throw new Error(c.refused);
     const next = withFiles(project, new Map([...c.edit.also!, c.edit].map(f => [f.path, f.text])));
     expect(checkSchema(next, c.edit.path).filter(f => f.severity !== 'info')).toEqual([]);

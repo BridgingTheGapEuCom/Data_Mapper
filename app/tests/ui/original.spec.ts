@@ -1,0 +1,168 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { execFileSync } from 'node:child_process';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+// A schema and the original that it was made from: what was changed since the import, how the two are connected, and
+// the original as it came.
+
+const samples = path.resolve(import.meta.dirname, '../samples'), example = path.resolve(import.meta.dirname, '../../../mapping_rules_format/complex_example');
+/** An empty project in the private file system of the browser. */
+async function open(page: Page) {
+  await page.addInitScript(() => Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('shop', { create: true }) }));
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Schemas' }).click();
+}
+const write = (page: Page, at: string, content: number[]) => page.evaluate(async ([at, content]) => {
+  const steps = (at as string).split('/'), name = steps.pop()!;
+  let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('shop', { create: true });
+  for (const s of steps) dir = await dir.getDirectoryHandle(s, { create: true });
+  const out = await (await dir.getFileHandle(name, { create: true })).createWritable();
+  await out.write(new Uint8Array(content as number[])); await out.close();
+}, [at, content] as const);
+async function choose(page: Page, button: string, files: Parameters<ReturnType<Page['locator']>['setInputFiles']>[0]) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: button, exact: true }).click();
+  await (await chooser).setFiles(files);
+}
+const form = (page: Page) => page.locator('.document:not(.away)'), properties = (page: Page) => form(page).getByRole('group', { name: /^Properties of/ });
+const save = (page: Page) => form(page).getByRole('button', { name: 'Save a copy' });
+async function simple(page: Page, files: Parameters<typeof choose>[2] = path.join(samples, 'simple.json')) {
+  await open(page);
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await choose(page, 'Choose files', files);
+  await form(page).getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByRole('button', { name: 'Save 3 files' }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+}
+async function rename(page: Page, from: string, to: string) {
+  await page.getByRole('treeitem', { name: new RegExp(`^${from}\\b`) }).first().click();
+  await page.getByLabel('Name', { exact: true }).fill(to);
+  await page.keyboard.press('Enter');
+}
+const about = (page: Page) => page.getByRole('button', { name: 'About this schema' }).click();
+async function saved(page: Page) { const download = page.waitForEvent('download'); await save(page).click(); const file = await download; return { name: file.suggestedFilename(), bytes: fs.readFileSync(await file.path()), at: await file.path() }; }
+
+test('the changes since the import are listed, lead to their field, and go away when they are taken back', async ({ page }) => {
+  await simple(page);
+  await expect(properties(page)).toContainText('No changes since the import');
+  await expect(page.getByRole('button', { name: 'Connect with the original' })).toHaveCount(0);
+  await page.getByRole('treeitem', { name: /^Customer/ }).press('ArrowRight');
+  await rename(page, 'email', 'mail');
+  await about(page);
+  const since = properties(page).locator('.since');
+  await since.getByText('1 change since the import').press('Enter');
+  await expect(since).toContainText('Customer / email: is called mail now');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await since.getByRole('button', { name: 'Customer / email' }).press('Enter');
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('mail');
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  await about(page);
+  await expect(properties(page)).toContainText('No changes since the import');
+});
+
+test('an original comes back byte for byte, in any encoding, also after it was read from the folder again', async ({ page }) => {
+  const text = '\uFEFF{\r\n\t"$schema": "https://json-schema.org/draft/2020-12/schema",\r\n  "type":"object",  "properties": { "ząb": {"type":"string", "x-own": 1.50} }\r\n}', utf16 = Buffer.from(text, 'utf16le');
+  await simple(page, { name: 'a.json', mimeType: 'application/json', buffer: utf16 });
+  for (const again of [false, true]) {
+    if (again) { await page.getByRole('button', { name: 'Reload' }).click(); await page.getByRole('tab', { name: /^a$/ }).click(); }
+    await page.getByRole('button', { name: 'Export this schema' }).click();
+    await expect(page.getByRole('radio', { name: 'Updated original: JSON Schema, 1 file' })).toBeChecked();
+    await expect(page.getByRole('region', { name: 'Exported schema' })).toContainText('"x-own": 1.50');
+    const file = await saved(page);
+    expect([file.name, file.bytes.equals(utf16)]).toEqual(['a.json', true]);
+  }
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+});
+
+test('several files come back as one archive with their folders', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await choose(page, 'Choose a folder', path.join(samples, 'orders-xsd'));
+  await page.getByLabel('Main file').selectOption('orders.xsd');
+  await form(page).getByRole('checkbox', { name: /^I have seen/ }).check();
+  await form(page).getByRole('button', { name: 'Import', exact: true }).click();
+  // Before it is saved, too.
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  await page.getByLabel('Show', { exact: true }).selectOption('common/types.xsd');
+  await expect(page.getByRole('region', { name: 'Exported schema' })).toContainText('schema');
+  const file = await saved(page);
+  expect(file.name).toBe('orders-0.1.zip');
+  const got = JSON.parse(execFileSync('python3', ['-I', '-c', 'import zipfile,sys,json\nz=zipfile.ZipFile(sys.argv[1])\nprint(json.dumps({n:z.read(n).hex() for n in z.namelist()}))', file.at], { encoding: 'utf8' })) as Record<string, string>;
+  expect(got).toEqual(Object.fromEntries(['orders.xsd', 'lines.xsd', 'common/types.xsd'].map(f => [f, fs.readFileSync(path.join(samples, 'orders-xsd', f)).toString('hex')])));
+});
+
+test('with changes, the original is refused with the reason, and nothing else takes its place', async ({ page }) => {
+  await simple(page);
+  await page.getByRole('treeitem', { name: /^Customer/ }).press('ArrowRight');
+  await page.getByRole('treeitem', { name: /^email/ }).click();
+  await page.getByLabel('Sensitive').selectOption('Yes');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  // A mark that only UDM has does not concern the original.
+  await expect(form(page).getByRole('region', { name: 'Report' })).toContainText('1 change is only in UDM');
+  await expect(save(page)).toBeEnabled();
+  await page.getByRole('tab', { name: /^simple/ }).click();
+  await rename(page, 'email', 'mail');
+  await page.getByRole('tab', { name: 'Export: simple' }).click();
+  await expect(save(page)).toBeDisabled();
+  await expect(page.getByRole('radio', { name: /^Updated original/ })).toBeChecked();
+  await expect(form(page).getByRole('region', { name: 'Report' })).toContainText('Customer / email: is called mail now');
+  await expect(form(page)).toContainText('Writing changes into the original is not possible yet');
+  await expect(page.getByRole('region', { name: 'Exported schema' })).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.getByRole('radio', { name: 'Another format' }).check();
+  await expect(page.getByRole('region', { name: 'Exported schema' })).toContainText('"mail"');
+});
+
+test('an original that was changed in the folder is not used, and the reason is said', async ({ page }) => {
+  await simple(page);
+  await write(page, 'schemas/originals/simple-0.1/simple.json', [...fs.readFileSync(path.join(samples, 'simple.json')), 32]);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(properties(page)).toContainText('was changed after the import');
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  await expect(save(page)).toBeDisabled();
+  await expect(form(page)).toContainText('was changed after the import');
+  // The changed file can become the original again, when the architect says so.
+  await form(page).getByRole('button', { name: 'Connect with the original' }).click();
+  await form(page).getByRole('button', { name: 'Connect', exact: true }).click();
+  await expect(page.getByRole('tab', { name: /^simple/ })).toBeFocused();
+  await expect(properties(page)).toContainText('No changes since the import');
+  await page.getByRole('button', { name: 'Save 2 files' }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+});
+
+test('a schema from before is connected with its original, what is not certain is asked, and undo takes it back', async ({ page }) => {
+  await open(page);
+  const doc = JSON.parse(fs.readFileSync(path.join(example, 'order-batch.udm.json'), 'utf8')) as { definitions: { type: { object?: { elements: { name: string }[] } } }[] }, field = doc.definitions.flatMap(d => d.type.object?.elements ?? []).find(e => e.name === 'loyaltyTier') ?? doc.definitions.flatMap(d => d.type.object?.elements ?? [])[0], was = field.name;
+  field.name = 'other';
+  const text = JSON.stringify(doc, null, 2);
+  await write(page, 'batch.udm.json', [...Buffer.from(text)]);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.getByRole('treeitem', { name: /^ERP Global Order Batch/ }).first().click();
+  await page.getByRole('button', { name: 'Connect with the original' }).click();
+  await choose(page, 'Choose files', path.join(example, 'source.xsd'));
+  const changes = form(page).getByRole('region', { name: /^The original compared with/ }), connect = form(page).getByRole('button', { name: 'Connect', exact: true });
+  await expect(changes).toContainText('Only in the schema');
+  await expect(connect).toBeDisabled();
+  await expect(form(page)).toContainText('Confirm what is not connected first');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await changes.getByRole('button', { name: /\/ other comes from…$/ }).press('Enter');
+  const from = changes.getByRole('combobox');
+  await expect(from.or(changes.getByRole('searchbox')).first()).toBeFocused();
+  await from.selectOption({ index: await from.locator('option').evaluateAll((all, was) => all.findIndex(o => o.textContent?.endsWith(`/ ${was}`)), was) });
+  await expect(changes).toContainText('Decided: 1');
+  await expect(changes).toContainText('is called other now');
+  await expect(changes).toContainText('was positiveInteger, is PositiveInteger');
+  const sure = form(page).getByRole('checkbox', { name: /^I have seen the/ });
+  if (await sure.count()) await sure.press('Space');
+  await connect.press('Enter');
+  await expect(page.getByRole('button', { name: 'Save 3 files' })).toBeEnabled();
+  await properties(page).getByText(/changes? since the import/).first().click();
+  await expect(properties(page)).toContainText('is called other now');
+  await page.getByRole('button', { name: /^Undo connection with the original/ }).click();
+  await expect(page.getByRole('button', { name: 'Connect with the original' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+});

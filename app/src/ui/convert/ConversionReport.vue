@@ -5,7 +5,7 @@ import { computed, useId, watch } from 'vue';
 import { grouped, significant, type Conversion, type Note } from '../../domain/convert/report';
 import Icon from '../Icon.vue';
 
-const { conversion, linked, fixed } = defineProps<{ conversion: Conversion<unknown>; /** If the place of a note can be shown. */ linked: (n: Note) => boolean; /** Only to look at: nothing has to be confirmed or chosen. */ fixed?: boolean }>();
+const { conversion, linked, fixed, known } = defineProps<{ conversion: Conversion<unknown>; /** If the place of a note can be shown. */ linked: (n: Note) => boolean; /** Only to look at: nothing has to be confirmed or chosen. */ fixed?: boolean; /** It is no news, so nothing has to be confirmed. */ known?: boolean }>();
 defineEmits<{ go: [note: Note]; /** The key of the alternatives, and the chosen place or nothing. */ pick: [key: string, value: string] }>();
 /** If the significant differences are confirmed, or there are none. */
 const seen = defineModel<boolean>('seen', { required: true });
@@ -40,7 +40,7 @@ const where = (n: Note) => n.external?.file !== undefined ? [n.external.file, ..
         </li>
       </ul>
     </details>
-    <label v-if="!fixed && heavy.length && !groups.some(g => g.outcome === 'blocking')" :for="id" class="seen"><input :id="id" v-model="seen" type="checkbox" /> I have seen the {{ heavy.length === 1 ? 'difference that changes' : `${heavy.length.toLocaleString('en')} differences that change` }} the meaning</label>
+    <label v-if="!fixed && !known && heavy.length && !groups.some(g => g.outcome === 'blocking')" :for="id" class="seen"><input :id="id" v-model="seen" type="checkbox" /> I have seen the {{ heavy.length === 1 ? 'difference that changes' : `${heavy.length.toLocaleString('en')} differences that change` }} the meaning</label>
   </section>
 </template>
 <style scoped>

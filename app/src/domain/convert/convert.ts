@@ -1,6 +1,6 @@
 import { words } from '../change';
 import type { Definition, UdmDocument } from '../formats';
-import type { Adapter, Choice, FormatId, Operation } from './adapter';
+import type { Adapter, Choice, FormatId, Operation, Origins } from './adapter';
 import { jsonSchema } from './jsonSchema';
 import { openapi } from './openapi';
 import { blocked, Blocked, isBlocked, LIMITS, Report, Stop, type Conversion, type Note } from './report';
@@ -25,6 +25,8 @@ export interface ImportAnswer {
   unused: string[];
   /** The files to keep, the main one first. "file" is the path in the request. */
   originals: { path: string; file: string }[];
+  /** Where each field and definition comes from, by its ID: the number of the original, "#" and a pointer. */
+  links: Record<string, string[]>;
   conversion: Conversion<Definition[]>;
   /** What could become an interface. */
   operations?: Operation[];
@@ -37,7 +39,7 @@ function recognise(value: unknown): Adapter {
 }
 
 /** Final IDs, which are free in the project. Their names say what they belong to. */
-function identify(definitions: Definition[], notes: Note[], used: string[], operations: Operation[] = []) {
+function identify(definitions: Definition[], notes: Note[], used: string[], operations: Operation[] = [], origins: Origins, files: string[]) {
   const taken = new Set(used), next = new Map<string, number>(), ids = new Map<string, string>();
   const free = (old: string) => {
     const [, kind, name] = /^(\w+) ([^]*)$/.exec(old)!, base = `${kind}_${words(name.replaceAll('~1', '/').replaceAll('~0', '~')).slice(-60).replace(/^_+/, '') || 'new'}`;
@@ -49,11 +51,12 @@ function identify(definitions: Definition[], notes: Note[], used: string[], oper
   const at = (id: string) => ids.get(id) ?? id;
   for (const n of notes) if (n.udm) n.udm = { definition: at(n.udm.definition), ...n.udm.element !== undefined && { element: at(n.udm.element) } };
   for (const o of operations) for (const m of o.messages) for (const p of m.parts) p.definition = at(p.definition);
-  return withIds(definitions, at);
+  const links = Object.fromEntries([...ids].map(([old, id]) => [id, (origins.get(old) ?? []).map(p => `${files.indexOf(p.file)}#${p.pointer}`)]));
+  return { definitions: withIds(definitions, at), links };
 }
 
 export async function importSchema({ files, main, chosen, used, version, picked = {} }: ImportRequest): Promise<ImportAnswer> {
-  const answer: ImportAnswer = { choices: [], needs: [], unused: [], originals: [], conversion: { preserved: 0, notes: [] } };
+  const answer: ImportAnswer = { choices: [], needs: [], unused: [], originals: [], links: {}, conversion: { preserved: 0, notes: [] } };
   const report = new Report(key => `"${key}" is not understood`);
   let sources: Sources | undefined;
   try {
@@ -71,10 +74,12 @@ export async function importSchema({ files, main, chosen, used, version, picked 
     answer.originals = sources.originals();
     answer.versions = adapter.versions(sources);
     if (answer.versions && !version) throw new Stop('no-version', `The file does not say which version of ${adapter.label} it uses, and it uses something that is not the same in all of them. Choose the version.`);
-    const { definitions, operations } = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked });
+    const { definitions, operations, origins } = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked });
     if (!definitions.length) throw new Stop('nothing', answer.choices.length ? 'Choose what to take over' : 'There is nothing in this file that can be taken over');
     const conversion = report.finish(definitions);
-    answer.conversion = { ...conversion, ...conversion.result && { result: identify(conversion.result, conversion.notes, used, operations) } };
+    const final = conversion.result && identify(conversion.result, conversion.notes, used, operations, origins, [...sources.placed.keys()]);
+    answer.conversion = { ...conversion, ...final && { result: final.definitions } };
+    if (final) answer.links = final.links;
     if (conversion.result && operations?.length) answer.operations = operations;
   } catch (e) {
     const stopped = blocked<Definition[]>(e, { at: main });

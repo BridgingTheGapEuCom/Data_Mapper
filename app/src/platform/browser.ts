@@ -16,9 +16,17 @@ function folder(handle: Handle): ProjectFolder {
     }
     return (await Promise.all(found)).flat();
   };
-  return { name: handle.name, origin: 'folder', read: () => read(handle), write: (path, content, expected) => write(handle, path, content, expected) };
+  return { name: handle.name, origin: 'folder', read: () => read(handle), bytes: path => bytes(handle, path), write: (path, content, expected) => write(handle, path, content, expected) };
 }
 
+const missing = (e: unknown) => { if (['NotFoundError', 'TypeMismatchError'].includes((e as Error).name)) return undefined; throw e; };
+async function bytes(root: Handle, path: string): Promise<Uint8Array | undefined> {
+  const steps = path.split('/'), name = steps.pop()!;
+  let dir: FileSystemDirectoryHandle | undefined = root;
+  for (const s of steps) dir = await dir?.getDirectoryHandle(s).catch(missing);
+  const file = await dir?.getFileHandle(name).catch(missing);
+  return file && new Uint8Array(await (await file.getFile()).arrayBuffer());
+}
 async function write(root: Handle, path: string, content: Content, expected?: string): Promise<Written> {
   if (root.requestPermission && await root.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('the browser was not allowed to change files in this folder');
   const steps = path.split('/'), name = steps.pop()!, missing = (e: unknown) => { if ((e as Error).name === 'NotFoundError') return undefined; throw e; };
@@ -74,6 +82,7 @@ export const browser: Platform = {
       resolve({
         name: files[0].webkitRelativePath.split('/')[0],
         origin: 'import',
+        bytes: async path => { const f = files.find(f => inside(f) === path); return f && new Uint8Array(await f.arrayBuffer()); },
         read: () => Promise.all(files.filter(f => wanted(inside(f))).map(f => readFile(inside(f), f))),
       });
     });
@@ -90,8 +99,8 @@ export const browser: Platform = {
     input.click();
   }),
 
-  download(name, text) {
-    const url = URL.createObjectURL(new Blob([text])), link = Object.assign(document.createElement('a'), { href: url, download: name });
+  download(name, content) {
+    const url = URL.createObjectURL(new Blob([content as string | Uint8Array<ArrayBuffer>])), link = Object.assign(document.createElement('a'), { href: url, download: name });
     link.click();
     // The browser needs the address until it has started.
     setTimeout(() => URL.revokeObjectURL(url), 60_000);
@@ -101,7 +110,7 @@ export const browser: Platform = {
 
   async openExamples() {
     const { examples } = await import('./examples');
-    return { name: 'Examples', origin: 'examples', read: async () => examples };
+    return { name: 'Examples', origin: 'examples', read: async () => examples, bytes: async path => { const f = examples.find(e => e.path === path); return f && new TextEncoder().encode(f.text); } };
   },
 
   async lastFolder() {

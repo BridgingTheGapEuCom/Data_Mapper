@@ -284,26 +284,47 @@ describe('round trips', () => {
   });
 });
 
+describe('merge keys of YAML', () => {
+  const read = (text: string) => run([{ path: 'm.yaml', bytes: new TextEncoder().encode(text) }]);
+  const HEAD = '$schema: https://json-schema.org/draft/2020-12/schema\ntype: object\n';
+  const fields = (a: Awaited<ReturnType<typeof run>>) => a.conversion.result!.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.name, 'builtin' in e.type ? e.type.builtin : 'other']) : []);
+  test('they are read as what they stand for, and what is beside them counts first', async () => {
+    const a = await read(`${HEAD}x-base: &base\n  id: { type: integer }\n  name: { type: string }\nx-more: &more\n  name: { type: boolean }\n  at: { type: number }\nproperties:\n  name: { type: boolean }\n  <<: [*base, *more]\n`);
+    expect(Object.fromEntries(fields(a))).toEqual({ name: 'boolean', id: 'integer', at: 'decimal' });
+    expect(a.conversion.notes.filter(n => n.outcome === 'blocking')).toEqual([]);
+  });
+  test('a note about something that was merged or repeated leads to its line', async () => {
+    const a = await read(`${HEAD}x-base: &base\n  id: { type: integer,\n    multipleOf: 5 }\nproperties:\n  <<: *base\n  again: { type: object, properties: *base }\n`);
+    expect(a.conversion.notes.filter(n => n.code === 'no-multipleOf').map(n => n.external!.line)).toEqual([4, 4]);
+  });
+  test('a name in quotes is only a name, and something that cannot be merged is refused', async () => {
+    expect(fields(await read(`${HEAD}properties:\n  "<<": { type: string }\n`))).toEqual([['<<', 'string']]);
+    const a = await read(`${HEAD}properties:\n  <<: 5\n`);
+    expect(a.conversion.result).toBeUndefined();
+    expect(a.conversion.notes.map(n => n.outcome)).toContain('blocking');
+  });
+});
+
 describe('the imported schema in the project', () => {
   const empty = openProject([]);
   async function add(project = empty, name = 'Orders', at = 'schemas/orders.udm.json') {
     const files = orders(), a = await run(files, files[0].path, undefined, [...usedIds(project)]);
-    return importedSchema(project, { name, file: at, format: a.format!.id, definitions: a.conversion.result!, originals: a.originals.map(o => ({ path: o.path, bytes: files.find(f => f.path === o.file)!.bytes })) });
+    return importedSchema(project, { name, file: at, format: a.format!.id, definitions: a.conversion.result!, links: { links: a.links, definitions: a.conversion.result!, import: { chosen: [] } }, originals: a.originals.map(o => ({ path: o.path, bytes: files.find(f => f.path === o.file)!.bytes })) });
   }
   const edit = (c: Awaited<ReturnType<typeof add>>) => { if ('refused' in c) throw new Error(c.refused); return c.edit; };
   const applied = (p: typeof empty, e: ReturnType<typeof edit>) => withFiles(p, new Map([...e.also!.map(f => [f.path, f.text] as const), [e.path, e.text]]));
   test('it has its source, keeps the bytes, and the checker accepts it', async () => {
     const e = edit(await add()), p = applied(empty, e), [s] = p.schemas;
-    expect(s.doc.source).toEqual({ format: 'json-schema', main: 'originals/orders-0.1/schemas/orders.json', others: ['originals/orders-0.1/common/types.yaml'] });
-    expect(e.also!.map(f => f.path)).toEqual(originalsOf(s));
-    expect(e.also!.map(f => f.text)).toEqual(orders().map(f => f.bytes));
+    expect(s.doc.source).toEqual({ format: 'json-schema', main: 'originals/orders-0.1/schemas/orders.json', others: ['originals/orders-0.1/common/types.yaml'], links: 'orders.source.json' });
+    expect(e.also!.map(f => f.path)).toEqual([...originalsOf(s), 'schemas/orders.source.json']);
+    expect(e.also!.slice(0, -1).map(f => f.text)).toEqual(orders().map(f => f.bytes));
     expect(checkSchema(p, s.path)).toEqual([]);
     expect(new SchemaModel(s.doc).structure().map(n => n.label)).toEqual(['Refund']);
     expect(p.payloads).toEqual([]);
   });
   test('a missing original is a warning', async () => {
     const e = edit(await add()), p = withFiles(empty, new Map([[e.path, e.text]]));
-    expect(checkSchema(p, e.path).map(f => f.severity)).toEqual(['warning', 'warning']);
+    expect(checkSchema(p, e.path).map(f => f.severity)).toEqual(['warning', 'warning', 'warning']);
   });
   test('another import has its own folder and IDs', async () => {
     const first = applied(empty, edit(await add())), again = edit(await add(first, 'Orders', 'schemas/ORDERS-new.udm.json'));

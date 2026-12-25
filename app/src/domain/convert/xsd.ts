@@ -88,7 +88,7 @@ function choices(sources: Sources): Choice[] {
 }
 function read(sources: Sources, chosen: Set<string>, report: Report, { picked }: Decisions): Found {
   const schema = new Schema(sources, report), reader = new XsdReader(schema, report, picked), tops = schema.offered().filter(c => chosen.has(keyOf(c)));
-  return { definitions: reader.run([...tops.filter(c => c.kind === 'element'), ...tops.filter(c => c.kind === 'type')]) };
+  return { origins: reader.origins, definitions: reader.run([...tops.filter(c => c.kind === 'element'), ...tops.filter(c => c.kind === 'type')]) };
 }
 
 /** The namespace that a file is for, to begin with. A look is enough, because the architect sees it and can change it. */

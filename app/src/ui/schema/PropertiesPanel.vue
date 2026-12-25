@@ -4,17 +4,19 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import type { Definition } from '../../domain/formats';
+import { fileName } from '../../domain/project';
 import { elementName, type Item, type SchemaModel, type Use } from '../../domain/schema';
 import type { SchemaUser } from '../../domain/schemaUse';
 import type { Change, SchemaEditor } from '../../domain/schemaEdit';
+import { changesText, type Original } from '../convert/original';
 import Icon from '../Icon.vue';
 import PropertiesFrame from '../properties/PropertiesFrame.vue';
 import PropertyInput, { type Input, type Option } from '../properties/PropertyInput.vue';
 import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
-const { model, editor, selected, findings, names, path, copies, users, change } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined>; /** The files that the schema was imported from. */ originals: { path: string; there: boolean }[] }>();
+const { model, editor, selected, findings, names, path, copies, users, change, origin } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined>; /** The files that the schema was imported from. */ originals: { path: string; there: boolean }[]; origin: Original }>();
 /** "definition" shows a definition; "place" shows a field, or a definition that uses another one. */
-const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: []; newer: []; compare: [] }>();
+const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: []; newer: []; compare: []; connect: [] }>();
 
 interface Line { label: string; text: string; definition?: Definition; quiet?: boolean; input?: Input }
 interface Section { title: string; note?: string; definition?: Definition; lines: Line[]; uses?: Use[] }
@@ -207,7 +209,7 @@ const about = computed((): Line[] => {
     text('Version', d.version, v => editor.setDocument('version', v)),
     { label: 'File', text: path },
     { label: 'Definitions', text: `${named} reusable, ${d.definitions.length - named} anonymous` },
-    ...typeof d.source?.format === 'string' ? [{ label: 'Imported from', text: formats[d.source.format] ?? d.source.format }] : [],
+    ...typeof d.source?.format === 'string' ? [{ label: 'Imported from', text: [typeof d.source.main === 'string' ? fileName(d.source.main) : '', formats[d.source.format] ?? d.source.format].filter(Boolean).join(', ') }] : [],
     ...others(d, ['id', 'version', 'name', 'definitions', 'udmVersion', 'source']),
   ];
 });
@@ -219,9 +221,20 @@ const about = computed((): Line[] => {
         <dl><template v-for="l in about" :key="l.label"><PropertyInput v-if="l.input" :label="l.label" :input="l.input" /><template v-else><dt>{{ l.label }}</dt><dd :class="{ muted: l.quiet }">{{ l.text }}</dd></template></template></dl>
         <section v-if="originals.length" aria-label="Originals">
           <h3>{{ originals.length === 1 ? 'Original' : 'Originals' }}</h3>
-          <p class="note muted">They stay the authority for everything that UDM cannot say. The schema may have been changed since.</p>
+          <p class="note muted">They stay the authority for everything that UDM cannot say.</p>
           <ul><li v-for="o in originals" :key="o.path"><button v-if="o.there" class="link" @click="emit('original', o.path)">{{ o.path }}</button><template v-else>{{ o.path }}, not found</template></li></ul>
+          <template v-if="origin.state === 'connected'">
+            <details v-if="origin.changes.length" class="since">
+              <summary><Icon name="chevron" />{{ changesText(origin.changes) }}</summary>
+              <ul><li v-for="(c, i) in origin.changes.slice(0, 200)" :key="i"><button v-if="!c.gone" class="link" @click="emit('place', c.id)">{{ c.at }}</button><template v-else>{{ c.at }}</template>: {{ c.text }}<span v-if="c.own" class="muted"> (only in UDM)</span></li><li v-if="origin.changes.length > 200" class="muted">and {{ (origin.changes.length - 200).toLocaleString('en') }} more</li></ul>
+            </details>
+            <p v-else>{{ changesText(origin.changes) }}</p>
+            <p class="note muted">{{ model.doc.source!.links }} says where each field comes from. This file, that one and the {{ originals.length === 1 ? 'original' : 'originals' }} belong together.</p>
+          </template>
+          <template v-else-if="origin.state === 'apart'"><p v-if="origin.problem" class="unlinked" role="status">{{ origin.problem.replace(/\.$/, '') }}.</p>
+          <p v-else class="note muted">It is not known where each field comes from, so nothing can be said about changes since the import.</p></template>
         </section>
+        <p v-if="origin.state === 'apart'" class="give"><button class="bordered" title="Find out where each field comes from in the file that this schema was made from. The schema stays as it is." @click="emit('connect')">Connect with the original</button></p>
         <p v-if="originals.length && originals.every(o => o.there)" class="give"><button class="bordered" title="See what the import changed or lost, and what was changed since" @click="emit('compare')">Compare with the original</button></p>
         <p class="give"><button class="bordered" title="Make a new version from a newer file in another format. The IDs of what is the same stay." @click="emit('newer')">Import a newer version</button></p>
         <p class="give"><button class="bordered" title="Make a file in another format, without changing the project" @click="emit('export')">Export this schema</button></p>
@@ -276,4 +289,6 @@ const about = computed((): Line[] => {
 .copy { margin-bottom: 8px; }
 .path { overflow-wrap: anywhere; }
 .give { margin: 10px 0; }
+.unlinked { color: var(--warning); margin-bottom: 6px; }
+.since { margin-bottom: 6px; }
 </style>

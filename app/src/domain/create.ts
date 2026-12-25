@@ -1,6 +1,8 @@
 import { Text, words, type Change, type FileEdit } from './change';
+import { companionOf, companionText, type Companion, type Imported as Links } from './convert/companion';
+import { sha256 } from './convert/sha256';
 import type { BmdlDocument, Definition, DefinitionRef, FileRef, Mapping, UdmDocument } from './formats';
-import { fileName, folderOf, join, LARGE_SCHEMA, relative, type Project } from './project';
+import { fileName, folderOf, join, LARGE_SCHEMA, originalsOf, relative, type Project } from './project';
 
 // New files, and new mappings in a file. Nothing is decided for the architect: what they have not said is left out, and
 // the checker says that it is missing.
@@ -50,20 +52,32 @@ export function newSchema(project: Project, { name, file: path }: { name: string
 }
 
 /** What an import gives, and the files that it used, the main one first. */
-export interface Imported { name: string; file: string; format: string; definitions: Definition[]; originals: { path: string; bytes: Uint8Array }[]; /** Of a schema that is there: its file, and the number of the new version. */ newer?: { path: string; version: string } }
+export interface Imported { name: string; file: string; format: string; definitions: Definition[]; originals: { path: string; bytes: Uint8Array }[]; /** Where everything comes from, with the IDs of the import, and which IDs became others. */ links: Links; ids?: Map<string, string>; /** Of a schema that is there: its file, and the number of the new version. */ newer?: { path: string; version: string } }
 /** A number for the next version that no version of the schema has. It is only a suggestion. */
 export function nextVersion(project: Project, { id, version }: UdmDocument): string {
   const all = project.schemas.filter(s => s.doc.id === id).map(s => s.doc.version), [, start, last] = /^(.*?)(\d+)$/.exec(version) ?? [, `${version}.`, '0'];
   for (let n = Number(last) + 1; ; n++) if (!all.includes(`${start}${n}`)) return `${start}${n}`;
 }
 /** A schema from another format, with its originals beside it in a folder of their own. */
-export function importedSchema(project: Project, { name, file: path, format, definitions, originals, newer }: Imported): Change {
+export function importedSchema(project: Project, { name, file: path, format, definitions, originals, links, ids, newer }: Imported): Change {
   const before = newer && project.schemas.find(s => s.path === newer.path)?.doc, version = newer ? newer.version.trim() : VERSION;
   if (newer && !before) return { refused: 'The version that this one follows is not there any more' };
   if (!version) return { refused: 'Give the new version a number' };
   if (before && project.schemas.some(s => s.doc.id === before.id && s.doc.version === version)) return { refused: `There is a version ${version} already` };
   const c = newSchema(project, { name: before ? before.name?.trim() || before.id : name, file: path });
   if ('refused' in c) return c;
+  const kept = keep(project, path, version, originals);
+  if ('refused' in kept) return kept;
+  const { definitions: _, source: _old, ...head } = before ? { ...before, version } : JSON.parse(c.edit.text) as UdmDocument, companion = linksFile(project, path, companionOf({ id: head.id, version }, kept.files, links, ids));
+  if ('refused' in companion) return companion;
+  const [main, ...others] = kept.files.map(f => f.path), text = file({ ...head, source: { format, main, ...others.length && { others }, links: companion.name }, definitions });
+  // A schema that cannot be opened again would be of no use.
+  if (tooLarge(text)) return { refused: `The schema would have more than ${LARGE_SCHEMA / 1e6} MB. Take over less.` };
+  return { edit: { path, text, label: before ? `import of ${before.name ?? before.id} ${version}` : `import of ${name.trim()}`, also: [...kept.also, companion.also] } };
+}
+const tooLarge = (text: string) => new TextEncoder().encode(text).length > LARGE_SCHEMA;
+/** The originals in a folder of their own beside the schema. */
+function keep(project: Project, path: string, version: string, originals: Imported['originals']): { refused: string } | { files: Companion['files']; also: NonNullable<FileEdit['also']> } {
   const base = fileName(path).replace(/\.udm\.json$/, ''), beside = folderOf(path), wanted = ['originals', base.endsWith(`-${pathVersion(version)}`) ? base : `${base}-${pathVersion(version)}`].join('/');
   // Nothing is overwritten or shared: another import has another folder, also where upper and lower case are the same.
   const there = [...project.files.keys()].map(p => p.toLowerCase()), taken = (f: string) => there.some(p => p === join(beside, f).toLowerCase() || p.startsWith(`${join(beside, f).toLowerCase()}/`));
@@ -71,11 +85,42 @@ export function importedSchema(project: Project, { name, file: path, format, def
   for (let n = 2; taken(folder); n++) folder = `${wanted}-${n}`;
   const files = originals.map(o => ({ path: join(beside, `${folder}/${o.path}`), text: o.bytes })), wrong = files.map(f => wrongPath(project, f.path)).find(Boolean);
   if (wrong) return { refused: `An original cannot be kept: ${wrong}` };
-  const [main, ...others] = originals.map(o => `${folder}/${o.path}`);
-  const { definitions: _, source: _old, ...head } = before ? { ...before, version } : JSON.parse(c.edit.text) as UdmDocument, text = file({ ...head, source: { format, main, ...others.length && { others } }, definitions });
-  // A schema that cannot be opened again would be of no use.
-  if (new TextEncoder().encode(text).length > LARGE_SCHEMA) return { refused: `The schema would have more than ${LARGE_SCHEMA / 1e6} MB. Take over less.` };
-  return { edit: { path, text, label: before ? `import of ${before.name ?? before.id} ${version}` : `import of ${name.trim()}`, also: files } };
+  return { files: originals.map(o => ({ path: `${folder}/${o.path}`, sha256: sha256(o.bytes) })), also: files };
+}
+/** The file with the links, beside the schema. One that is there is never overwritten: it can be of a newer application. */
+function linksFile(project: Project, path: string, c: Companion): { refused: string } | { name: string; also: { path: string; text: string } } {
+  const base = fileName(path).replace(/\.udm\.json$/, ''), text = companionText(c), at = (n: number) => `${base}${n > 1 ? `-${n}` : ''}.source.json`, there = new Set([...project.files.keys()].map(p => p.toLowerCase()));
+  if (tooLarge(text)) return { refused: `The file with the links to the original would have more than ${LARGE_SCHEMA / 1e6} MB. Take over less.` };
+  let n = 1;
+  while (there.has(join(folderOf(path), at(n)).toLowerCase())) n++;
+  return { name: at(n), also: { path: join(folderOf(path), at(n)), text } };
+}
+
+/** What connects a schema with its original again. "file" is where an original is now, if it is in the project already. */
+export interface Connected { path: string; format: string; originals: { path: string; file: string; bytes: Uint8Array }[]; links: Links; ids: Map<string, string> }
+/** The schema stays as it is. It only gets the file with the links, and its originals if it has none. */
+export function connectedSchema(project: Project, { path, format, originals, links, ids }: Connected): Change {
+  const doc = project.schemas.find(s => s.path === path)?.doc;
+  if (!doc) return { refused: 'The schema is not there any more' };
+  const own = originalsOf({ path, doc }), names = [doc.source?.main ?? '', ...doc.source?.others ?? []], text = new Text<UdmDocument>(project.files.get(path)!.text!);
+  let kept: Exclude<ReturnType<typeof keep>, { refused: string }>, use = links;
+  if (own.length) {
+    if (originals.some(o => !own.includes(o.file))) return { refused: 'The original uses a file that the schema does not name' };
+    // Their numbers are the ones of the schema, whatever order they were read in.
+    const at = originals.map(o => own.indexOf(o.file)), bytes = new Map(originals.map(o => [o.file, o.bytes])), without = own.find(p => !bytes.has(p));
+    if (without) return { refused: `${without} is an original of this schema, but nothing refers to it` };
+    kept = { files: own.map((p, i) => ({ path: names[i], sha256: sha256(bytes.get(p)!) })), also: [] };
+    use = { ...links, links: Object.fromEntries(Object.entries(links.links).map(([id, all]) => [id, all.map(a => a.replace(/^\d+/, n => String(at[Number(n)])))])) };
+  } else {
+    const k = keep(project, path, doc.version, originals);
+    if ('refused' in k) return k;
+    kept = k;
+  }
+  const companion = linksFile(project, path, companionOf(doc, kept.files, use, ids));
+  if ('refused' in companion) return companion;
+  if (own.length) text.put(['source'], 'links', companion.name, ['format', 'main', 'others', 'links']);
+  else { const [main, ...others] = kept.files.map(f => f.path); text.put([], 'source', { format, main, ...others.length && { others }, links: companion.name }, ['udmVersion', 'id', 'version', 'name', 'source', 'definitions']); }
+  return { edit: { path, text: text.text, label: 'connection with the original', also: [...kept.also, companion.also] } };
 }
 
 /** A definition of a schema file. */

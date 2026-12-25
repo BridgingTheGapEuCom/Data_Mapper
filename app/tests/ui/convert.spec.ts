@@ -51,10 +51,10 @@ test('a schema is imported, saved with its originals byte by byte, and can be op
   await expect(page.getByRole('tab')).toHaveCount(1);
   await expect(page.getByRole('tab', { name: /^Shop orders ?, not saved/ })).toBeFocused();
   expect(await inFolder(page)).toEqual({});
-  await page.getByRole('button', { name: 'Save 3 files' }).click();
+  await page.getByRole('button', { name: 'Save 4 files' }).click();
   await expect(page.locator('footer')).toContainText('Saved');
   const files = await inFolder(page), at = 'schemas/originals/shop-orders-0.1/';
-  expect(Object.keys(files).sort()).toEqual([`${at}common/types.yaml`, `${at}schemas/orders.json`, 'schemas/shop-orders.udm.json']);
+  expect(Object.keys(files).sort()).toEqual([`${at}common/types.yaml`, `${at}schemas/orders.json`, 'schemas/shop-orders.source.json', 'schemas/shop-orders.udm.json']);
   expect(files[`${at}schemas/orders.json`]).toEqual([...fs.readFileSync(main)]);
   expect(files[`${at}common/types.yaml`]).toEqual([...fs.readFileSync(types)]);
   await page.getByRole('button', { name: 'Reload' }).click();
@@ -78,7 +78,7 @@ test('originals in any encoding keep their bytes, and undo takes the whole impor
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await choose(page, 'Choose files', { name: 'a.json', mimeType: 'application/json', buffer: utf16 });
   await go(page).click();
-  await page.getByRole('button', { name: 'Save 2 files' }).click();
+  await page.getByRole('button', { name: 'Save 3 files' }).click();
   await expect(page.locator('footer')).toContainText('Saved');
   expect((await inFolder(page))['schemas/originals/a-0.1/a.json']).toEqual([...utf16]);
 });
@@ -92,7 +92,7 @@ test('an original that is in the folder already is never overwritten, and the sc
     for (const s of ['schemas', 'originals', 'simple-0.1']) dir = await dir.getDirectoryHandle(s, { create: true });
     const out = await (await dir.getFileHandle('simple.json', { create: true })).createWritable(); await out.write('mine'); await out.close();
   });
-  await page.getByRole('button', { name: 'Save 2 files' }).click();
+  await page.getByRole('button', { name: 'Save 3 files' }).click();
   await expect(page.getByRole('alert')).toContainText('is in the folder already, and an original is not overwritten');
   expect(await inFolder(page)).toEqual({ 'schemas/originals/simple-0.1/simple.json': [...Buffer.from('mine')] });
 });
@@ -135,10 +135,11 @@ test('a schema is exported as a copy, with the same confirmation, and the projec
   await start(page);
   await choose(page, 'Choose files', path.join(samples, 'simple.json'));
   await go(page).click();
-  await page.getByRole('button', { name: 'Save 2 files' }).click();
+  await page.getByRole('button', { name: 'Save 3 files' }).click();
   await expect(page.locator('footer')).toContainText('Saved');
   const before = await inFolder(page);
   await page.getByRole('button', { name: 'Export this schema' }).click();
+  await page.getByRole('radio', { name: 'Another format' }).check();
   const save = page.getByRole('button', { name: 'Save a copy' });
   await expect(save).toBeEnabled();
   await expect(page.getByText('imported from simple.json. That file stays the authority')).toBeVisible();
@@ -172,9 +173,10 @@ test('an imported XSD is exported as XSD and as OpenAPI, with the keyboard, and 
   await seen(page).check();
   await go(page).click();
   await page.getByRole('button', { name: 'Export this schema' }).press('Enter');
-  const text = page.getByRole('region', { name: 'Exported schema' }), save = page.getByRole('button', { name: 'Save a copy' }), format = page.getByLabel('Format');
-  await expect(format).toBeFocused();
-  await format.selectOption('XSD');
+  const text = page.getByRole('region', { name: 'Exported schema' }), save = page.getByRole('button', { name: 'Save a copy' }), format = page.getByLabel('Format', { exact: true });
+  await expect(page.getByRole('radio', { name: 'Updated original: XSD, 3 files' })).toBeFocused();
+  await page.keyboard.press('ArrowDown');
+  await format.selectOption('XSD, made new from UDM');
   await expect(page.getByLabel('Namespace')).toHaveValue('http://shop.example.test/orders');
   await page.getByLabel('Start with').selectOption({ label: 'Order' });
   await expect(text).toContainText('targetNamespace="http://shop.example.test/orders"');
