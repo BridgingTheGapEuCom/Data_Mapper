@@ -11,8 +11,9 @@ function answer(a?: string) {
 }
 </script>
 <template>
-  <div ref="box" class="question" role="alertdialog" aria-label="Question" aria-describedby="question" @keydown.esc.stop="answer()">
+  <div ref="box" class="question" role="alertdialog" aria-label="Question" :aria-describedby="question.items?.length ? 'question question-items' : 'question'" @keydown.esc.stop="answer()">
     <p id="question">{{ question.text }}</p>
+    <ul v-if="question.items?.length" id="question-items" tabindex="0" aria-label="What this affects"><li v-for="i in question.items" :key="i">{{ i }}</li></ul>
     <button class="bordered" @click="answer()">Cancel</button>
     <button v-for="a in question.answers" :key="a" class="bordered" @click="answer(a)">{{ a }}</button>
   </div>
@@ -20,4 +21,5 @@ function answer(a?: string) {
 <style scoped>
 .question { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; flex: none; padding: 5px var(--edge); background: var(--selected); border-bottom: 1px solid var(--line); }
 p { margin-right: 8px; }
+ul { order: 1; flex: 1 0 100%; max-height: 132px; overflow: auto; list-style-position: inside; }
 </style>

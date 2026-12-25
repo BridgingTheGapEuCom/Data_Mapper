@@ -39,7 +39,7 @@ export interface View {
 }
 
 /** A question in a bar below the header, with the answers to choose from. "Cancel" is always one of them. */
-export interface Question { text: string; answers: string[]; done: (answer?: string) => void }
+export interface Question { text: string; items?: string[]; answers: string[]; done: (answer?: string) => void }
 interface Step { n: number; doc: string; label: string; before: string; after: string }
 /** The changes of a file since it was opened. "saved" is the text in the folder. */
 interface Changes { saved: string; done: Step[]; undone: Step[] }
@@ -68,9 +68,9 @@ export function createSession(platform: Platform) {
   watch(docs, () => { if (project.value) save(key(), docs); });
 
   /** Nothing is answered when the user cancels, or when another question takes the place of this one. */
-  function ask(text: string, ...answers: string[]) {
+  function ask(about: string | { text: string; items?: string[] }, ...answers: string[]) {
     question.value?.done();
-    return new Promise<string | undefined>(resolve => { question.value = { text, answers, done: a => { question.value = undefined; resolve(a); } }; });
+    return new Promise<string | undefined>(resolve => { question.value = { ...typeof about === 'string' ? { text: about } : about, answers, done: a => { question.value = undefined; resolve(a); } }; });
   }
 
   const exists = (p: Project, d: Doc) => p.files.has(d.path)
@@ -144,7 +144,7 @@ export function createSession(platform: Platform) {
   async function applyFile(d: Doc, edit: FileEdit): Promise<boolean> {
     const before = project.value!.files.get(edit.path)!.text!;
     if (edit.text === before) return true;
-    if (edit.question && await ask(edit.question.text, edit.question.answer) === undefined) return false;
+    if (edit.question && await ask({ text: edit.question.text, items: edit.question.items }, edit.question.answer) === undefined) return false;
     if (project.value?.files.get(edit.path)?.text !== before) return false;
     record(d, edit, before);
     return true;
@@ -285,6 +285,11 @@ export function createSession(platform: Platform) {
   }
   /** A finding to show in a document, chosen in the list of problems. */
   const wanted = shallowRef<{ doc: string; finding: Finding }>();
+  /** Opens a schema and shows one of its definitions. */
+  function openDefinition(path: string, id: string) {
+    openDoc('schema', path);
+    wanted.value = { doc: docId('schema', path), finding: { severity: 'info', rule: 'reference', message: '', at: { id } } };
+  }
 
   function titleOf(d: Doc) {
     const p = project.value;
@@ -301,7 +306,7 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, titleOf, resultOf,
+    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, openDefinition, titleOf, resultOf,
     active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,

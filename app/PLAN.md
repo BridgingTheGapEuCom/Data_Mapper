@@ -39,9 +39,9 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | 2b. Edit | Mapping by dragging, by selection and by keyboard, undo and redo, saving | Built |
 | A. Explore schemas | Structure and Definitions views, Properties panel, findings of the checker | Built |
 | B. Edit schemas | Fields, definitions, types, constraints, promotion, undo and saving | Built |
-| Integration Editor, stage A | Overview, systems, interfaces, message contracts, Properties panel | Built, waiting for review |
-| Integration Editor, stage B | Calls, their relationships, and schema assignments | Next |
-| Integration Editor, stage C | Mapping assignments and the origin of their inputs | After B |
+| Integration Editor, stage A | Overview, systems, interfaces, message contracts, Properties panel | Built |
+| Integration Editor, stage B | Calls, their relationships, and schema assignments | Built, waiting for review |
+| Integration Editor, stage C | Mapping assignments and the origin of their inputs | Next |
 
 How phase 2a works, to be judged with the examples:
 
@@ -100,7 +100,15 @@ How stage A of the Integration Editor works:
 - The flow never changes along with the systems. What it still uses cannot be removed, and the panel lists where that is. A new name keeps the ID, so that all references stay valid.
 - Properties depend on the protocol: a method only for HTTP, parameters only for an HTTP request. What the file already has is always shown.
 - A part without a schema is a warning, and a wrong schema an error. Findings about a contract say which interface and part they are about, and lead to the overview; those about an assignment lead to the details.
-- A call is only shown. Changing it, and choosing a schema, is stage B.
+
+How stage B works:
+
+- A new call needs a caller and an interface. It is added after the other calls of its caller, which says nothing about when it is made.
+- A call that moves to another caller takes the calls made during it along. A call cannot be made during itself, so those places are not offered.
+- Another interface has other parts, so the assignments of the call are removed. Nothing is carried over by guessing which parts belong together.
+- Removing a call, or changing its interface or caller, asks first when something goes along or when another assignment gets an error. The question names each of them. Those other assignments are never changed. The errors come from the checker, before the change is made.
+- A schema that is not in the list of the integration is added to it with the assignment. An entry is never removed from the list on its own.
+- An integration uses one version of a schema, so the version is chosen once, for all parts. Another version is not offered for a single part.
 
 ## Known limits
 

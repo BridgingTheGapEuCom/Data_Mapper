@@ -171,3 +171,120 @@ describe('changes to systems and interfaces', () => {
     expect(e.addMessage(at(e, 'sys_papi/if_p_customer'), 'request')).toHaveProperty('refused');
   });
 });
+
+describe('changes to calls', () => {
+  const callOf = (e: IntegrationEditor, id: string) => e.model.entity(callKey(id)) as Extract<ReturnType<IntegrationModel['entity']>, { kind: 'call' }>;
+  const tree = (d: IntegrationDocument) => callsOf(d).map(c => `${c.caller?.id ?? 'start'}>${c.id}`);
+  const asked = (c: Change) => done(c).question;
+
+  test('a call is added to a caller or to the starting system, and removed again without a trace', () => {
+    for (const caller of ['call_papi', 'call_billing', undefined]) {
+      const e = editor(), c = done(e.addCall(caller ? callOf(e, caller) : undefined, 'sys_sapi/if_s_customer')), p = withText(examples, c.path, c.text);
+      expect(c.select).toBe('call:call_s_customer');
+      expect(tree(docOf(p))).toContain(`${caller ?? 'start'}>call_s_customer`);
+      expect(difference(textOf(examples), c.text).gone).toEqual([]);
+      const back = editor(p).removeCall(callOf(editor(p), 'call_s_customer'));
+      expect(asked(back)).toBeUndefined();
+      expect(done(back).text).toBe(textOf(examples));
+    }
+    expect(editor().addCall(undefined, '')).toHaveProperty('refused');
+  });
+
+  test('removing a call names what goes with it and what loses its source, and changes nothing else', () => {
+    const e = editor(), c = e.removeCall(callOf(e, 'call_papi')), q = asked(c)!;
+    expect(q.items).toEqual([
+      'Will be removed: "Create customer" of Billing System API, called by Process API',
+      'Will be removed: "Customer table" of Billing, called by Billing System API, with 1 assignment',
+      'Will have an error, and is not changed: Acknowledgement status of "Receive customer" of Experience API, called by CRM',
+    ]);
+    expect(q.answer).toBe('Remove 3 calls');
+    const before = docOf(examples), after = JSON.parse(done(c).text) as IntegrationDocument;
+    delete before.flow.calls[0].calls;
+    expect(after).toEqual(before);
+  });
+
+  test('another interface takes the assignments of this call away, and says so', () => {
+    const e = editor(), c = e.setCallInterface(callOf(e, 'call_billing'), 'sys_sapi/if_s_customer');
+    expect(asked(c)!.items).toEqual([expect.stringMatching(/^Will be removed: Request · Payload: filled by the mapping ".+"$/)]);
+    const after = calls(JSON.parse(done(c).text) as IntegrationDocument).at(-1)!;
+    expect(after).toEqual({ id: 'call_billing', interface: 'if_s_customer' });
+    const papi = e.setCallInterface(callOf(e, 'call_papi'), 'sys_billing/if_billing');
+    expect(asked(papi)!.items).toEqual(['Will be made by Billing: 1 call made during this one', expect.stringContaining('Will have an error, and is not changed: Acknowledgement status of "Receive customer"')]);
+  });
+
+  test('a call moves to another caller with everything in it', () => {
+    const e = editor(examples, INVOICE), c = e.setCaller(callOf(e, 'call_billing_sapi'), callOf(e, 'call_crm_sapi')), d = JSON.parse(done(c).text) as IntegrationDocument;
+    expect(tree(d)).toContain('call_crm_sapi>call_billing_sapi');
+    expect(tree(d)).toContain('call_billing_sapi>call_billing');
+    expect(tree(d)).toHaveLength(6);
+    expect(calls(d).find(x => x.id === 'call_billing_sapi')).toEqual(calls(docOf(examples, INVOICE)).find(x => x.id === 'call_billing_sapi'));
+    expect(asked(c)!.items!.every(i => i.startsWith('Will have an error, and is not changed: '))).toBe(true);
+    // To an earlier place and to the start, where the positions in the file change.
+    for (const to of ['call_eapi', undefined]) {
+      const next = JSON.parse(done(e.setCaller(callOf(e, 'call_billing'), to ? callOf(e, to) : undefined)).text) as IntegrationDocument;
+      expect(tree(next)).toContain(`${to ?? 'start'}>call_billing`);
+      expect(tree(next)).toHaveLength(6);
+      expect(calls(next).find(x => x.id === 'call_billing_sapi')).not.toHaveProperty('calls');
+    }
+  });
+
+  test('a call is never made during itself', () => {
+    const e = editor();
+    expect(e.callersFor(callOf(e, 'call_papi')).map(c => c.id)).toEqual(['call_eapi']);
+    expect(e.setCaller(callOf(e, 'call_papi'), callOf(e, 'call_billing'))).toHaveProperty('refused');
+  });
+
+  test('another system can start the integration', () => {
+    const p = next(examples, editor().setStarter('sys_billing'));
+    expect(difference(textOf(examples), textOf(p))).toEqual({ added: ['"startedBy": "sys_billing"'], gone: ['"startedBy": "sys_crm"'] });
+    expect(overview(docOf(p)).lanes[0]).toMatchObject({ title: 'Billing', starts: true });
+  });
+});
+
+describe('schemas of message parts', () => {
+  const PART = 'sys_papi/if_p_customer/0/part_p_customer_request', part = (e: IntegrationEditor) => at<'part'>(e, PART);
+
+  test('a part gets another definition of a listed schema, or none', () => {
+    const e = editor(), path = e.schemaChoices().find(s => s.doc.id === 'udm_p_customer')!.path;
+    const p = next(examples, e.setSchema(part(e), { path, definition: 'def_p_customer_header' }));
+    expect(part(editor(p)).part.schema).toEqual({ document: 'udm_p_customer', definition: 'def_p_customer_header' });
+    expect(docOf(p).schemas).toEqual(docOf(examples).schemas);
+    const none = next(p, editor(p).setSchema(part(editor(p)), undefined));
+    expect(part(editor(none)).part).not.toHaveProperty('schema');
+    expect(check(none).filter(f => f.severity === 'error')).toEqual([]);
+  });
+
+  test('a schema from elsewhere in the project is added to the list, with its version and relative path', () => {
+    const e = editor(), from = e.schemaChoices().find(s => s.doc.id === 'udm_crm')!;
+    expect(from.listed).toBe(false);
+    const p = next(examples, e.setSchema(part(e), { path: from.path, definition: from.doc.definitions.find(d => d.name)!.id }));
+    expect(docOf(p).schemas.at(-1)).toEqual({ document: 'udm_crm', version: '0.1', path: '../invoice-integration/schemas/crm-customers.udm.json' });
+    expect(difference(textOf(examples), textOf(p)).gone).toHaveLength(1);
+    expect(check(p).filter(f => f.severity === 'error')).toEqual([]);
+    expect(editor(p).schemaChoices().find(s => s.doc.id === 'udm_crm')!.listed).toBe(true);
+  });
+
+  test('every choice is a different schema document, once per listed one', () => {
+    for (const path of [CUSTOMER, INVOICE]) {
+      const all = editor(examples, path).schemaChoices(), listed = all.filter(s => s.listed);
+      expect(listed.map(s => s.doc.id)).toEqual(docOf(examples, path).schemas.map(s => s.document));
+      expect(all.filter(s => !s.listed).some(s => listed.some(l => l.doc.id === s.doc.id))).toBe(false);
+    }
+  });
+
+  test('a wrong entry in the list says so, and is corrected by choosing a file', () => {
+    const p = changed(d => { d.schemas[1].version = '9'; }), e = editor(p), entry = e.schemaList()[1];
+    expect(entry.file).toBeUndefined();
+    expect(entry.others.length).toBeGreaterThan(0);
+    const right = entry.others.find(o => o.path.includes('customer-integration'))!;
+    expect(docOf(next(p, e.setSchemaFile(1, right.path))).schemas).toEqual(docOf(examples).schemas);
+  });
+
+  test('another version applies to all parts, and what no longer fits is named', () => {
+    const old = 'bmdl-draft/customer-integration/schemas/system-customers.udm.json', next2 = JSON.parse(examples.files.get(old)!.text!);
+    next2.version = '0.2';
+    const p = openProject([...exampleFiles(), { path: old.replace('.udm', '-2.udm'), text: JSON.stringify(next2) }]), e = editor(p), c = done(e.setSchemaFile(2, old.replace('.udm', '-2.udm')));
+    expect(JSON.parse(c.text).schemas[2]).toEqual({ document: 'udm_s_customer', version: '0.2', path: 'schemas/system-customers-2.udm.json' });
+    expect(c.question!.items).toEqual([expect.stringMatching(/^Will have an error, and is not changed: Request · Payload of "Customer table"/)]);
+  });
+});

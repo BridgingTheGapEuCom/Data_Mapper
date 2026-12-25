@@ -42,6 +42,7 @@ const about = () => [problem.value && `${id}-problem`, input.hint && `${id}-hint
     <textarea v-else-if="input.lines" :id :value="input.value" :rows="Math.min(10, Math.max(2, input.value.split('\n').length))" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
     <input v-else :id type="text" :list="input.suggestions && `${id}-list`" autocomplete="off" spellcheck="false" :value="input.value" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
     <datalist v-if="input.suggestions" :id="`${id}-list`"><option v-for="s in input.suggestions" :key="s" :value="s" /></datalist>
+    <slot />
     <p v-if="input.hint" :id="`${id}-hint`" class="muted small">{{ input.hint }}</p>
     <p v-if="problem" :id="`${id}-problem`" class="wrong small" role="alert">{{ problem }}</p>
   </dd>

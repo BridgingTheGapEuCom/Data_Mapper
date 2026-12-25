@@ -26,14 +26,3 @@ async function submit() {
     </form>
   </section>
 </template>
-<style scoped>
-.new { display: flex; flex-direction: column; height: 100%; background: var(--panel); }
-header { padding: 6px var(--edge); border-bottom: 1px solid var(--line); }
-h2 { font-size: var(--text-title); }
-header p { font-size: var(--text-small); }
-form { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 10px; align-items: center; align-content: start; flex: 1; overflow: auto; padding: 10px var(--edge); }
-label { color: var(--muted); }
-.wrong, .buttons { grid-column: 1 / -1; }
-.wrong { color: var(--error); }
-.buttons { display: flex; gap: 8px; margin-top: 6px; }
-</style>

@@ -13,7 +13,9 @@ import TreePanel from '../tree/TreePanel.vue';
 import WorkspaceView from '../workspace/WorkspaceView.vue';
 import IntegrationProperties from './IntegrationProperties.vue';
 import LevelSwitch from './LevelSwitch.vue';
+import NewCall from './NewCall.vue';
 import NewEntity from './NewEntity.vue';
+import { callerOptions, interfaceOptions } from './options';
 import OverviewFlow from './OverviewFlow.vue';
 
 const { doc } = defineProps<{ doc: Doc }>();
@@ -55,7 +57,7 @@ const inventory = computed(() => model.value?.inventory() ?? []), unused = compu
 });
 view.expanded.systems ??= inventory.value.map(s => s.key);
 const around = (key: string) => key.split('/').slice(1).map((_, i) => key.split('/').slice(0, i + 1).join('/'));
-const adding = shallowRef<{ system?: string }>();
+const adding = shallowRef<{ system?: string; call?: { caller?: string; face?: string } }>();
 function select(key: string) {
   adding.value = undefined;
   view.entity = key;
@@ -110,12 +112,21 @@ async function add(name: string, protocol: string): Promise<string | undefined> 
   await apply(c.edit);
   return undefined;
 }
+function startCall(call: { caller?: string; face?: string }) { adding.value = { call }; properties.open = true; }
+async function addCall(caller: string, face: string): Promise<string | undefined> {
+  const from = model.value!.entity(caller || undefined), c = editor.value!.addCall(from?.kind === 'call' ? from : undefined, face);
+  if ('refused' in c) return c.refused;
+  await apply(c.edit);
+  return undefined;
+}
+function showSchema(path: string, definition?: string) { if (definition) session.openDefinition(path, definition); else session.openDoc('schema', path); }
+function showSchemas() { Object.assign(session.layout.sidebar, { open: true, list: 'schema' }); }
 function cancel() { adding.value = undefined; focusPanel(); }
 async function remove() {
-  const key = selected.value!, e = model.value!.entity(key)!, r = e.kind === 'call' ? undefined : editor.value!.removal(e);
-  if (!r || !('edit' in r) || !await session.applyFile(doc, r.edit)) return;
+  const key = selected.value!, e = model.value!.entity(key)!, r = e.kind === 'call' ? editor.value!.removeCall(e) : editor.value!.removal(e);
+  if (!('edit' in r) || !await session.applyFile(doc, r.edit)) return;
   // What was around it is next.
-  const next = key.includes('/') ? key.slice(0, key.lastIndexOf('/')) : undefined;
+  const next = e.kind === 'call' ? e.use.caller && callKey(e.use.caller.id) : key.includes('/') ? key.slice(0, key.lastIndexOf('/')) : undefined;
   if (next && model.value?.entity(next)) await show(next, true);
   else { view.entity = undefined; focusPanel(); }
 }
@@ -156,8 +167,9 @@ const info = (n: TreeNode) => { const l = mark(n); return { notes: l ? [`has ${l
         <template v-if="properties.open">
           <SplitHandle v-model="properties.width" after label="Width of the properties" :min="260" :max="700" />
           <div class="side" :style="{ width: `${properties.width}px` }">
-            <NewEntity v-if="adding" :key="adding.system ?? ''" :system="adding.system === undefined ? undefined : owner?.name" :add @cancel="cancel" />
-            <IntegrationProperties v-else ref="panel" :key="selected" :editor :selected :findings :names :path="doc.path" :schemas :sections :change="make" @show="show($event)" @add="'edit' in $event && apply($event.edit)" @interface="start(owner!.id)" @remove="remove" @details="change('details')" @close="closeProperties" />
+            <NewCall v-if="adding?.call" :key="JSON.stringify(adding.call)" v-bind="adding.call" :callers="callerOptions(editor)" :interfaces="interfaceOptions(editor)" :add="addCall" @cancel="cancel" />
+            <NewEntity v-else-if="adding" :key="adding.system ?? ''" :system="adding.system === undefined ? undefined : owner?.name" :add @cancel="cancel" />
+            <IntegrationProperties v-else ref="panel" :key="selected" :editor :selected :findings :names :path="doc.path" :schemas :sections :change="make" @show="show($event)" @add="'edit' in $event && apply($event.edit)" @interface="start(owner!.id)" @call="startCall" @schema="showSchema" @schemas="showSchemas" @remove="remove" @details="change('details')" @close="closeProperties" />
           </div>
         </template>
       </div>

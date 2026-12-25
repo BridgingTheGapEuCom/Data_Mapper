@@ -19,6 +19,10 @@ const structure = computed(() => model.value?.structure() ?? []), definitions = 
 view.expanded.schema ??= structure.value.length === 1 ? [structure.value[0].key] : [];
 view.expanded.definitions ??= ['named'];
 
+/** What is being added. It is here because a finding can be revealed as soon as the view is made. */
+interface Adding { into?: string; after?: string; field?: { into: string; role: string; note?: string } }
+const adding = shallowRef<Adding>();
+
 const trees = { structure: useTemplateRef('structureTree'), definitions: useTemplateRef('definitionsTree') };
 const tabs: { tab: Tab; label: string; title: string }[] = [
   { tab: 'structure', label: 'Structure', title: 'Show the whole structure, with references followed' },
@@ -84,8 +88,6 @@ async function change(c: Change): Promise<string | undefined> {
   await session.applyFile(doc, c.edit);
   return undefined;
 }
-interface Adding { into?: string; after?: string; field?: { into: string; role: string; note?: string } }
-const adding = shallowRef<Adding>();
 const room = computed(() => selected.value ? editor.value?.room(model.value?.item(selected.value)) : undefined);
 function startField() {
   const { into, after, role } = room.value!, places = into.name ? model.value!.placesOf(into.id).length : 0;

@@ -25,7 +25,7 @@ export const withText = (project: Project, path: string, text: string) => openPr
 const sameUnit = (project: Project, unit: Unit) => project.units.find(u => u.folder === unit.folder && u.integration?.path === unit.integration?.path);
 
 /** The errors and the warnings about types that a change would add. */
-export function added(place: Place, edit: Edit): { errors: Finding[]; warnings: Finding[] } {
+export function added(place: Place, edit: Pick<Edit, 'path' | 'text'>): { errors: Finding[]; warnings: Finding[] } {
   const project = withText(place.project, edit.path, edit.text), unit = sameUnit(project, place.unit);
   if (!unit) return { errors: [{ severity: 'error', rule: 'syntax', message: 'The file cannot be read after this change', at: {} }], warnings: [] };
   const known = new Set(checkUnit(place.project, place.unit).map(f => f.message)), found = checkUnit(project, unit).filter(f => !known.has(f.message));

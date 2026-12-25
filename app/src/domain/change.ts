@@ -6,7 +6,7 @@ import { append, cut, put } from './json';
 // points nowhere.
 
 /** The new text of a file. "select" is what to show next. A question comes before the change. */
-export interface FileEdit { path: string; text: string; label: string; select?: string; question?: { text: string; answer: string } }
+export interface FileEdit { path: string; text: string; label: string; select?: string; question?: { text: string; /** What it is about, one by one. */ items?: string[]; answer: string } }
 export type Change = { refused: string } | { edit: FileEdit };
 
 export class Refusal extends Error {}

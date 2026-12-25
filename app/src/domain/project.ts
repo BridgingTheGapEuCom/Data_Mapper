@@ -34,6 +34,14 @@ export function join(folder: string, path: string) {
   return parts.join('/');
 }
 
+/** The path of a file as another file in this folder refers to it. */
+export function relative(folder: string, path: string) {
+  const [a, b] = [folder, path].map(p => p.split('/').filter(Boolean));
+  let n = 0;
+  while (n < a.length && n < b.length - 1 && a[n] === b[n]) n++;
+  return [...a.slice(n).map(() => '..'), ...b.slice(n)].join('/');
+}
+
 const isObject = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 const isList = (x: unknown) => Array.isArray(x) && x.every(isObject);
 // Only what the application itself needs in order to show a file. Everything else is for the checker.
@@ -91,7 +99,7 @@ export function openProject(list: ProjectFile[]): Project {
 }
 
 // The checker's rule for a listed file: the path says where to look, the ID and version which file is meant.
-function find<T extends { path: string; doc: { id: string; version: string } }>(ref: FileRef, folder: string, all: T[]): T[] {
+export function find<T extends { path: string; doc: { id: string; version: string } }>(ref: FileRef, folder: string, all: T[]): T[] {
   const same = all.filter(x => x.doc.id === ref.document && x.doc.version === ref.version);
   const there = same.find(x => ref.path === undefined ? folderOf(x.path) === folder : x.path === join(folder, ref.path));
   return there ? [there] : ref.path !== undefined && same.length === 1 ? same : [];

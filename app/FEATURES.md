@@ -6,7 +6,7 @@ The application shows, checks and edits files. It never runs a mapping and never
 
 | Document | View | Edit |
 | --- | --- | --- |
-| Integration (`integration.json`) | Systems, calls, messages and what fills them | Systems, interfaces and their messages; not the calls yet |
+| Integration (`integration.json`) | Systems, calls, messages and what fills them | Systems, interfaces, messages, calls and schemas; not yet what fills a message |
 | Mapping (`*.bmdl.json`) | Everything | Add copies and loops, and remove operations |
 | Schema (`*.udm.json`) | Everything | Fields, types, limits and definitions |
 | Example payload (other `.json`, `.xml`) | As text | No |
@@ -47,7 +47,7 @@ An integration has two views, and the selected call stays selected when you chan
 - **Systems** opens a list of all systems, interfaces, messages and parts, also those that no call uses.
 - **Properties** describes what is selected, with links to the interface, the caller and the calls made during a call.
 
-## Editing systems and interfaces
+## Editing an integration
 
 This is done in the overview.
 
@@ -59,13 +59,19 @@ This is done in the overview.
 | Add a request, response or error | The buttons under Messages in the panel of the interface |
 | Add a payload, headers or parameters | The buttons under Parts in the panel of the message |
 | Add the status that says which answer came back | The button under Messages, once there is a response or error |
+| Choose the schema of a payload, headers or parameters | **Schema** in the panel of the part |
+| Add a call | **Add call** in the panel of the integration, an interface or another call |
+| Change which interface a call uses, or who makes it | **Interface** and **Called by** in the panel of the call |
+| Change which system starts the integration | **Started by** in **About this integration** |
+| Use another version of a schema | **Schemas** in **About this integration**, when the project has another version |
 | Remove something | The button at the end of the Properties panel |
 | Change the name, version or description of the integration | **About this integration** |
 
 - The words and properties follow the protocol. A messaging interface has a destination address and acknowledgements, and only an HTTP interface has a method.
 - Another name does not break anything, because calls and mappings do not refer to names.
 - What a call or mapping uses cannot be removed. The panel says where it is used and leads there.
-- A new part has no schema yet, which is a warning. Choosing one is not possible in the application yet.
+- A part without a schema is a warning. All reusable definitions of the project can be chosen. A schema that the integration does not use yet is added to its list.
+- Removing a call also removes the calls made during it. Another interface removes what the call assigned to the old one. The application first lists what is removed and which other assignments will have an error, and then asks.
 
 ## Exploring calls and mappings
 
@@ -146,7 +152,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 - **Mappings:** functions, conditions, fixed values, rules in words, named values and reused mappings are shown, but have to be written in the file. The same goes for leaving a field out on purpose, accepting a warning, and creating a mapping.
 - **Schemas:** creating a file, changing the order of fields, and changing `oneOf` rules or lists of lists.
-- **Integrations:** creating an integration, adding or changing calls, choosing the schema of a part, and choosing what fills it.
+- **Integrations:** creating an integration, and choosing what fills a message part.
 - **Import and export:** OpenAPI, XSD and JSON Schema.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

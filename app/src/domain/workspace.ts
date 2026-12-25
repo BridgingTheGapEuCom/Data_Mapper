@@ -53,6 +53,8 @@ export const partLabel = (kind: string, f: Family) => kind === 'payload' && (f =
 /** One call. Calls have no name, so the interface, the system and the caller tell them apart. */
 export interface CallUse {
   id: string;
+  /** Where it is in the file. */
+  at: (string | number)[];
   call: Call;
   /** The system and the interface that are called. Nothing if the interface does not exist. */
   system?: System;
@@ -70,15 +72,15 @@ export interface CallUse {
 export function callsOf(doc: IntegrationDocument): CallUse[] {
   const interfaces = new Map(doc.systems.flatMap(system => (system.interfaces ?? []).map(face => [face.id, { system, face }] as const)));
   const starter = doc.systems.find(s => s.id === doc.flow.startedBy)?.name ?? doc.flow.startedBy, all: CallUse[] = [];
-  (function visit(list: Call[], callerName: string, caller?: CallUse): CallUse[] {
-    return list.map(call => {
+  (function visit(list: Call[], callerName: string, at: CallUse['at'], caller?: CallUse): CallUse[] {
+    return list.map((call, i) => {
       const found = interfaces.get(call.interface), same = list.filter(c => c.interface === call.interface);
-      const use: CallUse = { id: call.id, call, ...found, systemName: found?.system.name ?? call.interface, caller, callerName, ...same.length > 1 && { use: same.indexOf(call) + 1 }, calls: [] };
+      const use: CallUse = { id: call.id, at: [...at, i], call, ...found, systemName: found?.system.name ?? call.interface, caller, callerName, ...same.length > 1 && { use: same.indexOf(call) + 1 }, calls: [] };
       all.push(use);
-      use.calls = visit(call.calls ?? [], use.systemName, use);
+      use.calls = visit(call.calls ?? [], use.systemName, [...use.at, 'calls'], use);
       return use;
     });
-  })(doc.flow.calls, starter);
+  })(doc.flow.calls, starter, ['flow', 'calls']);
   return all;
 }
 export const callTitle = (c: CallUse) => c.face?.name ?? `Unknown interface ${c.call.interface}`;

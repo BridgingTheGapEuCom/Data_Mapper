@@ -88,3 +88,14 @@ textarea { padding: 3px 6px; border-radius: var(--radius); }
 .properties [open] > summary svg { transform: rotate(90deg); }
 .properties ul { list-style: none; }
 .properties details li { padding: 3px 0 3px 16px; }
+/* A form that takes the place of the properties, for something new. */
+.new { display: flex; flex-direction: column; height: 100%; background: var(--panel); }
+.new header { padding: 6px var(--edge); border-bottom: 1px solid var(--line); }
+.new h2 { font-size: var(--text-title); }
+.new header p { font-size: var(--text-small); }
+.new form { display: grid; grid-template-columns: 96px minmax(0, 1fr); gap: 6px 10px; align-items: center; align-content: start; flex: 1; overflow: auto; padding: 10px var(--edge); }
+.new select { width: 100%; }
+.new label { color: var(--muted); }
+.new .note, .new .wrong, .new .buttons { grid-column: 1 / -1; }
+.new .wrong { color: var(--error); }
+.new .buttons { display: flex; gap: 8px; margin-top: 6px; }

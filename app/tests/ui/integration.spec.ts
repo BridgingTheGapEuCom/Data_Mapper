@@ -67,9 +67,9 @@ test('a call leads to its interface, its caller and the calls made during it', a
   await expect(call(page, 'call_papi')).toHaveAttribute('aria-pressed', 'true');
   await expect(panel(page)).toContainText('Process API / called by Experience API');
   await expect(page.locator('path.strong')).toHaveCount(2);
-  await panel(page).getByRole('region', { name: 'Calls made during it' }).getByRole('button').click();
+  await panel(page).getByRole('region', { name: 'Calls made during it' }).getByRole('button', { name: 'Create customer' }).click();
   await expect(call(page, 'call_sapi')).toHaveAttribute('aria-pressed', 'true');
-  await panel(page).getByRole('region', { name: 'Call', exact: true }).getByRole('button', { name: 'Create customer' }).click();
+  await panel(page).getByRole('region', { name: 'Call', exact: true }).getByRole('button', { name: 'Show the interface' }).click();
   await expect(panel(page).getByLabel('Logical name')).toHaveValue('s.billingsys.customer');
   await expect(call(page, 'call_sapi')).toHaveClass(/uses/);
   await expect(panel(page)).toContainText('This interface cannot be removed: 1 call uses it.');
@@ -165,7 +165,7 @@ test('a contract keeps the words of its protocol', async ({ page }) => {
   await expect(panel(page).getByLabel('Address', { exact: true })).toBeVisible();
   await expect(panel(page).getByLabel('Method')).toHaveCount(0);
   await call(page, 'call_papi').click();
-  await panel(page).getByRole('button', { name: 'Create customer' }).first().click();
+  await panel(page).getByRole('button', { name: 'Show the interface' }).click();
   await panel(page).getByRole('button', { name: 'Response 201' }).click();
   await panel(page).getByLabel('Status code').fill('202');
   await page.keyboard.press('Enter');
@@ -228,6 +228,101 @@ test('a wrong entry in the list of schemas is one error, and the rest is still c
   await expect(page.locator('.flow .card')).toHaveCount(5);
 });
 
+const question = (page: Page) => page.getByRole('alertdialog', { name: 'Question' });
+
+test('a call is added with the keyboard, saved, and removed again without a question', async ({ page }) => {
+  await open(page);
+  await call(page, 'call_papi').press('Enter');
+  await panel(page).getByRole('button', { name: 'Add call' }).press('Enter');
+  const form = page.getByRole('region', { name: 'New call' });
+  await expect(form.getByLabel('Interface')).toBeFocused();
+  await expect(form.getByLabel('Called by').locator('option:checked')).toContainText('Process API');
+  await page.keyboard.press('Enter');
+  await expect(form.getByRole('button', { name: 'Add this call' })).toBeVisible();
+  await form.getByLabel('Interface').selectOption('sys_billing/if_billing');
+  await form.getByRole('button', { name: 'Add this call' }).press('Enter');
+  const added = call(page, 'call_billing_2');
+  await expect(added).toHaveAttribute('aria-pressed', 'true');
+  await expect(added).toContainText('called by Process API');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('footer')).toContainText('Saved');
+  const now = JSON.parse(await saved(page)) as IntegrationDocument;
+  expect(now.flow.calls[0].calls![0].calls!.at(-1)).toEqual({ id: 'call_billing_2', interface: 'if_billing' });
+  await button(page, 'Remove this call').click();
+  await expect(question(page)).toHaveCount(0);
+  await expect(added).toHaveCount(0);
+  await expect(page.locator('footer')).not.toContainText('Saved');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('footer')).toContainText('Saved');
+  expect(await saved(page)).toBe(original);
+});
+
+test('removing a call first says what goes with it; Cancel changes nothing, and undo brings it back', async ({ page }) => {
+  await open(page);
+  await call(page, 'call_papi').click();
+  const remove = button(page, 'Remove this call and the 2 calls made during it');
+  await remove.click();
+  await expect(question(page).getByRole('listitem')).toHaveText([/^Will be removed: "Create customer" of Billing System API/, /^Will be removed: "Customer table" of Billing.*with 1 assignment$/, /^Will have an error, and is not changed: Acknowledgement status/]);
+  await question(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(page.locator('.flow [data-call]')).toHaveCount(4);
+  await remove.click();
+  await question(page).getByRole('button', { name: 'Remove 3 calls' }).click();
+  await expect(page.locator('.flow [data-call]')).toHaveCount(1);
+  await expect(call(page, 'call_eapi')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('footer')).toContainText('1 error');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('.flow [data-call]')).toHaveCount(4);
+  await expect(page.locator('footer')).toContainText('0 errors');
+});
+
+test('another interface asks about the assignments, and the choice goes back when cancelled', async ({ page }) => {
+  await open(page);
+  await call(page, 'call_billing').click();
+  const choice = panel(page).getByLabel('Interface', { exact: true });
+  await choice.selectOption('sys_sapi/if_s_customer');
+  await expect(question(page).getByRole('listitem')).toHaveText([/^Will be removed: Request · Payload: filled by the mapping/]);
+  await question(page).getByRole('button', { name: 'Cancel' }).click();
+  await expect(choice).toHaveValue('sys_billing/if_billing');
+  await choice.selectOption('sys_sapi/if_s_customer');
+  await question(page).getByRole('button', { name: 'Change the interface' }).click();
+  await expect(page.getByRole('region', { name: 'Billing System API', exact: true }).locator('.card')).toHaveCount(2);
+});
+
+test('a call gets another caller, and another system starts the integration', async ({ page }) => {
+  await open(page);
+  await call(page, 'call_billing').click();
+  await panel(page).getByLabel('Called by').selectOption('call:call_papi');
+  const move = question(page).getByRole('button', { name: 'Change the caller' });
+  if (await move.isVisible()) await move.click();
+  await expect(call(page, 'call_billing')).toContainText('called by Process API');
+  // Its own calls are not offered.
+  await call(page, 'call_papi').click();
+  await expect(panel(page).getByLabel('Called by').locator('option')).toHaveCount(2);
+  await page.locator('.flow h2').getByRole('button', { name: 'CRM', exact: true }).click();
+  await expect(panel(page).getByRole('region', { name: 'First calls' })).toContainText('Receive customer');
+});
+
+test('a part gets a schema from elsewhere in the project, which is added to the list', async ({ page }) => {
+  const extra = from('invoice-integration').find(f => f.path.endsWith('crm-customers.udm.json'))!;
+  await open(page, [...changed(d => { delete d.systems[2].interfaces![0].messages[0].parts![1].schema; }), { path: 'shared/crm.udm.json', text: extra.text }]);
+  await systems(page).click();
+  await call(page, 'call_papi').click();
+  await panel(page).getByRole('button', { name: 'Show the interface' }).click();
+  await panel(page).getByRole('button', { name: 'Request' }).click();
+  await panel(page).getByRole('button', { name: 'Body' }).click();
+  const choice = panel(page).getByLabel('Schema', { exact: true });
+  await expect(choice.locator('option:checked')).toHaveText('No schema assigned yet');
+  const value = await choice.locator('optgroup[label*="(not used here yet)"] option').first().getAttribute('value');
+  await choice.selectOption(value!);
+  await expect(page.locator('footer')).toContainText('0 errors');
+  await expect(panel(page)).not.toContainText('No schema is assigned yet');
+  await page.keyboard.press('Control+s');
+  await expect(page.locator('footer')).toContainText('Saved');
+  expect((JSON.parse(await saved(page)) as IntegrationDocument).schemas.at(-1)).toEqual({ document: 'udm_crm', version: '0.1', path: 'shared/crm.udm.json' });
+  await panel(page).getByRole('button', { name: 'Show the schema' }).click();
+  await expect(page.getByRole('tab', { selected: true })).not.toHaveText(/CRM customer to Billing/);
+});
+
 for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility problems, ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await open(page, changed(d => { delete d.systems[2].interfaces![0].messages[0].parts![1].schema; }));
@@ -238,5 +333,13 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   await row(page, /^Create customer,/).first().click();
   await scan();
   await button(page, 'Add interface').click();
+  await scan();
+  await button(page, 'Cancel').click();
+  await call(page, 'call_papi').click();
+  await button(page, 'Add call').click();
+  await scan();
+  await button(page, 'Cancel').click();
+  await call(page, 'call_papi').click();
+  await button(page, 'Remove this call and the 2 calls made during it').click();
   await scan();
 });

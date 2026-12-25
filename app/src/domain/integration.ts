@@ -1,7 +1,7 @@
 import type { JSONPath } from 'jsonc-parser';
 import type { Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { many } from './change';
-import type { IntegrationDocument, Interface, Message, MessagePart, System } from './formats';
+import type { Fill, IntegrationDocument, Interface, Message, MessagePart, System } from './formats';
 import type { TreeNode } from './tree';
 import { callsOf, callTitle, calledBy, contractOf, family, messageLabel, partLabel, statusLabel, type CallUse } from './workspace';
 
@@ -42,7 +42,7 @@ export class IntegrationModel {
         });
       });
     });
-    for (const use of this.calls) add({ kind: 'call', key: callKey(use.id), at: [], use });
+    for (const use of this.calls) add({ kind: 'call', key: callKey(use.id), at: use.at, use });
   }
 
   entity(key: string | undefined) { return key === undefined ? undefined : this.entities.get(key); }
@@ -51,15 +51,18 @@ export class IntegrationModel {
     for (const [key, e] of this.entities) if (e.kind !== 'message' && idOf(e) === id) return key;
   }
   callsTo(face: Interface) { return this.calls.filter(c => c.face === face); }
+  /** The calls that the starting system makes. */
+  outermost() { return this.calls.filter(c => !c.caller); }
   starts(s: System) { return s.id === this.doc.flow.startedBy; }
+  private mappingName(id?: string) { return `the mapping "${this.mappings.get(id ?? '') ?? id}"`; }
+  fillText(f: Fill) { return f.mapping ? `filled by ${this.mappingName(f.mapping)}` : f.unchanged ? 'passed on unchanged' : 'filled'; }
   /** Every place in the flow that mentions a part. */
   usesOf(part: string): PartUse[] {
-    const name = (id?: string) => `the mapping "${this.mappings.get(id ?? '') ?? id}"`;
     return this.calls.flatMap(use => [
       ...(use.call.fills ?? []).flatMap(f => [
-        ...f.part === part ? [f.mapping ? `filled by ${name(f.mapping)}` : f.unchanged ? 'passed on unchanged' : 'filled'] : [],
+        ...f.part === part ? [this.fillText(f)] : [],
         ...f.unchanged?.part === part ? ['passed on unchanged from here'] : [],
-        ...Object.entries(f.inputs ?? {}).filter(([, from]) => from?.part === part).map(([input]) => `read by ${name(f.mapping)} as "${input}"`),
+        ...Object.entries(f.inputs ?? {}).filter(([, from]) => from?.part === part).map(([input]) => `read by ${this.mappingName(f.mapping)} as "${input}"`),
       ]),
       ...(use.call.notMapped ?? []).filter(n => n.part === part).map(() => 'left out on purpose'),
     ].map(what => ({ use, what })));
