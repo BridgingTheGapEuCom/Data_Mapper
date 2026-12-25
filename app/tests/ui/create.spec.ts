@@ -125,6 +125,24 @@ test('a mapping is made for a message part, gets its first rule, and is undone a
   expect(await inFolder(page, 'mappings/forward-customer.bmdl.json')).toBeDefined();
 });
 
+test('the form of a new mapping follows the file, and closes when undo takes its message part away', async ({ page }) => {
+  await open(page, CUSTOMER);
+  await page.getByRole('tree', { name: 'Integrations' }).getByRole('treeitem').click();
+  await page.locator('[data-call="call_papi"]').click();
+  await panel(page).getByRole('button', { name: 'Add call' }).click();
+  await page.getByRole('region', { name: 'New call' }).getByLabel('Interface').selectOption('sys_billing/if_billing');
+  await button(page, 'Add this call').click();
+  await panel(page).getByRole('button', { name: /^Message|^Request/ }).first().click();
+  await panel(page).getByLabel('Filled by').selectOption('mapping');
+  await panel(page).getByRole('button', { name: 'New mapping' }).click();
+  const form = page.getByRole('region', { name: 'New mapping' });
+  await expect(form).toBeVisible();
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  await expect(form).toHaveCount(0);
+  await expect(page.locator('[data-call="call_billing_2"]')).toHaveCount(0);
+  await expect(panel(page)).toBeVisible();
+});
+
 test('a mapping with two inputs is added to a file that is there', async ({ page }) => {
   await open(page, CUSTOMER);
   await list(page, 'Mappings').click();

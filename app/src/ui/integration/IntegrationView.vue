@@ -3,7 +3,7 @@
 // workspace with the messages and fields of every call.
 import { computed, nextTick, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import type { Change, FileEdit } from '../../domain/change';
-import { assignmentKey, callKey, findingsOf, worst, type Of } from '../../domain/integration';
+import { assignmentKey, callKey, findingsOf, worst } from '../../domain/integration';
 import { describe as describeCall, IntegrationEditor } from '../../domain/integrationEdit';
 import { Schemas } from '../../domain/project';
 import type { TreeNode } from '../../domain/tree';
@@ -61,7 +61,7 @@ const inventory = computed(() => model.value?.inventory() ?? []), unused = compu
 });
 view.expanded.systems ??= inventory.value.map(s => s.key);
 const around = (key: string) => key.split('/').slice(1).map((_, i) => key.split('/').slice(0, i + 1).join('/'));
-const adding = shallowRef<{ mapping?: Of<'assignment'>; system?: string; call?: { caller?: string; face?: string } }>();
+const adding = shallowRef<{ /** The key of the message part that gets a mapping. */ mapping?: string; system?: string; call?: { caller?: string; face?: string } }>();
 function select(key: string) {
   adding.value = undefined;
   view.entity = key;
@@ -127,13 +127,16 @@ async function addCall(caller: string, face: string): Promise<string | undefined
   return undefined;
 }
 // ---- a mapping for a message part ----
-function startMapping() { const e = model.value?.entity(selected.value); if (e?.kind === 'assignment') { adding.value = { mapping: e }; properties.open = true; } }
+function startMapping() { const e = model.value?.entity(selected.value); if (e?.kind === 'assignment') { adding.value = { mapping: e.key }; properties.open = true; } }
 const definition = (id?: string) => id === undefined ? 'no schema yet' : schemas.value.definition(id)?.name ?? id;
 /** Only a part with a schema can be read, because an input needs a definition. */
-const sources = computed(() => adding.value?.mapping ? model.value!.origins(adding.value.mapping).filter(o => editor.value!.typeOf(o.part)) : []);
+/** The part as the file has it now. Undo can take it away while the form is open. */
+const receiver = computed(() => { const e = model.value?.entity(adding.value?.mapping); return e?.kind === 'assignment' ? e : undefined; });
+watch(receiver, e => { if (!e && adding.value?.mapping) adding.value = undefined; });
+const sources = computed(() => receiver.value ? model.value!.origins(receiver.value).filter(o => editor.value!.typeOf(o.part)) : []);
 const suggest = (key: string) => inputName(definition(sources.value.find(o => o.key === key)?.part.schema?.definition));
 async function addMapping(form: MappingForm): Promise<string | undefined> {
-  const c = editor.value!.addMapping(adding.value!.mapping!, { name: form.name, file: form.file, inputs: form.inputs.map(i => ({ name: i.name, from: sources.value.find(o => o.key === i.value)?.ref })) });
+  const c = editor.value!.addMapping(receiver.value!, { name: form.name, file: form.file, inputs: form.inputs.map(i => ({ name: i.name, from: sources.value.find(o => o.key === i.value)?.ref })) });
   if ('refused' in c) return c.refused;
   await apply(c.edit);
   return undefined;
@@ -187,8 +190,8 @@ const info = (n: TreeNode) => { const l = mark(n); return { notes: l ? [`has ${l
           <SplitHandle v-model="properties.width" after label="Width of the properties" :min="260" :max="700" />
           <div class="side" :style="{ width: `${properties.width}px` }">
             <NewCall v-if="adding?.call" :key="JSON.stringify(adding.call)" v-bind="adding.call" :callers="callerOptions(editor)" :interfaces="interfaceOptions(editor)" :add="addCall" @cancel="cancel" />
-            <NewMapping v-else-if="adding?.mapping" :folder="unit!.folder" :files="fileOptions(editor.mappingChoices())" :sources="originOptions(editor, sources, definition)" :fills="`${model.title(adding.mapping)} of ${describeCall(adding.mapping.use)}`" :suggest :add="addMapping" @cancel="cancel" />
-            <NewEntity v-else-if="adding" :key="adding.system ?? ''" :system="adding.system === undefined ? undefined : owner?.name" :add @cancel="cancel" />
+            <NewMapping v-else-if="receiver" :folder="unit!.folder" :files="fileOptions(editor.mappingChoices())" :sources="originOptions(editor, sources, definition)" :fills="`${model.title(receiver)} of ${describeCall(receiver.use)}`" :suggest :add="addMapping" @cancel="cancel" />
+            <NewEntity v-else-if="adding && !adding.mapping" :key="adding.system ?? ''" :system="adding.system === undefined ? undefined : owner?.name" :add @cancel="cancel" />
             <IntegrationProperties v-else ref="panel" :key="selected" :editor :selected :findings :names :path="doc.path" :schemas :sections :change="make" @show="show($event, true)" @add="'edit' in $event && apply($event.edit)" @interface="start(owner!.id)" @call="startCall" @schema="showSchema" @schemas="showSchemas" @new-mapping="startMapping" @mapping="(path, id) => session.openDoc('mapping', path, id)" @remove="remove" @details="change('details')" @close="closeProperties" />
           </div>
         </template>

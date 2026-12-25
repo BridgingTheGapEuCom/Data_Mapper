@@ -48,6 +48,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Editor completion, step 1 | About a mapping; see the [design](./PLAN_4_DESIGN.md) | Built |
 | Editor completion, step 2 | The cases of a condition, and the way from a rule to its loop | Built |
 | Editor completion, step 3 | The links between mappings, integrations and schemas | Built |
+| Editor completion, step 4 | The four scenarios from start to end | Tested; the [test with a screen reader](./SCREEN_READER_TEST.md) is still to be done by a person |
 
 How phase 2a works, to be judged with the examples:
 
@@ -200,6 +201,12 @@ The links between mappings and schemas (step 3 of the design for plan 4):
 - Only the exact version of the schema that a mapping or integration uses counts.
 - The rules of a reused mapping are listed where they are written, and not in every mapping that uses it.
 - The bar of the workspace has two rows below 1290 px, because its buttons do not fit into one.
+
+The four scenarios (step 4 of the design for plan 4):
+
+- `tests/ui/scenarios.spec.ts` starts with only the schemas of an example. It writes the integration and its mappings with the forms, saves, and compares them with the files that were written by hand. The names, tests, loops and values have to be the same; the IDs and the order of fields that are left out may differ.
+- `tests/ui/author.ts` types any mapping or integration of the examples. It stops with what the form says when something cannot be written.
+- The schemas themselves are not written again there. The Schema Editor has its own tests.
 
 ## Known limits
 

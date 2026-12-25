@@ -1,6 +1,6 @@
 # Checkpoint 2: design for what the Mapping Editor still lacks
 
-**Status:** agreed, with all five decisions. Steps 1 to 3 are built. It belongs to checkpoint 2 of [plan 4](./PLAN_4.md).
+**Status:** agreed, with all five decisions. Steps 1 to 3 are built. Of step 4, the scenarios are done, and the test with a screen reader is still to be done by a person. It belongs to checkpoint 2 of [plan 4](./PLAN_4.md).
 
 ## What is there already
 
