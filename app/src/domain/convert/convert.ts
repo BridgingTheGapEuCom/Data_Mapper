@@ -6,10 +6,12 @@ import { openapi } from './openapi';
 import { blocked, Blocked, isBlocked, LIMITS, Report, Stop, type Conversion, type Note } from './report';
 import { Sources, type Need, type SourceFile } from './sources';
 import { withIds } from './versions';
+import { isXml } from './xml';
+import { xsd } from './xsd';
 
 // The two conversions. They need nothing from the browser or from the project, so they can run in the background.
 
-export const adapters: Adapter[] = [openapi, jsonSchema];
+export const adapters: Adapter[] = [xsd, openapi, jsonSchema];
 
 /** "used" are the IDs that the project has. Without "chosen", everything is taken over. */
 export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[]; /** Which version of its format a file has that does not say it. */ version?: string; /** What was chosen from the alternatives in a note. */ picked?: Record<string, number> }
@@ -60,7 +62,7 @@ export async function importSchema({ files, main, chosen, used, version, picked 
     let adapter: Adapter | undefined;
     const known = (value: unknown) => adapter ??= recognise(value);
     let first: unknown;
-    await sources.open({ references: v => known(v).references(v), areas: v => { first ??= v; return known(first).areas(v, first, version); } });
+    await sources.open({ references: v => known(v).references(v), areas: v => { first ??= v; if (isXml(v) !== isXml(first)) throw new Blocked('format', `This file is ${isXml(v) ? 'XML' : 'not XML'}, and the main file is ${isXml(v) ? 'not' : 'XML'}`); return known(first).areas(v, first, version); } });
     adapter = known(sources.placed.get(main)!.parsed.value);
     answer.format = { id: adapter.id, label: adapter.called?.(sources.placed.get(main)!.parsed.value) ?? adapter.label };
     answer.needs = [...sources.needs.values()];

@@ -1,6 +1,7 @@
 import { findNodeAtLocation, parseTree, printParseErrorCode, visit } from 'jsonc-parser';
 import { Blocked, LIMITS } from './report';
 import { decode } from './bytes';
+import { parseXml } from './xml';
 
 // A source file as plain values. JSON.parse alone is not enough: of two equal keys, it keeps the last one without a word.
 
@@ -24,7 +25,7 @@ function digits(text: string) {
   const [, whole, part = '', power = '0'] = /^[-+]?(\d*)\.?(\d*)(?:e([-+]?\d+))?$/i.exec(text) ?? [], all = `${whole}${part}`.replace(/^0+/, '');
   return whole === undefined ? undefined : `${all.replace(/0+$/, '')} ${all ? Number(power) - part.length + (all.length - all.replace(/0+$/, '').length) : 0}`;
 }
-const inexactly = (text: string, value: number) => { const d = digits(text); return d !== undefined && d !== digits(String(value)); };
+export const inexactly = (text: string, value: number) => { const d = digits(text); return d !== undefined && d !== digits(String(value)); };
 
 const tooDeep = () => new Blocked('too-deep', `This is nested more than ${LIMITS.nesting} levels deep, or contains itself`);
 function checkDepth(value: unknown) {
@@ -82,7 +83,6 @@ async function yaml(text: string): Promise<Parsed> {
 
 export async function parse(path: string, bytes: Uint8Array): Promise<Parsed> {
   let text: string;
-  try { text = decode(bytes); } catch { throw new Blocked('encoding', 'The characters of this file cannot be read. JSON and YAML have to be UTF-8.'); }
-  if (/^\s*</.test(text)) throw new Blocked('format', 'XSD files cannot be imported yet');
-  try { return /\.ya?ml$/i.test(path) ? await yaml(text) : json(text); } catch (e) { if (e instanceof RangeError) throw tooDeep(); throw e; }
+  try { text = decode(bytes); } catch { throw new Blocked('encoding', 'The characters of this file cannot be read. JSON and YAML have to be UTF-8, and XML has to say what it is.'); }
+  try { if (/^\uFEFF?\s*</.test(text)) return parseXml(text); return /\.ya?ml$/i.test(path) ? await yaml(text) : json(text); } catch (e) { if (e instanceof RangeError) throw tooDeep(); throw e; }
 }

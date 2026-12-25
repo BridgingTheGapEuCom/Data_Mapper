@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns="http://shop.example.test/orders" xmlns:c="http://shop.example.test/common" targetNamespace="http://shop.example.test/orders" elementFormDefault="qualified">
+  <xs:import namespace="http://shop.example.test/common" schemaLocation="common/types.xsd"/>
+  <xs:include schemaLocation="lines.xsd"/>
+  <xs:element name="Order" type="Order"/>
+  <xs:complexType name="Order">
+    <xs:annotation><xs:documentation>One order of a customer</xs:documentation></xs:annotation>
+    <xs:complexContent>
+      <xs:extension base="c:Document">
+        <xs:sequence>
+          <xs:element name="Customer" type="c:Party">
+            <xs:annotation><xs:documentation>Who pays</xs:documentation></xs:annotation>
+          </xs:element>
+          <xs:element name="Note" type="xs:string" nillable="true" minOccurs="0"/>
+          <xs:element name="Line" type="Line" maxOccurs="unbounded"/>
+          <xs:choice minOccurs="0">
+            <xs:element name="Card" type="xs:string"/>
+            <xs:sequence>
+              <xs:element name="Iban" type="c:Iban"/>
+              <xs:element name="Bic" type="xs:string" minOccurs="0"/>
+            </xs:sequence>
+          </xs:choice>
+          <xs:element name="Replaces" type="Order" minOccurs="0"/>
+        </xs:sequence>
+        <xs:attribute name="priority" type="xs:int" default="0"/>
+      </xs:extension>
+    </xs:complexContent>
+  </xs:complexType>
+</xs:schema>

@@ -243,13 +243,13 @@ A text is applied with Enter or when you leave it, and Escape takes it back.
 
 ## Importing and exporting schemas
 
-These are the first three of five steps, see the [design](./PLAN_5_DESIGN.md).
+These are the first four of five steps, see the [design](./PLAN_5_DESIGN.md).
 
-| Format | Import, as JSON or YAML | Export |
+| Format | Import | Export |
 | --- | --- | --- |
-| JSON Schema | Drafts 4, 6, 7, 2019-09 and 2020-12 | Draft 2020-12 |
-| OpenAPI | 2.0, 3.0 and 3.1 | Not yet |
-| XSD | Not yet | Not yet |
+| JSON Schema | Drafts 4, 6, 7, 2019-09 and 2020-12, as JSON or YAML | Draft 2020-12 |
+| OpenAPI | 2.0, 3.0 and 3.1, as JSON or YAML | Not yet |
+| XSD | 1.0, also in several files with namespaces | Not yet |
 
 **Import**, beside **New schema**, opens a tab.
 
@@ -278,6 +278,12 @@ The operations are listed before the schemas, such as "POST /orders". An operati
 **Add the operations as interfaces of** also puts the chosen operations into a system of an integration, or into a new system. Each becomes an interface with its method, address, request, responses and errors, linked with the new schema. What the system has already stays as it is. Without a choice, no integration changes.
 
 Only JSON and XML can be mapped. Forms, uploaded files, cookies, callbacks and security are not taken over, and the report says so.
+
+### XSD
+
+Choose the main file and the files that it includes or imports, or their folder. Elements, attributes and texts keep their roles, and `xs:choice` becomes "one of several".
+
+UDM keeps neither the order of elements nor namespaces, so almost every XSD needs the one confirmation. The original file still has both.
 
 ### A newer version of a schema
 
@@ -325,6 +331,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** exporting OpenAPI, and everything with XSD.
+- **Import and export:** exporting OpenAPI and XSD.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

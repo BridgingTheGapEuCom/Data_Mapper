@@ -105,7 +105,7 @@ describe('reading files', () => {
     const b = await run([file('a.yaml', 'type: object\nproperties:\n  a:\n    type: string\n  b:\n    type: string\n    readOnly: true\n$schema: https://json-schema.org/draft/2020-12/schema')]);
     expect(b.conversion.notes[0].external).toEqual({ file: 'a.yaml', pointer: '/properties/b', line: 6 });
   });
-  test.each([[{ openapi: '3.2.0' }, 'OpenAPI 3.2.0'], [{ openapi: 3 }, 'OpenAPI 3.'], [{ swagger: '1.2' }, 'OpenAPI 1.2'], [{ hello: 1 }, 'known format'], [[1], 'known format'], ['<xs:schema/>', 'XSD']])('%j is refused with a reason', async (v, text) => {
+  test.each([[{ openapi: '3.2.0' }, 'OpenAPI 3.2.0'], [{ openapi: 3 }, 'OpenAPI 3.'], [{ swagger: '1.2' }, 'OpenAPI 1.2'], [{ hello: 1 }, 'known format'], [[1], 'known format'], ['<xs:schema/>', 'not valid XML'], ['<a/>', 'not an XSD']])('%j is refused with a reason', async (v, text) => {
     const { conversion } = await one(v);
     expect([conversion.result, conversion.notes.map(n => n.outcome)]).toEqual([undefined, ['blocking']]);
     expect(conversion.notes[0].text).toContain(text);

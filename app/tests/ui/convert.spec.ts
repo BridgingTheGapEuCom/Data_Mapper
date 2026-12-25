@@ -276,6 +276,28 @@ test('an OpenAPI file is imported, and its operations become interfaces in the s
   await expect(page.getByRole('treeitem', { name: /^Billing System API/ })).toBeVisible();
 });
 
+test('an XSD in several files is imported, with the keyboard, and its originals are kept', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open the examples' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Schemas' }).click();
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await choose(page, 'Choose a folder', path.join(samples, 'orders-xsd'));
+  await page.getByLabel('Main file').selectOption('orders.xsd');
+  await expect(form(page).getByText('XSD', { exact: true })).toBeVisible();
+  const take = page.getByRole('region', { name: 'Take over' });
+  await expect(take.getByRole('checkbox')).toHaveCount(4);
+  await expect(inReport(page)).toContainText('UDM does not keep namespaces');
+  await expect(inReport(page)).toContainText('types.xsd, line 8');
+  await expect(page.getByText('as interfaces of')).toHaveCount(0);
+  await expect(go(page)).toBeDisabled();
+  await page.getByRole('checkbox', { name: /^I have seen/ }).press('Space');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.getByLabel('New file').fill('bmdl-draft/orders.udm.json');
+  await go(page).press('Enter');
+  await expect(page.getByRole('tab', { name: /^orders ?, not saved/ })).toBeVisible();
+  await expect(page.locator('footer')).toContainText('0 errors');
+});
+
 test('a schema can be compared with its original', async ({ page }) => {
   await start(page);
   await choose(page, 'Choose files', path.join(samples, 'simple.json'));

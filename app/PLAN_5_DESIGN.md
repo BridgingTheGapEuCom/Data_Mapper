@@ -1,6 +1,6 @@
 # Import and export of schemas: design
 
-**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phases 1, 2, 2.1 and 3 are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has) and [what phase 3 has](#what-phase-3-has).
+**Status:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). Phases 1, 2, 2.1, 3 and 4 are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has), [what phase 3 has](#what-phase-3-has) and [what phase 4 has](#what-phase-4-has).
 
 **Contents:** [1 Agreed](#1-what-is-agreed) · [2 Conversion result](#2-the-result-of-a-conversion) · [3 Import](#3-the-import-step-by-step) · [4 Approximations](#4-rules-for-approximations) · [5 Origin](#5-where-a-schema-came-from) · [6 Originals](#6-keeping-the-originals) · [7 Newer versions](#7-newer-versions-and-stable-ids) · [8 Import tables](#8-what-each-format-becomes) · [9 Export](#9-export) · [10 Tests](#10-tests) · [11 References and safety](#11-references-and-safety) · [12 Large files](#12-large-files) · [13 Phases](#13-phases) · [14 Decisions](#14-decisions)
 
@@ -389,9 +389,14 @@ A later version is refused, with its number.
 | `positiveInteger` and similar | Reusable definition with that limit | |
 | `duration`, `gYear`, `anyURI` and similar | `string` | Approximated, M |
 | `fixed` | One allowed value | Approximated, M: an attribute that is left out has this value too |
+| `xs:list`, `NMTOKENS` and similar | `string` | Approximated, M |
+| `xs:union` | Allowed values: one longer list. Otherwise by [section 4](#4-rules-for-approximations) | Approximated, M |
+| A group that can be left out as a whole, with several elements | Each of them is optional | Approximated, M |
+| The same element several times in a sequence | One list | Approximated |
 | `fractionDigits`, `totalDigits`, `unique`, `key`, `keyref` | | Lost, M |
 | Order of elements | The order of the fields, without a promise | Lost, M; one line per file |
 | Namespaces | | Lost, M; one line, with all namespaces |
+| A type that others are made from, with `xsi:type` | Only its own fields | Lost, M |
 | Abstract types, substitution groups | The known variants, by [section 4](#4-rules-for-approximations) | Approximated, M |
 | `xs:any` | | Lost, M |
 | Mixed content | Fields and a `text` | Approximated, M |
@@ -511,8 +516,8 @@ What I tried in the browser and in Node:
 
 | Input | Result | What the design does |
 | --- | --- | --- |
-| XML that grows when it is read ("billion laughs") | The browser refuses it | Blocking |
-| XML with an outside entity | Nothing is requested, but the entity **becomes empty without a message** | Files that define entities are blocking |
+| XML that grows when it is read ("billion laughs") | The browser refuses it | Blocking: what a file defines for itself is not used |
+| XML with an outside entity | Nothing is requested, but the entity **becomes empty without a message** | Files that use such an entity are blocking |
 | XML nested 20,000 deep | The browser refuses it | Blocking |
 | YAML that grows through aliases | The library refuses it | Blocking |
 | JSON with the same key twice | `JSON.parse` **keeps the last one without a message** | Blocking. `jsonc-parser`, which we have, finds it |
@@ -557,7 +562,7 @@ So size is no problem, but depth is. There is also a trap: UDM is wordy, and 2,0
 
 Fields are counted while they are made. So a small file that would grow without end stops at the limit.
 
-**A responsive window.** Reading and converting run in a background thread (a worker), with a **Cancel** that ends it at once. There is one exception: the browser cannot read XML there. An XSD is read in the window itself, which stops it for about half a second at 13 MB, and is then handed over. A library for XML would avoid that, but it is not worth one.
+**A responsive window.** Reading and converting run in a background thread (a worker), with a **Cancel** that ends it at once. The browser cannot read XML there, and does not say in which line something is. So the application has a small reader of its own (`xml.ts`), without a library. This was changed in phase 4: the first plan was to read an XSD in the window, which would have stopped for a moment.
 
 The converters are plain functions in `src/domain/`, without browser code, like the rest of that folder.
 
@@ -585,7 +590,7 @@ Each phase ends with tests, a check in both themes and with the keyboard, and a 
 | Background and limits | Built, with **Stop**. A YAML file with 4,000 types can be imported and opened |
 | JSON Schema | Only objects, simple types, dates, descriptions and references, in both directions. Everything else is "not understood" or blocking. Both tabs say so |
 
-Reading XSD in the window, and `yaml` as a format to write, come with their formats.
+`yaml` as a format to write comes with the export of OpenAPI.
 
 ### What phase 2 has
 
@@ -657,7 +662,33 @@ What it cannot do, and says so:
 - Say which value of a discriminator belongs to which alternative.
 - Use the names and rules for XML (`xml`), also if the content is XML.
 
-Phases 2 and 3 should also be tried with real files. The project has no real JSON Schema or OpenAPI file. A few without confidential content would help.
+### What phase 4 has
+
+| Part | State |
+| --- | --- |
+| XSD 1.0 | Everything in its table, in one or several files, with namespaces |
+| XSD 1.1 | What is the same as in 1.0. Its new rules are reported as lost |
+| `include`, `import` | With the resolver of phase 2.1. A file without a namespace gets the one of the file that includes it. For an address on the internet, the chosen file with this namespace is used |
+| What can be taken over | The elements and types of the main file, and of the files that it includes. What they use from other namespaces comes with them |
+| Reading XML | A strict reader of its own, in the background, with lines for the report |
+
+- If an element and a type have the same name, the type becomes "Order type", also if only the type is taken over. So the names are the same in the next version.
+- Almost every XSD needs the one confirmation, because UDM keeps neither the order of elements nor namespaces.
+
+How it was tested:
+
+- The two XSD files of the example give the same as the UDM files made by hand. The only differences are the IDs, the spelling of `positiveInteger`, and the `fixed` value that was left out by hand. The example messages fit the result.
+- Random schemas get random messages, valid and not valid. `xmllint` judges them with the XSD, and a small judge in the tests with the UDM. Where they disagree, a significant note has to exist. The test suite has 250 schemas with 25 messages each. A longer run had 6,000 schemas. The one that disagreed is a flaw of `xmllint`: it accepts too many repetitions of a group.
+- 1,500 damaged XML files are judged by the reader and by `xmllint`.
+
+What it cannot do, and says so:
+
+- `xs:redefine` and `xs:override` are refused.
+- Types that take the place of another one with `xsi:type` are only known for abstract types.
+- For a group that repeats as a whole, it is not kept which entries belong together.
+- A pattern of a type that is made from another one with a pattern: only the first is kept.
+
+Phases 2 to 4 should also be tried with real files. The project has no real JSON Schema or OpenAPI file, and only the two XSD files of the example. A few without confidential content would help.
 
 **Not part of this:** running mappings, or making them automatically; moving mappings to a new version automatically; downloading or watching schemas; WSDL, RAML, Avro, Protobuf, GraphQL and databases; a publishing process; full OpenAPI files from an integration; changes to the application's layout.
 
