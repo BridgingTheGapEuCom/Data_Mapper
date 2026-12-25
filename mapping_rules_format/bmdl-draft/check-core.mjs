@@ -248,7 +248,11 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     }
   }
 
-  bmdl.mappings.forEach((m, i) => { unique(m.id, { key: `mapping ${i}`, id: `mapping ${i}` }); mappings.set(m.id, m); });
+  bmdl.mappings.forEach((m, i) => {
+    unique(m.id, { key: `mapping ${i}`, id: `mapping ${i}` });
+    mappings.set(m.id, m);
+    if (m.description !== undefined && typeof m.description !== 'string') report('error', 'syntax', 'description is not text', m.id, { mapping: m.id });
+  });
 
   (function identify(ops) {
     for (const op of ops) {

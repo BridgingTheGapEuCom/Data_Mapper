@@ -4,7 +4,7 @@ import { refTo, type Typed } from './create';
 import { describe as describeCall } from './integrationEdit';
 import { IntegrationModel } from './integration';
 import { withText, type Found } from './edit';
-import type { BmdlDocument, Call, Mapping, Operation, UdmDocument } from './formats';
+import type { BmdlDocument, Call, Mapping, Operation, PartRef, UdmDocument } from './formats';
 import { append, cut, put, rekey } from './json';
 import { checkUnit, fileName, folderOf, mappingsOf, Schemas, type Project } from './project';
 import { givenAt, readersOf, renamed } from './readers';
@@ -15,14 +15,14 @@ import { usesOf } from './valueEdit';
 // it when they reuse this one. A change of an input is made there too, or is said before it is made.
 
 export interface InputInfo { name: string; /** The definition that it is. */ type: string; uses: string[] }
-interface Bound { path: string; at: JSONPath; /** Set when it says where any input comes from. */ inputs?: Record<string, unknown>; label: string }
+export interface Bound { path: string; at: JSONPath; /** Set when it says where any input comes from. */ inputs?: Record<string, unknown>; label: string; /** The message part of an integration, or the mapping that reuses it. */ part?: PartRef; mapping?: string }
 
-function find(project: Project, path: string, id: string): { found: Found; at: JSONPath } | undefined {
+export function find(project: Project, path: string, id: string): { found: Found; at: JSONPath } | undefined {
   const found = project.units.flatMap(mappingsOf).find(m => m.path === path && m.mapping.id === id);
   return found && { found, at: ['mappings', found.doc.mappings.indexOf(found.mapping)] };
 }
 /** Everything that fills a part with this mapping, or reuses it. */
-function boundIn(project: Project, path: string, id: string, doc: BmdlDocument): Bound[] {
+export function boundIn(project: Project, path: string, id: string, doc: BmdlDocument): Bound[] {
   const out = new Map<string, Bound>(), add = (b: Bound) => out.set(`${b.path}#${givenAt(b.at)}`, b);
   for (const u of project.units) {
     if (!u.integration || !u.mappingFiles.some(f => f.path === path)) continue;
@@ -31,7 +31,7 @@ function boundIn(project: Project, path: string, id: string, doc: BmdlDocument):
       for (const [i, c] of calls.entries()) {
         for (const [n, f] of (c.fills ?? []).entries()) if (f.mapping === id) {
           const e = parts.find(p => p.use.id === c.id && p.part.id === f.part);
-          add({ path: file, at: [...at, i, 'fills', n], inputs: f.inputs, label: `${integration.name ?? fileName(file)}: ${e ? `${model.title(e)}, ${describeCall(e.use)}` : f.part}` });
+          add({ path: file, at: [...at, i, 'fills', n], inputs: f.inputs, label: `${integration.name ?? fileName(file)}: ${e ? `${model.title(e)}, ${describeCall(e.use)}` : f.part}`, part: { call: c.id, part: f.part } });
         }
         visit(c.calls ?? [], [...at, i, 'calls']);
       }
@@ -39,7 +39,7 @@ function boundIn(project: Project, path: string, id: string, doc: BmdlDocument):
   }
   const visit = (m: Mapping, list: Operation[] | undefined, at: JSONPath): void => (list ?? []).forEach((op, i) => {
     const here = [...at, i];
-    if (op.use?.mapping === id) add({ path, at: [...here, 'use'], inputs: op.use.inputs, label: `The mapping "${m.name ?? m.id}", which reuses it` });
+    if (op.use?.mapping === id) add({ path, at: [...here, 'use'], inputs: op.use.inputs, label: `The mapping "${m.name ?? m.id}", which reuses it`, mapping: m.id });
     visit(m, op.forEach?.operations, [...here, 'forEach', 'operations']);
     visit(m, op.then, [...here, 'then']);
     op.elseIf?.forEach((b, n) => visit(m, b.then, [...here, 'elseIf', n, 'then']));

@@ -183,9 +183,19 @@ Select an object, a list that has a loop, or the whole output, and choose **Fill
 | Leave a field out | **Leave out on purpose**. A field that is not decided is reported by the checker. |
 | Fill an object with a mapping that is there | **Another mapping**. It lists the mappings of the same file that make this object. Say what each of its inputs reads. |
 
+### About a mapping
+
+**About this mapping** in the bar opens a card with its name, description, inputs, schema versions and file. A text is written when you leave its field or press Enter; Escape takes it back.
+
+| To | Use |
+| --- | --- |
+| Move the mapping to another version of a schema | **Schema versions**. A question names the errors that the version brings. Other mappings of the file keep their version. |
+| Give the mapping file a name or a new version | **Mapping file**. Integrations that list the old version are named before. They are not changed, and have an error until the new version is chosen there. |
+| Remove the mapping | **Remove this mapping**, when nothing uses it. Otherwise the card has a link to each use. Undo brings the mapping back and opens it. The file stays, also when it is empty. |
+
 ### Inputs
 
-**Inputs** in the bar lists what a mapping reads, and what uses each input.
+**About this mapping** also lists what the mapping reads, and what uses each input.
 
 | To | Use |
 | --- | --- |

@@ -45,6 +45,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | New files | Creating integrations, mappings and schemas | Built |
 | 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Built |
 | Validation, checkpoint 1 | Defects found by the audit of [plan 4](./PLAN_4.md) | Fixed |
+| Editor completion, step 1 | About a mapping; see the [design](./PLAN_4_DESIGN.md) | Built |
 
 How phase 2a works, to be judged with the examples:
 
@@ -168,7 +169,7 @@ How phase 2c works, stage D:
 - Every field of the copied object has a row. A target with an equal name is only proposed: nothing is written for it until it is confirmed. A field without a decision is not written either, and the checker says that it is not in the copy.
 - Equal names are compared without case, spaces and signs. A list is only proposed for a list, and an object only for the same definition.
 - A mapping can be reused when it is in the same file and makes the definition that the field needs. The checker refuses one that leads back to itself.
-- **Inputs** in the bar lists the inputs of a mapping. `inputEdit.ts` changes them, together with the integrations and the mappings that say where an input comes from. The question names those places, and all files are one step for undo.
+- **About this mapping** in the bar lists the inputs of a mapping. `inputEdit.ts` changes them, together with the integrations and the mappings that say where an input comes from. The question names those places, and all files are one step for undo.
 - An input that something reads cannot be removed; the list says what reads it. A mapping keeps at least one input.
 - Every rule of the examples that has a form is written back without changing a byte. A test does this for all of them.
 
@@ -178,6 +179,12 @@ How forms stay safe (checkpoint 1 of plan 4):
 - A condition that changed after its form was opened is not written. The form says so.
 - Something typed or chosen in a form is only discarded after a question.
 - In a narrow window, the bar has a second row for the selection. It is there all the time, so that the columns do not move.
+
+About a mapping (step 1 of the design for plan 4):
+
+- `mappingEdit.ts` changes the name, the description, the schema versions and the file of a mapping, and removes it. Nothing that uses the mapping is changed. The question names what will have an error.
+- A schema version is chosen for one mapping. When the version that it lists is not in the project any more, the card says so and offers those that are.
+- Removing a mapping closes its document. Undo then works without a document in front, as long as this was the latest change, and opens the mapping again.
 
 ## Known limits
 

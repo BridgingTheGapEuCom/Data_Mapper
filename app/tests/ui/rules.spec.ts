@@ -416,7 +416,7 @@ test('several fields are copied: equal names are confirmed one by one, and one i
 
 test('an input is added, renamed and removed', async ({ page }) => {
   await start(page);
-  await button(page, 'Inputs').click();
+  await button(page, 'About this mapping').click();
   await expect(card(page)).toContainText('Used by the value price');
   await expect(button(page, 'Remove priceList')).toHaveCount(0);
   await button(page, 'Rename priceList').click();
@@ -430,8 +430,8 @@ test('an input is added, renamed and removed', async ({ page }) => {
   await expect(footer(page)).toContainText('0 errors');
   await button(page, 'New input').click();
   await box(page, 'Definition').selectOption({ label: 'Customer' });
-  await expect(box(page, 'Name')).toHaveValue('customer');
-  await box(page, 'Name').fill('payer');
+  await expect(box(page, 'Input name')).toHaveValue('customer');
+  await box(page, 'Input name').fill('payer');
   await button(page, 'Add input').click();
   await expect(page.locator('[data-column="input:payer"]')).toBeVisible();
   await button(page, 'Remove payer').click();
@@ -472,7 +472,7 @@ test('an object is filled with another mapping of the file', async ({ page }) =>
 test('a question names the integrations before the inputs of their mapping change', async ({ page }) => {
   await example(page, 'map_customer_path');
   const question = page.getByRole('alertdialog'), old = await page.locator('[data-column^="input:"]').first().getAttribute('data-column');
-  await button(page, 'Inputs').click();
+  await button(page, 'About this mapping').click();
   await button(page, `Rename ${old!.slice(6)}`).click();
   await box(page, 'New name').fill('renamed');
   await button(page, 'Rename input').click();
@@ -490,6 +490,81 @@ test('a question names the integrations before the inputs of their mapping chang
   await page.keyboard.press('Control+z');
   await expect(page.locator(`[data-column="${old}"]`)).toBeVisible();
   await expect(footer(page)).toContainText('0 errors');
+});
+
+test('the name, the description and the file of a mapping are changed in its card', async ({ page }) => {
+  await start(page);
+  await button(page, 'About this mapping').press('Enter');
+  await box(page, 'Name').fill('Invoice');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { selected: true })).toContainText('Invoice');
+  await box(page, 'Name').fill('');
+  await page.keyboard.press('Enter');
+  await expect(card(page).getByRole('alert')).toHaveText('A mapping needs a name');
+  // What was refused stays until it is corrected or taken back.
+  await expect(box(page, 'Name')).toHaveValue('');
+  await page.keyboard.press('Escape');
+  await expect(box(page, 'Name')).toHaveValue('Invoice');
+  await box(page, 'Description').fill('One invoice for each order');
+  await box(page, 'File version').fill('0.2');
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Escape');
+  await expect(card(page)).toHaveCount(0);
+  await expect(button(page, 'About this mapping')).toBeFocused();
+  await expect(page.locator('.bar .about').first()).toHaveText('One invoice for each order');
+  await page.keyboard.press('Control+s');
+  await expect(footer(page)).toContainText('Saved');
+  expect(JSON.parse(await text(page))).toMatchObject({ version: '0.2', mappings: expect.arrayContaining([expect.objectContaining({ id: 'map_invoice_body', name: 'Invoice', description: 'One invoice for each order' })]) });
+});
+
+test('a mapping follows its schema to a new version', async ({ page }) => {
+  await start(page);
+  const nav = page.getByRole('navigation').getByRole('button', { name: 'Schemas' }), order = JSON.parse(ORDER.find(f => f.path === 'eshop-order.udm.json')!.text) as { name: string }, question = page.getByRole('alertdialog');
+  await nav.click();
+  await page.getByRole('tree', { name: 'Schemas' }).getByRole('treeitem', { name: order.name }).click();
+  await nav.click();
+  const version = page.locator('.document:not(.away) .properties').getByLabel('Version');
+  await version.fill('0.2');
+  await version.press('Enter');
+  await question.getByRole('button', { name: 'Change the version' }).click();
+  await page.getByRole('tab', { name: /Create Invoice: body/ }).click();
+  await expect(footer(page)).not.toContainText('0 errors');
+  await button(page, 'About this mapping').click();
+  await expect(box(page, order.name).locator('option:checked')).toHaveText('0.1, not in the project');
+  await box(page, order.name).selectOption({ label: '0.2' });
+  await expect(footer(page)).toContainText('0 errors');
+  await expect(card(page)).toContainText('0.2, the only version');
+  await expect(page.locator('[data-column="input:order"]')).toBeVisible();
+});
+
+test('a mapping that is used is not removed, and leads to its uses', async ({ page }) => {
+  await example(page, 'map_customer_path');
+  await button(page, 'About this mapping').click();
+  await expect(button(page, 'Remove this mapping')).toHaveCount(0);
+  await card(page).locator('.foot').getByRole('button').first().click();
+  await expect(page.getByRole('tab', { selected: true })).not.toContainText('path');
+  await expect(page.locator('.document:not(.away)')).toContainText('Overview');
+});
+
+test('a mapping is removed after a question, and undo opens it again', async ({ page }) => {
+  await start(page);
+  const tab = page.getByRole('tab', { name: /Create Invoice: body/ }), question = page.getByRole('alertdialog');
+  await button(page, 'About this mapping').click();
+  await button(page, 'Remove this mapping').click();
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card(page)).toBeVisible();
+  await button(page, 'Remove this mapping').click();
+  await question.getByRole('button', { name: 'Remove the mapping' }).click();
+  await expect(tab).toHaveCount(0);
+  // Nothing is open now, and the keyboard still has a place.
+  await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(false);
+  await page.keyboard.press('Control+z');
+  await expect(tab).toBeVisible();
+  await expect(footer(page)).toContainText('0 errors');
+  await page.keyboard.press('Control+Shift+z');
+  await expect(tab).toHaveCount(0);
+  await page.locator('header').getByRole('button', { name: /^Undo removing mapping/ }).click();
+  await expect(tab).toBeVisible();
 });
 
 /** The currency in two cases; the second one is the last change. */
@@ -546,13 +621,13 @@ test('a form with something in it is not discarded without a question', async ({
   const question = page.getByRole('alertdialog');
   await button(page, 'Write a rule').click();
   // Nothing is lost here, so nothing is asked.
-  await button(page, 'Inputs').click();
-  await expect(card(page)).toHaveAccessibleName('Inputs');
+  await button(page, 'About this mapping').click();
+  await expect(card(page)).toHaveAccessibleName('About this mapping');
   await page.keyboard.press('Escape');
   await field(page, 'output', 'currency').click();
   await button(page, 'Write a rule').click();
   await box(page, 'Description').fill('Agreed with billing');
-  for (const other of [button(page, 'Inputs'), button(page, 'Named values'), cell(page, 'orderDate').getByRole('button')]) {
+  for (const other of [button(page, 'About this mapping'), button(page, 'Named values'), cell(page, 'orderDate').getByRole('button')]) {
     await other.click();
     await expect(question).toContainText('What you wrote in the open form is not in the file yet');
     await question.getByRole('button', { name: 'Cancel' }).click();
@@ -652,7 +727,7 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   await combo(page, 'From', 'order');
   await scan();
   await button(page, 'Cancel').click();
-  await button(page, 'Inputs').click();
+  await button(page, 'About this mapping').click();
   await button(page, 'New input').click();
   await scan();
 });

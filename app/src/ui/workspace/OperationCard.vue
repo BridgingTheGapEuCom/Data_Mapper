@@ -16,20 +16,18 @@ import type { Around, ConditionAt, ConditionDraft } from '../../domain/condition
 import ConditionForm from './ConditionForm.vue';
 import type { ValueGroup } from '../../domain/valueEdit';
 import RuleForm from './RuleForm.vue';
-import type { InputInfo } from '../../domain/inputEdit';
-import type { Option } from '../properties/PropertyInput.vue';
-import InputList, { type InputChange } from './InputList.vue';
+import AboutMapping, { type MappingCard } from './AboutMapping.vue';
 import ValueList from './ValueList.vue';
 
 export interface FieldName { field: string; place: string }
-const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, removal, rule, write, condition, writeCondition, around, unchangeable, left, values, inputs, accepted, accept, subject, at } = defineProps<{
+const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, note, branches, removal, rule, write, condition, writeCondition, around, unchangeable, left, values, self, accepted, accept, subject, at } = defineProps<{
   doc: Doc; relations: Relation[]; chosen?: string; names: Map<string, string>; findings: Map<string, Finding[]>;
   fieldName: (key: string) => FieldName; titleOf: (r: Relation) => string; textOf: (r: Relation) => string; note?: { title: string; text: string }; branches?: Branch[]; removal?: Removal; /** The rule that is being written. */ rule?: RuleAt; write: (draft: Draft) => Promise<string | undefined>;
   /** The condition that is being written. */ condition?: ConditionAt; writeCondition: (draft: ConditionDraft) => Promise<string | undefined>;
   /** The conditions around a rule that can be changed here, from the outside in. */ around?: Around[];
   /** Why the rule cannot be changed here; an empty text when it can. */ unchangeable?: string; /** The field is left out by an entry of its own. */ left?: boolean;
   /** The named values, when the card lists them. */ values?: ValueGroup[];
-  /** The inputs of the mapping, when the card lists them. */ inputs?: { all: InputInfo[]; definitions: Option[]; change: (c: InputChange) => Promise<string | undefined> };
+  /** The mapping itself, when the card is about it. */ self?: MappingCard;
   /** The accepted warnings of a rule that can be changed here. */ accepted?: { entry: Accepted; index: number }[]; accept: (f: Finding, reason: string) => Promise<string | undefined>; subject?: string; at: { x: number; y: number; right?: number };
 }>();
 const large = defineModel<boolean>('large', { required: true });
@@ -41,7 +39,7 @@ const unit = computed(() => session.unitOf(doc));
 const found = computed(() => unit.value && mappingsOf(unit.value).find(m => m.mapping.id === relation.value?.mapping));
 const about = computed(() => relation.value && found.value && describe(relation.value.operations, found.value.mapping, found.value.doc.mappings, names));
 const uses = computed(() => found.value && doc.kind === 'integration' ? session.usesOf(found.value.path, found.value.mapping.id) : 0);
-const heading = computed(() => condition ? `${condition.condition ? 'Condition' : 'New condition'} for ${condition.fields[0]}${condition.fields.length > 1 ? ` and ${condition.fields.length - 1} more` : ''}` : rule?.value ? rule.value.was === undefined ? 'New named value' : `Named value ${rule.value.was}` : values && !rule ? 'Named values' : inputs && !rule ? 'Inputs' : rule ? `${rule.operation || rule.draft.kind === 'omit' ? 'Rule' : 'New rule'} for ${rule.several ? 'the fields of ' : ''}${fieldName(rule.key).field.split(' / ').at(-1)}` : relation.value ? titleOf(relation.value) : note?.title ?? (branches ? `Condition for ${fieldName(branches[0].relation.target).field.split(' / ').at(-1)}` : `Mappings of ${subject}`));
+const heading = computed(() => condition ? `${condition.condition ? 'Condition' : 'New condition'} for ${condition.fields[0]}${condition.fields.length > 1 ? ` and ${condition.fields.length - 1} more` : ''}` : rule?.value ? rule.value.was === undefined ? 'New named value' : `Named value ${rule.value.was}` : values && !rule ? 'Named values' : self && !rule ? 'About this mapping' : rule ? `${rule.operation || rule.draft.kind === 'omit' ? 'Rule' : 'New rule'} for ${rule.several ? 'the fields of ' : ''}${fieldName(rule.key).field.split(' / ').at(-1)}` : relation.value ? titleOf(relation.value) : note?.title ?? (branches ? `Condition for ${fieldName(branches[0].relation.target).field.split(' / ').at(-1)}` : `Mappings of ${subject}`));
 // The other fields of the same copy.
 const others = computed(() => relation.value ? relations.filter(r => r.part === relation.value!.part && r.operations.join() === relation.value!.operations.join() && r !== relation.value && r.operations.length) : []);
 const byRole = (role: string) => relation.value?.sources.filter(s => s.role === role) ?? [];
@@ -61,7 +59,7 @@ async function start(f: Finding) { accepting.value = f.message; reason.value = w
 async function give(f: Finding) { wrong.value = await accept(f, reason.value) ?? ''; if (!wrong.value) { accepting.value = undefined; focus(); } }
 </script>
 <template>
-  <div class="card" :class="{ large, writing: rule || condition || values || inputs }" role="dialog" :aria-label="heading" :style="large ? {} : { [at.right === undefined ? 'left' : 'right']: `max(8px, min(${at.right ?? at.x}px, 100% - var(--card) - 8px))`, top: `${at.y}px`, maxHeight: `calc(100% - ${at.y + 8}px)` }" @keydown.esc.stop="escape">
+  <div class="card" :class="{ large, writing: rule || condition || values || self }" role="dialog" :aria-label="heading" :style="large ? {} : { [at.right === undefined ? 'left' : 'right']: `max(8px, min(${at.right ?? at.x}px, 100% - var(--card) - 8px))`, top: `${at.y}px`, maxHeight: `calc(100% - ${at.y + 8}px)` }" @keydown.esc.stop="escape">
     <header>
       <button v-if="!rule && !condition && relation && subject && relations.length > 1" class="icon" aria-label="Back to the list" title="Back to the list" @click="pick()"><Icon name="chevron" class="back" /></button>
       <h2 class="cut">{{ heading }}</h2>
@@ -73,7 +71,7 @@ async function give(f: Finding) { wrong.value = await accept(f, reason.value) ??
       <RuleForm v-if="rule" :key="JSON.stringify([rule.key, rule.operation, rule.several, rule.value])" :at="rule" :write @cancel="emit('cancel')" @pick="(done, from) => emit('pick', done, from)" />
       <ConditionForm v-else-if="condition" :key="`${condition.key} ${condition.condition}`" :at="condition" :write="writeCondition" @cancel="emit('cancel')" @pick="emit('pick', $event)" />
       <ValueList v-else-if="values" :groups="values" @edit="(g, name) => emit('value', g, name)" @remove="(g, name) => emit('unvalue', g, name)" />
-      <InputList v-else-if="inputs" :inputs="inputs.all" :definitions="inputs.definitions" :change="inputs.change" />
+      <AboutMapping v-else-if="self" v-bind="self" />
       <template v-else-if="!relation && note">
         <p>{{ note.text }}</p>
         <div v-if="left" class="foot"><button class="bordered" @click="emit('change')">Change this rule</button><button class="bordered" @click="emit('fill')">No longer leave it out</button></div>

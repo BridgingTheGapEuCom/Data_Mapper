@@ -42,7 +42,7 @@ export interface View {
 
 /** A question in a bar below the header, with the answers to choose from. "Cancel" is always one of them. */
 export interface Question { text: string; items?: string[]; answers: string[]; done: (answer?: string) => void }
-interface Step { n: number; doc: string; label: string; /** Nothing if the file is new. */ before?: string; after: string }
+interface Step { n: number; doc: string; label: string; /** Nothing if the file is new. */ before?: string; after: string; /** The document that the step took away. Undo opens it again. */ gone?: Doc }
 /** The changes of a file since it was opened. "saved" is the text in the folder; a new file has none before it is saved. */
 interface Changes { saved?: string; done: Step[]; undone: Step[] }
 
@@ -141,7 +141,13 @@ export function createSession(platform: Platform) {
   }
   function record(d: Doc, edit: { path: string; text: string; label: string; also?: FileEdit['also'] }) {
     steps++;
-    for (const { path, text } of [...edit.also ?? [], edit]) setText(path, text, { done: [...changes.value.get(path)?.done ?? [], { n: steps, doc: d.id, label: edit.label, before: project.value!.files.get(path)?.text, after: text }], undone: [] });
+    const made: Step[] = [];
+    for (const { path, text } of [...edit.also ?? [], edit]) {
+      const step: Step = { n: steps, doc: d.id, label: edit.label, before: project.value!.files.get(path)?.text, after: text };
+      made.push(step);
+      setText(path, text, { done: [...changes.value.get(path)?.done ?? [], step], undone: [] });
+    }
+    if (!exists(project.value!, d)) { for (const s of made) s.gone = { ...d }; changes.value = new Map(changes.value); }
   }
   /** Changes a schema or an integration, or makes a new file. The question, if there is one, comes first. */
   async function applyFile(d: Doc, edit: FileEdit): Promise<boolean> {
@@ -161,6 +167,11 @@ export function createSession(platform: Platform) {
     const all = [...changes.value].filter(([, c]) => c[list].some(s => s.n === n) && !(list === 'done' && stays(c, c[list].find(s => s.n === n)!)));
     return all.every(([, c]) => c[list].at(-1)!.n === n) ? all.map(([path, c]) => ({ path, step: c[list].at(-1)! })) : [];
   }
+  /** The latest change of all, if it took its own document away. No document in front could undo it. */
+  function removed() {
+    const step = [...changes.value.values()].flatMap(c => c.done.slice(-1)).sort((a, b) => b.n - a.n)[0], files = step?.gone ? together(step.n, 'done') : [];
+    return files.length ? { step, files } : undefined;
+  }
   // Undo works on the files of the document in front, so that nothing changes out of sight. A step can have more files.
   function last(d: Doc | undefined, list: 'done' | 'undone') {
     const found = pathsOf(d).flatMap(path => { const c = changes.value.get(path), step = c?.[list].at(-1); return step && !(list === 'done' && stays(c!, step)) ? [step] : []; }).sort((a, b) => list === 'done' ? b.n - a.n : a.n - b.n)[0];
@@ -168,11 +179,13 @@ export function createSession(platform: Platform) {
     return files.length ? { step: found, files } : undefined;
   }
   const active = computed(() => docs.tabs.find(d => d.id === docs.active));
-  const nextUndo = computed(() => last(active.value, 'done')), nextRedo = computed(() => last(active.value, 'undone'));
+  const nextUndo = computed(() => removed() ?? last(active.value, 'done')), nextRedo = computed(() => last(active.value, 'undone'));
   function undo() {
     const x = nextUndo.value;
     if (!x) return;
+    const { gone } = x.step;
     for (const { path, step } of x.files) { const c = changes.value.get(path)!; setText(path, step.before, { done: c.done.slice(0, -1), undone: [...c.undone, step] }); }
+    if (gone && exists(project.value!, gone)) openDoc(gone.kind, gone.path, gone.mapping);
     told.value = `Undone: ${x.step.label}`;
   }
   function redo() {

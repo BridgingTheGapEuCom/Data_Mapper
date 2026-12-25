@@ -47,7 +47,7 @@ async function run(c: InputChange) {
     <form v-if="editing === ''" @submit.prevent="run({ add: value, name })" @keydown.esc.stop="stop">
       <label :for="`${id}-type`">Definition</label>
       <select :id="`${id}-type`" v-model="value" @change="chosen"><option value="" disabled>Choose what it reads</option><optgroup v-for="[group, list] in groups()" :key="group" :label="group"><option v-for="o in list" :key="o.value" :value="o.value">{{ o.label }}</option></optgroup></select>
-      <label :for="`${id}-new`">Name</label><input :id="`${id}-new`" v-model="name" type="text" autocomplete="off" spellcheck="false" @input="typed = true" />
+      <label :for="`${id}-new`">Input name</label><input :id="`${id}-new`" v-model="name" type="text" autocomplete="off" spellcheck="false" @input="typed = true" />
       <p v-if="problem" class="wrong" role="alert">{{ problem }}</p>
       <div class="buttons"><button class="bordered" type="submit">Add input</button><button class="bordered" type="button" @click="stop">Cancel</button></div>
     </form>

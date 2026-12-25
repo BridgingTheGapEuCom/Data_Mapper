@@ -81,6 +81,8 @@ if (process.argv.includes('--test')) {
   expect('error', 'syntax', /default has unknown case "zero"/, (d, i, m) => { tier(m).when.push('zero'); });
   expect('warning', 'compatibility', /tier \(default\): integer does not fit string/, (d, i, m) => { tier(m).inputs.fallback.literal = 5; });
   clean('description on an operation', (d, i) => { i.operations[2].description = 'Fulfilment works in euros only'; });
+  clean('description on a mapping', (d, i, m) => { m.description = 'One run per order and warehouse'; });
+  expect('error', 'syntax', /description is not text/, (d, i, m) => { m.description = 5; });
   expect('error', 'syntax', /operation {transform} has no "id"/, (d, i) => { delete i.operations[3].then[0].id; });
   expect('error', 'syntax', /duplicate id op_run_id/, (d, i) => { i.operations[2].id = 'op_run_id'; });
   expect('error', 'syntax', /op_currency: description is not text/, (d, i) => { i.operations[2].description = 5; });

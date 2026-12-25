@@ -8,6 +8,8 @@ export interface Input { value: string; options?: Option[]; lines?: boolean; hin
 
 const { label, input } = defineProps<{ label: string; input: Input }>();
 const id = useId(), problem = ref('');
+/** A text that was refused. It stays to be corrected, also when the field is drawn again. */
+const refused = ref<string>();
 const groups = () => [...Map.groupBy(input.options!, o => o.group ?? '')];
 
 let busy = false;
@@ -15,17 +17,18 @@ async function commit(e: Event) {
   // Enter, and then leaving the field because of a question, is one change.
   if (busy) return;
   const el = e.target as HTMLInputElement | HTMLSelectElement | HTMLTextAreaElement;
-  if (el.value === input.value) { problem.value = ''; return; }
+  if (el.value === input.value) { problem.value = ''; refused.value = undefined; return; }
   busy = true;
   const wrong = await input.commit(el.value).finally(() => { busy = false; });
   problem.value = wrong ?? '';
+  refused.value = wrong && !input.options ? el.value : undefined;
   await nextTick();
   // What was not accepted stays to be corrected; what was cancelled goes back to what the file says.
   if (!wrong && el.isConnected) el.value = input.value;
 }
 function key(e: KeyboardEvent) {
   const el = e.target as HTMLInputElement;
-  if (e.key === 'Escape' && el.value !== input.value) { e.stopPropagation(); el.value = input.value; problem.value = ''; }
+  if (e.key === 'Escape' && el.value !== input.value) { e.stopPropagation(); el.value = input.value; problem.value = ''; refused.value = undefined; }
   if (e.key === 'Enter' && !input.lines) { e.preventDefault(); commit(e); }
 }
 const about = () => [problem.value && `${id}-problem`, input.hint && `${id}-hint`].filter(Boolean).join(' ') || undefined;
@@ -39,8 +42,8 @@ const about = () => [problem.value && `${id}-problem`, input.hint && `${id}-hint
         <template v-else><option v-for="o in list" :key="o.value" :value="o.value">{{ o.label }}</option></template>
       </template>
     </select>
-    <textarea v-else-if="input.lines" :id :value="input.value" :rows="Math.min(10, Math.max(2, input.value.split('\n').length))" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
-    <input v-else :id type="text" :list="input.suggestions && `${id}-list`" autocomplete="off" spellcheck="false" :value="input.value" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
+    <textarea v-else-if="input.lines" :id :value="refused ?? input.value" :rows="Math.min(10, Math.max(2, input.value.split('\n').length))" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
+    <input v-else :id type="text" :list="input.suggestions && `${id}-list`" autocomplete="off" spellcheck="false" :value="refused ?? input.value" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit" @keydown="key" />
     <datalist v-if="input.suggestions" :id="`${id}-list`"><option v-for="s in input.suggestions" :key="s" :value="s" /></datalist>
     <slot />
     <p v-if="input.hint" :id="`${id}-hint`" class="muted small">{{ input.hint }}</p>
