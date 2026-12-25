@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import { describe, expect, test } from 'vitest';
@@ -23,7 +23,7 @@ describe('project', () => {
 
   test.each(project.units.map(u => u.folder))('%s: the same findings as the command', folder => {
     const findings = checkUnit(project, unitAt(project, folder));
-    const output = execFileSync('node', [path.join(root, 'bmdl-draft/check.mjs'), path.relative(path.join(root, 'bmdl-draft'), path.join(root, folder)) || '.'], { encoding: 'utf8' });
+    const output = execFileSync('node', [path.join(root, 'bmdl-draft/check.mjs'), path.relative(path.join(root, 'bmdl-draft'), path.join(root, folder)) || '.', '--examples'], { encoding: 'utf8' });
     expect(findings.map(f => `${f.severity}: [${f.rule}] ${f.message}`)).toEqual(output.split('\n').filter(l => /^\w+: \[/.test(l)));
     expect(findings.progress.size).toBeGreaterThan(0);
   });
@@ -71,4 +71,10 @@ test('a mapping that the integration beside it does not list is still checked', 
   expect(checkUnit(both, unit).progress.size).toBe(2);
   // The integration itself says nothing about it.
   expect(checkUnit(both, both.units.find(u => u.integration)!).progress.size).toBe(1);
+});
+
+// Without this, a new example would not be tested, and nobody would notice.
+const known = spawnSync('git', ['ls-files', 'bmdl-draft', 'complex_example'], { cwd: root, encoding: 'utf8' });
+test.skipIf(known.status !== 0)('every example of the project is in the list', () => {
+  expect(exampleFiles().map(f => f.path)).toEqual(known.stdout.split('\n').filter(f => /\.(json|xml)$/.test(f)));
 });

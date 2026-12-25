@@ -1,5 +1,6 @@
 // Checks the BMDL draft without interpreting it: no payload is read or mapped.
 // Run: node check.mjs [folder]   report on one example, by default the one in this folder
+//      node check.mjs [folder] --examples   the same, without files that are not in example-files.json
 //      node check.mjs --test     check all examples and confirm that each agreed rule is reported
 import fs from 'node:fs';
 import path from 'node:path';
@@ -8,20 +9,23 @@ import { fileURLToPath } from 'node:url';
 import { check, open, states } from './check-core.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
+// The tests only see the examples of this project. Somebody can have more files in the same folders.
+const testing = process.argv.includes('--test'), only = testing || process.argv.includes('--examples'), examples = path.resolve(here, '..'), listed = JSON.parse(fs.readFileSync(path.join(examples, 'example-files.json'), 'utf8'));
+const ours = (f, folder = false) => { if (!only) return true; const at = path.relative(examples, f).split(path.sep).join('/'); return folder ? listed.some(l => l.startsWith(`${at}/`)) : !/\.(json|xml)$/.test(f) || listed.includes(at); };
 const load = (folder = '.') => open(path.resolve(here, folder).split(path.sep).join('/'), {
-  parse: f => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return undefined; } },
-  exists: f => fs.existsSync(f),
-  list: f => fs.readdirSync(f, { withFileTypes: true }).map(e => ({ name: e.name, folder: e.isDirectory() })),
+  parse: f => { try { return ours(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : undefined; } catch { return undefined; } },
+  exists: f => fs.existsSync(f) && (ours(f) || fs.statSync(f).isDirectory()),
+  list: f => fs.readdirSync(f, { withFileTypes: true }).filter(e => ours(path.join(f, e.name), e.isDirectory())).map(e => ({ name: e.name, folder: e.isDirectory() })),
 });
 
-const findings = check(load(process.argv.slice(2).find(a => a !== '--test')));
+const findings = check(load(process.argv.slice(2).find(a => !a.startsWith('--'))));
 findings.forEach(f => console.log(`${f.severity}: [${f.rule}] ${f.message}`));
 findings.progress.forEach((t, id) => console.log(`progress: ${id}: ${Object.entries(states).filter(([k]) => t[k] || k === 'mapped').map(([k, w]) => `${t[k]} ${w}`).join(', ')}`));
 const count = s => findings.filter(f => f.severity === s).length;
 console.log(`${count('error') ? 'INCOMPLETE' : 'OK'}: ${count('error')} errors, ${count('warning')} warnings, ${count('accepted')} accepted, ${count('info')} info`);
 if (count('error')) process.exitCode = 1;
 
-if (process.argv.includes('--test')) {
+if (testing) {
   let folder = '.';
   const run = edit => { const d = load(folder); edit(d, d.bmdl?.mappings[1], d.bmdl?.mappings[0]); return check(d); };
   const every = d => { d.integration?.schemas.forEach(s => d.open(s.path)); return [...new Set([...d.udm, ...d.files.values()])].filter(u => u?.definitions); };
