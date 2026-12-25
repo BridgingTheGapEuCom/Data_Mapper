@@ -8,8 +8,11 @@ import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-
 import { mappingsOf } from '../../domain/project';
 import type { Operand } from '../../domain/formats';
 import { conditionAt, conditionsAround, removeCondition, writeCondition, type ConditionAt, type ConditionDraft } from '../../domain/conditionEdit';
-import { accept, acceptedOf, acceptNoMore, fillAgain, readAs, ruleAt, writeRule, type Draft, type Reading, type RuleAt, type Written } from '../../domain/ruleEdit';
+import { accept, acceptedOf, acceptNoMore, fillAgain, readAs, ruleAt, severalAt, writeRule, type Draft, type Reading, type RuleAt, type Written } from '../../domain/ruleEdit';
 import { removeValue, valueAt, valueGroups, writeValue, type ValueGroup } from '../../domain/valueEdit';
+import { addInput, inputsOf, removeInput, renameInput } from '../../domain/inputEdit';
+import { definitionOptions, typedOf } from '../integration/options';
+import type { InputChange } from './InputList.vue';
 import { columns, firstExpanded, type Column } from '../../domain/workspace';
 import type { Drag, TreeNode } from '../../domain/tree';
 import { useSession, type Doc, type Mode } from '../session';
@@ -189,7 +192,7 @@ const nodes = computed(() => {
 });
 
 // ---- selection and the card ----
-const open = ref<{ at: { x: number; y: number; right?: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string }; /** Lists the named values. */ values?: boolean }>(), large = ref(false);
+const open = ref<{ at: { x: number; y: number; right?: number }; subject?: string; from?: { column: string; key: string }; back?: HTMLElement; list?: Relation[]; note?: { title: string; text: string }; /** Lists the named values. */ values?: boolean; /** Lists the inputs. */ inputs?: boolean }>(), large = ref(false);
 const cardRelations = computed(() => open.value?.list ?? (open.value?.from ? ofRow(open.value.from.column, open.value.from.key) : relations.value));
 /** To the right of a place or, without room there, to the left of it, so that the card does not cover it. */
 function beside(left: number, right: number, y: number, width = 400) {
@@ -355,8 +358,14 @@ const accepted = computed(() => opened.value && place.value && acceptedOf(place.
 const writable = computed(() => mappable.value && !counts.value.filled.has(mappable.value.key) && typeof goalOf(place.value!, mappable.value.key) !== 'string' ? mappable.value : undefined);
 /** The change that takes away the entry of a field that is left out, when its card is open. */
 const left = computed(() => open.value?.note && open.value.from && place.value ? fillAgain(place.value, open.value.from.key, shortName(open.value.from.key)!) : undefined);
-function startRule(at?: { column: string; key: string }) {
-  const { column, key } = at ?? writable.value ?? open.value!.from!, r = ruleAt(place.value!, key);
+/** An object, a list with a loop or the whole output, in which fields can still be filled. */
+const several = computed(() => {
+  if (writable.value || asking.value || !row.value || !place.value || !parts.value.some(p => within(row.value!.key, p) && p.split(':')[0] !== 'input')) return undefined;
+  const r = severalAt(place.value, row.value.key);
+  return 'refused' in r ? undefined : row.value;
+});
+function startRule(at?: { column: string; key: string }, inside = false) {
+  const { column, key } = at ?? writable.value ?? open.value!.from!, r = (inside ? severalAt : ruleAt)(place.value!, key);
   if ('refused' in r) { message.value = r.refused; return; }
   message.value = '';
   const c = box.value!.querySelector(`[data-column="${CSS.escape(column)}"]`)!.getBoundingClientRect(), y = point(key)?.y ?? 0;
@@ -413,6 +422,22 @@ async function finishValue(w: Written): Promise<string | undefined> {
   message.value = w.warnings.length ? `Written, with a warning: ${findingText(w.warnings[0], names.value)}` : '';
   nextTick(() => card.value?.focus());
   return undefined;
+}
+// ---- inputs ----
+const inputs = computed(() => {
+  const m = open.value?.inputs ? session.mappingOf(doc) : undefined;
+  return m && { all: inputsOf(session.project.value!, m.path, m.mapping.id), definitions: definitionOptions(session.project.value!.schemas), change: changeInput };
+});
+function showInputs(el: HTMLElement) {
+  const r = el.getBoundingClientRect();
+  message.value = '';
+  open.value = { at: beside(r.left, r.left, r.bottom + 6, 460), back: el, list: [], inputs: true };
+  nextTick(() => card.value?.focus());
+}
+async function changeInput(c: InputChange): Promise<string | undefined> {
+  const p = session.project.value!, { path, mapping: { id } } = session.mappingOf(doc)!;
+  const made = 'add' in c ? addInput(p, path, id, { name: c.name, type: typedOf(c.add) }) : 'rename' in c ? renameInput(p, path, id, c.rename, c.name) : removeInput(p, path, id, c.remove);
+  return 'refused' in made ? made.refused : await session.applyFile(doc, made.edit) ? undefined : 'Nothing was changed';
 }
 async function dropValue(g: ValueGroup, name: string) { message.value = await finishValue(removeValue(place.value!, g, name)) ?? message.value; }
 
@@ -548,13 +573,15 @@ const modes: { mode: Mode; label: string; title: string }[] = [
     <div class="bar" :inert="large">
       <h1 class="cut">{{ session.titleOf(doc) }}</h1>
       <span class="muted">{{ heading.kind }} {{ heading.version }}</span>
-      <span v-if="!selection && !mappable" class="muted cut about" :title="heading.about">{{ heading.about }}</span>
+      <span v-if="!selection && !mappable && !several" class="muted cut about" :title="heading.about">{{ heading.about }}</span>
       <span v-else class="about">
         <button v-if="selection" class="selection cut" :disabled="Boolean(asking)" :title="`Show the mapping. ${selection}`" @click="showSelected($event.currentTarget as HTMLElement)">{{ selection }}</button>
         <button v-if="mappable" class="bordered" :title="`Connect ${shortName(mappable.key)} with a field that you choose next`" @click="pick">Map to another field</button>
         <button v-if="writable" class="bordered" :title="`Write how ${shortName(writable.key)} is filled, or that it is left out`" @click="startRule()">Write a rule</button>
+        <button v-if="several" class="bordered" title="Copy several fields into it, or fill it with another mapping" @click="startRule(several, true)">Fill several fields</button>
         <button v-if="selection" class="bordered" title="Scroll the columns so that the connected fields are visible together" @click="together">Reveal related fields</button>
       </span>
+      <button v-if="doc.kind === 'mapping'" class="bordered" :disabled="Boolean(asking)" title="Show and change what this mapping reads" @click="showInputs($event.currentTarget as HTMLElement)">Inputs</button>
       <button v-if="named" class="bordered" :disabled="Boolean(asking)" title="Show and change the named values that rules can read" @click="showValues($event.currentTarget as HTMLElement)">Named values</button>
       <span class="hidden" role="status">{{ said }}</span>
       <slot name="view" />
@@ -595,7 +622,7 @@ const modes: { mode: Mode; label: string; title: string }[] = [
       <p role="status">{{ hint }}</p>
       <button v-if="hint" class="icon" :aria-label="picked || asking ? 'Cancel' : 'Close this message'" :title="picked || asking ? 'Cancel (Esc)' : 'Close'" @click="cancel"><Icon name="close" /></button>
     </div>
-    <OperationCard v-if="open" v-show="!asking" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :rule :write :condition :write-condition="writeTest" :around :values :unchangeable="editable && ('refused' in editable ? editable.refused : '')" :left="Boolean(left)" :accepted :accept="acceptWarning" :subject="open.subject" :at="open.at" @remove="removeChosen" @change="changeRule" @condition="startCondition" @value="startValue" @unvalue="dropValue" @other="otherCases" @uncondition="uncondition" @fill="fill" @cancel="cancelRule" @pick="ask" @unaccept="unaccept" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
+    <OperationCard v-if="open" v-show="!asking" ref="card" v-model:large="large" :doc :relations="cardRelations" :chosen :names :findings="marks.byRelation" :field-name="fieldName" :title-of="titleOf" :text-of="textOf" :note="open.note" :branches="conditionOf(cardRelations)" :removal :rule :write :condition :write-condition="writeTest" :around :values :inputs :unchangeable="editable && ('refused' in editable ? editable.refused : '')" :left="Boolean(left)" :accepted :accept="acceptWarning" :subject="open.subject" :at="open.at" @remove="removeChosen" @change="changeRule" @condition="startCondition" @value="startValue" @unvalue="dropValue" @other="otherCases" @uncondition="uncondition" @fill="fill" @cancel="cancelRule" @pick="ask" @unaccept="unaccept" @close="closeCard" @choose="chooseInCard" @field="goToField" @together="together" />
   </div>
 </template>
 <style scoped>

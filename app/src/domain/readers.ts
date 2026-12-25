@@ -1,7 +1,7 @@
 import type { JSONPath } from 'jsonc-parser';
 import type { Calculation, Condition, LetValue, Mapping, Operand, Operation } from './formats';
 
-// Which places of a mapping read which name. A name is given by a named value, by a loop, or inside a value that makes
+// Which places of a mapping read which name. A name is given by an input, by a named value, by a loop, or inside a value that makes
 // rows or groups: "pick.order" reads the name "order" of the rows behind "pick". Only names are followed; nothing is run.
 
 /** What a name stands for: a list, or a row with names of its own. Everything else is unknown here. */
@@ -85,7 +85,7 @@ export function readersOf(mapping: Mapping, at: JSONPath): Reader[] {
       operations(op.else, names, [...here, 'else']);
     }
   }
-  operations(mapping.operations, values(mapping.let, Object.fromEntries(mapping.inputs.map(i => [i.name, { shape: undefined }])), [...at, 'let']), [...at, 'operations']);
+  operations(mapping.operations, values(mapping.let, Object.fromEntries(mapping.inputs.map((x, i) => [x.name, { by: givenAt([...at, 'inputs', i]), shape: undefined }])), [...at, 'let']), [...at, 'operations']);
   return out;
 }
 

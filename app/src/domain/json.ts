@@ -47,6 +47,12 @@ export function update(text: string, at: JSONPath, old: unknown, next: unknown):
   return text;
 }
 
+/** Gives a property another name. It keeps its place and its value. */
+export function rekey(text: string, at: JSONPath, from: string, to: string): string {
+  const name = nodeAt(text, at).children!.find(p => p.children![0].value === from)!.children![0];
+  return text.slice(0, name.offset) + JSON.stringify(to) + text.slice(end(name));
+}
+
 /** Sets a property of an object. A new one is written after those that come before it in "order". */
 export function put(text: string, at: JSONPath, key: string, value: unknown, order: string[]): string {
   const parent = nodeAt(text, at), all = parent.children!, name = (p: Node) => p.children![0].value as string, old = all.find(p => name(p) === key), step = stepOf(text), eol = eolOf(text);

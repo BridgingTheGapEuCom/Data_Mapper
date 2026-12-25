@@ -47,7 +47,7 @@ test('every rule of the examples goes through the form without changing a byte',
       n++;
     }
   }
-  expect(n).toBeGreaterThan(60);
+  expect(n).toBeGreaterThan(90);
   expect([...refused].filter(r => r.startsWith('transform')).every(r => r.includes('reused mapping'))).toBe(true);
   // The same from an integration.
   for (const unit of project.units.filter(u => u.integration)) for (const r of integrationRelations(unit)) {
@@ -136,7 +136,6 @@ describe('changing a rule', () => {
   test('is refused for a sort of rule that the form does not know', () => {
     expect(draftOf({ id: 'x', transform: { expression: 'a', target: ['b'] } })).toBeUndefined();
     expect(draftOf({ id: 'x', transform: { function: 'custom', target: ['b'] } })).toBeUndefined();
-    expect(draftOf({ id: 'x', map: { source: { from: 'a' }, fields: [] } })).toBeUndefined();
   });
 });
 

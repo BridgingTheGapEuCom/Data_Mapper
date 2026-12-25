@@ -386,6 +386,112 @@ test('the item of a loop gets a new name in its card', async ({ page }) => {
   await expect(footer(page)).toContainText('0 errors');
 });
 
+test('several fields are copied: equal names are confirmed one by one, and one is left out', async ({ page }) => {
+  await free(page);
+  await cell(page, 'orderDate').getByRole('button').click();
+  await button(page, 'Remove this mapping').click();
+  await page.locator('[data-column="output"]').getByRole('treeitem', { name: /^Invoice\b/ }).first().click();
+  await button(page, 'Fill several fields').click();
+  await expect(card(page)).toHaveAccessibleName(/^New rule for the fields of/);
+  await combo(page, 'From', 'order');
+  await expect(card(page).getByRole('status')).toContainText('0 copied, 0 left out');
+  await expect(card(page).getByRole('status')).toContainText('2 have a target with the same name');
+  await button(page, 'Confirm orderDate to orderDate').click();
+  await expect(button(page, 'Confirm currency to currency')).toBeFocused();
+  await page.keyboard.press('Enter');
+  await box(page, 'customerId').selectOption({ label: 'Leave out on purpose' });
+  await expect(card(page).getByRole('status')).toContainText('2 copied, 1 left out, 2 not decided');
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'currency')).toContainText('order.currency');
+  await expect(footer(page)).toContainText('0 errors');
+  expect(await saved(page, 'op_fields')).toMatchObject({ map: { source: { from: 'order' }, fields: [{ source: ['el_order_date'] }, { source: ['el_order_currency'] }], exclude: ['el_order_customer_id'] } });
+  // It opens again with what was decided.
+  await cell(page, 'currency').getByRole('button').click();
+  await button(page, 'Change this rule').click();
+  await expect(card(page).getByRole('status')).toContainText('2 copied, 1 left out, 2 not decided');
+  await box(page, 'currency').selectOption('');
+  await button(page, 'Change rule').click();
+  await expect(cell(page, 'currency')).toHaveText('not mapped');
+});
+
+test('an input is added, renamed and removed', async ({ page }) => {
+  await start(page);
+  await button(page, 'Inputs').click();
+  await expect(card(page)).toContainText('Used by the value price');
+  await expect(button(page, 'Remove priceList')).toHaveCount(0);
+  await button(page, 'Rename priceList').click();
+  await expect(box(page, 'New name')).toBeFocused();
+  await box(page, 'New name').fill('price');
+  await button(page, 'Rename input').click();
+  await expect(card(page).getByRole('alert')).toContainText('already used');
+  await box(page, 'New name').fill('tariff');
+  await button(page, 'Rename input').click();
+  await expect(page.locator('[data-column="input:tariff"]')).toBeVisible();
+  await expect(footer(page)).toContainText('0 errors');
+  await button(page, 'New input').click();
+  await box(page, 'Definition').selectOption({ label: 'Customer' });
+  await expect(box(page, 'Name')).toHaveValue('customer');
+  await box(page, 'Name').fill('payer');
+  await button(page, 'Add input').click();
+  await expect(page.locator('[data-column="input:payer"]')).toBeVisible();
+  await button(page, 'Remove payer').click();
+  await expect(page.locator('[data-column="input:payer"]')).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  await expect(page.locator('[data-column="input:payer"]')).toBeVisible();
+});
+
+/** A mapping of the examples. */
+async function example(page: Page, id: string) {
+  await page.goto('/');
+  await button(page, 'Open the examples').click();
+  const list = page.getByRole('navigation').getByRole('button', { name: 'Mappings' });
+  await list.click();
+  await page.locator(`[data-key$="${id}"]`).click();
+  await list.click();
+  await page.getByRole('button', { name: /^Expand all of/ }).evaluateAll(all => all.forEach(b => (b as HTMLElement).click()));
+}
+
+test('an object is filled with another mapping of the file', async ({ page }) => {
+  await example(page, 'map_dispatch_manifest');
+  await cell(page, 'Consignee').getByRole('button').click();
+  await button(page, 'Remove this mapping').click();
+  await expect(cell(page, 'Consignee')).not.toContainText('use');
+  await field(page, 'output', 'Consignee').click();
+  await button(page, 'Write a rule').click();
+  await box(page, 'Filled with').selectOption({ label: 'Another mapping' });
+  await box(page, 'Mapping').selectOption({ label: 'Consignee' });
+  await button(page, 'Add rule').click();
+  await expect(card(page).getByRole('alert')).toHaveText('Choose what "address" reads');
+  await combo(page, 'address', 'shipment.order.ShippingAddress');
+  await button(page, 'Add rule').click();
+  await expect(card(page)).toHaveCount(0);
+  await expect(cell(page, 'Consignee')).toContainText('use "Consignee" (address: shipment.order.S');
+  await expect(footer(page)).toContainText('0 errors');
+});
+
+test('a question names the integrations before the inputs of their mapping change', async ({ page }) => {
+  await example(page, 'map_customer_path');
+  const question = page.getByRole('alertdialog'), old = await page.locator('[data-column^="input:"]').first().getAttribute('data-column');
+  await button(page, 'Inputs').click();
+  await button(page, `Rename ${old!.slice(6)}`).click();
+  await box(page, 'New name').fill('renamed');
+  await button(page, 'Rename input').click();
+  await expect(question).toContainText('The new name is also written in the places that use the mapping');
+  await expect(question.getByRole('listitem')).toHaveCount(1);
+  await question.getByRole('button', { name: 'Cancel' }).click();
+  await expect(card(page).getByRole('alert')).toHaveText('Nothing was changed');
+  await expect(page.locator(`[data-column="${old}"]`)).toBeVisible();
+  await button(page, 'Rename input').click();
+  await question.getByRole('button', { name: 'Rename it everywhere' }).click();
+  await expect(page.locator('[data-column="input:renamed"]')).toBeVisible();
+  await expect(footer(page)).toContainText('0 errors');
+  // The mapping and the integration are one step.
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Control+z');
+  await expect(page.locator(`[data-column="${old}"]`)).toBeVisible();
+  await expect(footer(page)).toContainText('0 errors');
+});
+
 for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility problems, ${colorScheme}`, async ({ page }) => {
   await page.emulateMedia({ colorScheme });
   await free(page);
@@ -425,5 +531,20 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   await page.keyboard.press('Escape');
   await cell(page, 'lines').getByRole('button').click();
   await button(page, 'Change this rule').click();
+  await scan();
+  await button(page, 'Cancel').click();
+  await page.keyboard.press('Escape');
+  await cell(page, 'street').getByRole('button').click();
+  await button(page, 'Change this rule').click();
+  await scan();
+  await button(page, 'Cancel').click();
+  await page.keyboard.press('Escape');
+  await page.locator('[data-column="output"]').getByRole('treeitem', { name: /^Invoice\b/ }).first().click();
+  await button(page, 'Fill several fields').click();
+  await combo(page, 'From', 'order');
+  await scan();
+  await button(page, 'Cancel').click();
+  await button(page, 'Inputs').click();
+  await button(page, 'New input').click();
   await scan();
 });

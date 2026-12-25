@@ -43,7 +43,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Integration Editor, stage B | Calls, their relationships, and schema assignments | Built |
 | Integration Editor, stage C | Mapping assignments and the origin of their inputs | Built |
 | New files | Creating integrations, mappings and schemas | Built |
-| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Stages A and B built, stage C built, stage D in progress |
+| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Built |
 
 How phase 2a works, to be judged with the examples:
 
@@ -161,10 +161,21 @@ How phase 2c works, stage C:
 - A value that something reads cannot be removed; the list says what reads it.
 - An optional input of a function, such as the separator, has to be filled in for a new rule. A rule in a file that leaves it out keeps it that way.
 
+How phase 2c works, stage D:
+
+- A copy of several fields and a reused mapping are two more kinds of rule in the same form. **Fill several fields** in the bar opens it for an object, for the items of a loop, or for the whole output, also when some of the fields are filled already.
+- Every field of the copied object has a row. A target with an equal name is only proposed: nothing is written for it until it is confirmed. A field without a decision is not written either, and the checker says that it is not in the copy.
+- Equal names are compared without case, spaces and signs. A list is only proposed for a list, and an object only for the same definition.
+- A mapping can be reused when it is in the same file and makes the definition that the field needs. The checker refuses one that leads back to itself.
+- **Inputs** in the bar lists the inputs of a mapping. `inputEdit.ts` changes them, together with the integrations and the mappings that say where an input comes from. The question names those places, and all files are one step for undo.
+- An input that something reads cannot be removed; the list says what reads it. A mapping keeps at least one input.
+- Every rule of the examples that has a form is written back without changing a byte. A test does this for all of them.
+
 ## Known limits
 
 - Fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
-- Reused mappings, copies of several fields and new inputs of a mapping that is there cannot be written in the GUI yet. The description of such a rule cannot be changed there either.
+- Expressions and functions that the application does not know are shown and kept, but only changed in the file.
+- A form that is open is lost when another card is opened.
 - An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.
 - The lanes of the overview have a fixed width.
 - The examples and imported copies can be changed to try things out, but not saved.

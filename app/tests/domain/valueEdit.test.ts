@@ -161,7 +161,7 @@ test('new rows, a group of them, a value in the rows, and a loop over the groups
   const gone = remove(three, mappingRelations(mapping(three).mapping, mapping(three).doc.mappings).find(r => r.kind === 'forEach')!, '') as { edit: Edit }, free = after(three, gone.edit);
   const rule = got(ruleAt(free, 'output/el_inv_lines')), looped = after(free, edited(writeRule(free, rule, { ...emptyDraft('loop'), source: { from: 'bySku' }, as: 'group' })));
   expect(mapping(looped).mapping.operations.at(-1)).toEqual({ id: 'op_lines', forEach: { source: { from: 'bySku' }, as: 'group', target: ['el_inv_lines'], operations: [] } });
-  expect(got(ruleAt(looped, 'output/el_inv_lines/el_inv_line_sku')).readable.map(r => r.label)).toContain('group.sku');
+  expect(got(ruleAt(looped, 'output/el_inv_lines/el_inv_sku')).readable.map(r => r.label)).toContain('group.sku');
   expect(errors(looped)).toEqual([]);
   expect(why(add({ name: 'z', function: 'flatten' }))).toBe('Add at least one list');
   expect(why(add({ name: 'z', function: 'group', inputs: { items: [addresses] } }))).toBe('Add at least one key');

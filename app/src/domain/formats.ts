@@ -57,7 +57,7 @@ export interface Omission { target: string[]; reason: string }
 export interface Operation {
   id: string;
   description?: string;
-  map?: { source: Operand; target?: string[]; fields?: { source: string[]; target: string[] }[] };
+  map?: { source: Operand; target?: string[]; fields?: { source: string[]; target: string[] }[]; exclude?: string[] };
   transform?: Calculation & { target: string[] };
   forEach?: { source: Operand; as: string; target: string[]; let?: LetValue[]; operations: Operation[]; notMapped?: Omission[] };
   use?: { mapping: string; inputs: Record<string, Operand>; target?: string[] };

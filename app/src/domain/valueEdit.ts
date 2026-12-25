@@ -40,9 +40,9 @@ function ownOf(place: Place, { key, loop, row }: Owner): Own | undefined {
     : { found, list, types, at: operationsAt(found).slice(0, -1), node: found.mapping, order: ['id', 'name', 'description', 'schemas', 'inputs', 'output', 'let'] };
 }
 
-/** What reads a named value, in words: fields, conditions, loops and other named values. */
-function usesOf({ found, at }: Own, i: number, readers: Reader[], names: ReadonlyMap<string, string>): string[] {
-  const own = givenAt([...at, 'let', i]), hits = readers.filter(r => r.by.includes(own)).map(r => r.at), reads = (at: JSONPath) => hits.some(h => within(h, at));
+/** What reads a name, in words: fields, conditions, loops and named values. "own" is where the name is given. */
+export function usesOf(found: Found, own: string, readers: Reader[], names: ReadonlyMap<string, string>): string[] {
+  const hits = readers.filter(r => r.by.includes(own)).map(r => r.at), reads = (at: JSONPath) => hits.some(h => within(h, at));
   const fields = (op: Operation) => fieldNames(targetsOf(found, [op]), names), start = operationsAt(found).slice(0, -1);
   const values = (list: LetValue[] | undefined, at: JSONPath): string[] => (list ?? []).flatMap((l, n) => {
     const inner = values(l.let, [...at, n, 'let']);
@@ -83,7 +83,7 @@ export function valueGroups(place: Place): ValueGroup[] {
       if (!own) return [];
       const inner = loop === undefined ? undefined : spotOf(found.mapping.operations, loop, [])!.op.forEach!;
       return [{ key, mapping: title, loop, row, title: row !== undefined ? `Each row of ${row}` : inner ? `For each ${inner.as} in ${operandText(inner.source, names)}` : 'Whole mapping', values: (own.node.let ?? []).map((l, i) => ({
-        name: l.name, about: l.description, text: letText(l, names), uses: usesOf(own, i, readers, names),
+        name: l.name, about: l.description, text: letText(l, names), uses: usesOf(found, givenAt([...own.at, 'let', i]), readers, names),
         ...!draftOfValue(l) && { fixed: 'This sort of value cannot be changed here yet' },
       })) }, ...row === undefined ? (own.node.let ?? []).filter(l => l.function === 'flatten').flatMap(l => groups(loop, l.name)) : []];
     };
@@ -103,7 +103,7 @@ export function valueAt(place: Place, owner: Owner, name?: string): RuleAt | { r
   const later = from(own, i), { schemas, names } = namesOf(place, found), list = { ...own.list, scope: without(own.list.scope, later) };
   const at: Reading = { key: owner.key, list, names, readable: readableIn(without(own.types, later), schemas, names) };
   if (name === undefined) while (Object.hasOwn(own.list.scope, draft.as)) draft.as += '2';
-  return { ...at, found, goal: [], field: { list: false, object: false, nullable: false }, cases: [], partly: false, draft, value: { loop: owner.loop, row: owner.row, was: name }, inside: (items, as, within) => insideOf(within ?? at, schemas, items, as) };
+  return { ...at, found, goal: [], field: { list: false, object: false, nullable: false }, cases: [], partly: false, reusable: [], copies: () => ({ sources: [], targets: [] }), draft, value: { loop: owner.loop, row: owner.row, was: name }, inside: (items, as, within) => insideOf(within ?? at, schemas, items, as) };
 }
 
 export function writeValue(place: Place, at: RuleAt, d: Draft): Written {
@@ -140,7 +140,7 @@ export function writeValue(place: Place, at: RuleAt, d: Draft): Written {
 export function removeValue(place: Place, owner: Owner, name: string): Written {
   const own = ownOf(place, owner), i = own?.node.let?.findIndex(l => l.name === name) ?? -1;
   if (!own || i < 0) return { refused: 'This value is not there any more' };
-  const { names } = namesOf(place, own.found), uses = usesOf(own, i, readersOf(own.found.mapping, operationsAt(own.found).slice(0, -1)), names);
+  const { names } = namesOf(place, own.found), uses = usesOf(own.found, givenAt([...own.at, 'let', i]), readersOf(own.found.mapping, operationsAt(own.found).slice(0, -1)), names);
   if (uses.length) return { refused: `${name} is still used by ${uses.join(', ')}` };
   const at = [...own.at, 'let'];
   return checked(place, { names }, { path: own.found.path, mapping: own.found.mapping.id, label: `removing value ${name}`, text: cut(place.project.files.get(own.found.path)!.text!, own.node.let!.length > 1 ? [...at, i] : at) });

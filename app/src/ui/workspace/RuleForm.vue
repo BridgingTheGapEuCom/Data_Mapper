@@ -9,6 +9,7 @@ import { itemName } from '../../domain/edit';
 import type { TestDraft } from '../../domain/tests';
 import { inputLabels, nameProblem, operandText, ruleFunctions, valueFunctions, type Draft, type Reading, type RuleAt, type RuleKind } from '../../domain/ruleEdit';
 import AboutValues from './AboutValues.vue';
+import CopyPairs from './CopyPairs.vue';
 import TestEditor from './TestEditor.vue';
 import LiteralInput from './LiteralInput.vue';
 import ValueInput from './ValueInput.vue';
@@ -20,8 +21,8 @@ const d = reactive<Draft>(structuredClone(at.draft));
 const text = (o: Operand) => operandText(o, at.names);
 onMounted(() => (at.value ? root.value!.querySelector<HTMLElement>('.name')! : first.value!).focus());
 
-const kinds: Record<RuleKind, string> = { copy: 'A copy of a field', value: 'A fixed value', function: 'A function', words: 'In words', loop: 'A loop over a list', omit: 'Left out on purpose' };
-const offered = computed(() => (Object.keys(kinds) as RuleKind[]).filter(k => at.value ? !['copy', 'loop', 'omit'].includes(k) : k === at.draft.kind || at.draft.kind !== 'loop' && (k !== 'loop' || !at.operation && at.field.list && at.field.object) && (k !== 'omit' || !at.operation) && (k !== 'value' || !(at.field.list || at.field.object))));
+const kinds: Record<RuleKind, string> = { copy: 'A copy of a field', fields: 'Copies of several fields', use: 'Another mapping', value: 'A fixed value', function: 'A function', words: 'In words', loop: 'A loop over a list', omit: 'Left out on purpose' };
+const offered = computed(() => (Object.keys(kinds) as RuleKind[]).filter(k => at.value ? !['copy', 'fields', 'use', 'loop', 'omit'].includes(k) : at.several ? k === 'fields' || k === 'use' && at.reusable.length > 0 : !['fields', 'use'].includes(at.draft.kind) && ['fields', 'use'].includes(k) ? !at.operation && at.field.object && !at.field.list : k === at.draft.kind || at.draft.kind !== 'loop' && (k !== 'loop' || !at.operation && at.field.list && at.field.object) && (k !== 'omit' || !at.operation) && (k !== 'value' || !(at.field.list || at.field.object))));
 const titles: Record<string, string> = { find: 'Find one item of a list (find)', filter: 'Keep some items of a list (filter)', split: 'Split a text into a list (split)', flatten: 'Make rows from lists inside each other (flatten)', group: 'Group the items of a list (group)', concat: 'Join texts (concat)', default: 'Use a fallback (default)', lookup: 'Translate with a table (lookup)', formatDate: 'Write a date as text (formatDate)', toInteger: 'Text to whole number (toInteger)', toString: 'Value to text (toString)', multiply: 'Multiply (multiply)', itemAt: 'Item of a list (itemAt)', generate: 'Generate a value (generate)' };
 const info = computed(() => functions[d.function]);
 const about: Record<string, string> = { uuid: 'Unique ID (uuid)', currentDateTime: 'Current date and time', currentDate: 'Current date', randomNumber: 'Random number' };
@@ -62,6 +63,20 @@ const toggle = (c: string, on: boolean) => { d.options.when = on ? fallbackCases
 
 /** What the test about the items of a list can read. */
 const inside = computed(() => at.inside(d.inputs.items?.[0], d.as));
+/** The objects that can be copied field by field. */
+const objects = computed(() => at.readable.filter(r => r.detail === 'object'));
+const copies = computed(() => at.copies(d.source));
+const nameOf = (path: string[]) => path.map(x => at.names.get(x) ?? x).join('.');
+/** Every field of the source has a row. Those that are not decided come after the others of a copy that is there. */
+function fill(o: Operand | undefined, keep: boolean) {
+  d.source = o;
+  const old = keep ? d.pairs : [];
+  d.pairs = [...old, ...copies.value.sources.filter(s => !old.some(p => p.source[0] === s.path[0])).map(s => ({ source: s.path }))];
+}
+if (d.kind === 'fields') fill(d.source, true);
+const reused = computed(() => at.reusable.find(m => m.id === d.mapping));
+/** What fits an input: the same definition, or everything when nothing has it. */
+const fitting = (definition: string) => { const all = at.readable.filter(r => r.definition === definition); return all.length ? all : at.readable; };
 const lists = (r: Reading) => r.readable.filter(x => x.items);
 /** What each list of the rows can read: also one item of every list before it. */
 const rows = computed(() => { let now: Reading = at; return d.each.map(x => { const here = now; if (x.as) now = at.inside(x.source, x.as, here); return here; }); });
@@ -70,7 +85,7 @@ function chosen(x: { source?: Operand; as: string }, o: Operand | undefined, r: 
   x.source = o;
   if (o?.from && !x.as) x.as = itemName(text(o).split('.').at(-1)!, r.list.scope);
 }
-watch(() => d.kind, k => { if (k === 'loop') d.as = ''; else if (k === 'function') d.as ||= 'entry'; });
+watch(() => d.kind, k => { if (k === 'fields') fill(objects.value.some(r => r.operand.from === d.source?.from && String(r.operand.path) === String(d.source?.path)) ? d.source : undefined, false); else if (k === 'loop') d.as = ''; else if (k === 'function') d.as ||= 'entry'; });
 /** What reads the item follows its new name. A name that cannot be used is not taken over. */
 function rename(box: HTMLInputElement, item: { as: string } = d) {
   const to = box.value.trim(), from = item.as;
@@ -99,6 +114,17 @@ async function submit() {
     <select :id="`${id}-kind`" ref="first" v-model="d.kind"><option v-for="k in offered" :key="k" :value="k">{{ kinds[k] }}</option></select>
 
     <ValueInput v-if="d.kind === 'copy'" v-model="d.source" label="Field" :readable="at.readable" :text @pick="emit('pick', $event)" />
+    <template v-else-if="d.kind === 'fields'">
+      <ValueInput :model-value="d.source" label="From" :readable="objects" :text @update:model-value="fill($event, false)" @pick="emit('pick', $event)" />
+      <CopyPairs v-if="d.pairs.length" v-model="d.pairs" :sources="copies.sources" :targets="copies.targets" :name="nameOf" />
+      <p v-else class="note muted">Choose the object whose fields are copied. For the items of a loop, that is often the item itself.</p>
+    </template>
+    <template v-else-if="d.kind === 'use'">
+      <label :for="`${id}-mapping`">Mapping</label>
+      <select :id="`${id}-mapping`" v-model="d.mapping" @change="d.bound = {}"><option value="" disabled>{{ at.reusable.length ? 'Choose a mapping' : 'No other mapping of this file makes this object' }}</option><option v-for="m in at.reusable" :key="m.id" :value="m.id">{{ m.name }}</option></select>
+      <p v-if="reused" class="note muted">Say what each input of this mapping reads here.</p>
+      <ValueInput v-for="i in reused?.inputs" :key="`${reused!.id} ${i.name}`" v-model="d.bound[i.name]" :label="i.name" :readable="fitting(i.definition)" :text @pick="emit('pick', $event)" />
+    </template>
     <template v-else-if="d.kind === 'loop'">
       <ValueInput :model-value="d.source" label="List" :readable="lists(at)" :text @update:model-value="chosen(d, $event)" @pick="emit('pick', $event)" />
       <label :for="`${id}-item`">One item is</label><input :id="`${id}-item`" v-model="d.as" type="text" autocomplete="off" spellcheck="false" title="What the rules in the loop call one item" />

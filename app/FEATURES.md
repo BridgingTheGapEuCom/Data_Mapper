@@ -118,7 +118,7 @@ A condition is shown as one operation with its branches.
 
 - **Connect two fields** by dragging one onto the other. Or select one, choose **Map to another field**, and click the second or press Enter on it. The order does not matter.
 - **Two lists of objects** make a loop. Map the lists first, and then the fields inside them.
-- **Write a rule** for a selected field that nothing fills. **Filled with** says how: a copy of a field, a fixed value, a function, words, or left out on purpose with a reason. **Change this rule** in the card of a rule opens the same form.
+- **Write a rule** for a selected field that nothing fills. **Filled with** says how: a copy of a field, copies of several fields, another mapping, a fixed value, a function, words, or left out on purpose with a reason. **Change this rule** in the card of a rule opens the same form.
 - **Conditions** are described below.
 - **Accept…** beside a warning in a card records why it is right. **No longer accept** takes that back.
 - **Remove** an operation with the button in its card. The button says what goes with it.
@@ -171,6 +171,29 @@ A test compares two values, checks whether a field is there, or is written in wo
 | Remove one | **Remove**, which is there when nothing reads it |
 
 The other functions, a fixed value and a rule in words can have a name too. A value can read only those above it in the list.
+
+### Several fields at once
+
+Select an object, a list that has a loop, or the whole output, and choose **Fill several fields**.
+
+| To | Use |
+| --- | --- |
+| Copy several fields of one object | **Copies of several fields**. Choose the object, and then say for each of its fields where it goes. |
+| Accept a proposal | **Confirm…** beside a field that has a target with the same name. Nothing is copied without it. |
+| Leave a field out | **Leave out on purpose**. A field that is not decided is reported by the checker. |
+| Fill an object with a mapping that is there | **Another mapping**. It lists the mappings of the same file that make this object. Say what each of its inputs reads. |
+
+### Inputs
+
+**Inputs** in the bar lists what a mapping reads, and what uses each input.
+
+| To | Use |
+| --- | --- |
+| Add one | **New input**, with a definition and a name. Each integration that uses the mapping then has to say where it comes from. |
+| Rename one | **Rename**. The new name is also written in the rules, the integrations and the mappings that reuse this one. |
+| Remove one | **Remove**, which is there when nothing reads it |
+
+When other places are affected, a question names them before anything changes.
 
 ## Exploring schemas
 
@@ -227,7 +250,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 ## Not possible yet
 
-- **Mappings:** reused mappings and copies of several fields are shown, but have to be written in the file. The same goes for adding an input to a mapping that is there.
+- **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** OpenAPI, XSD and JSON Schema.
