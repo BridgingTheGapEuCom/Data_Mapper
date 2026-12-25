@@ -2,6 +2,7 @@
 // One UDM document in two views: the structure with its references followed, and each definition once.
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
 import { copiesOf } from '../domain/schema';
+import { schemaUsers } from '../domain/schemaUse';
 import { SchemaEditor, type Change, type NewDefinition, type NewField } from '../domain/schemaEdit';
 import type { TreeNode } from '../domain/tree';
 import NewItem from './schema/NewItem.vue';
@@ -77,6 +78,8 @@ watch(session.wanted, w => {
   if (w?.doc !== doc.id) return;
   session.wanted.value = undefined;
   const id = w.finding.at.id;
+  // The way that was taken in a mapping, when the structure starts there too.
+  if (w.field && structure.value.some(n => n.key === w.field!.split('/')[0]) && model.value?.item(w.field)) return void reveal('structure', w.field);
   // A definition has a row of its own only there.
   if (id) go(model.value?.item(id) ? 'definitions' : tab.value, id);
 }, { immediate: true });
@@ -88,6 +91,8 @@ async function change(c: Change): Promise<string | undefined> {
   await session.applyFile(doc, c.edit);
   return undefined;
 }
+/** The mappings and message parts that use what is selected. */
+const users = computed(() => properties.open && selected.value ? schemaUsers(session.project.value!, doc.path, idOf(selected.value)) : []);
 const room = computed(() => selected.value ? editor.value?.room(model.value?.item(selected.value)) : undefined);
 function startField() {
   const { into, after, role } = room.value!, places = into.name ? model.value!.placesOf(into.id).length : 0;
@@ -175,7 +180,7 @@ const info = (node: TreeNode) => { const l = level(node); return { notes: l ? [`
         <SplitHandle v-model="properties.width" after label="Width of the properties" :min="260" :max="700" />
         <div class="side" :style="{ width: `${properties.width}px` }">
           <NewItem v-if="adding" :key="adding.into ?? ''" :doc="model.doc" :field="adding.field" :add @cancel="cancelAdding" />
-          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
+          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies :users @user="session.showUser" @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
         </div>
       </template>
     </div>

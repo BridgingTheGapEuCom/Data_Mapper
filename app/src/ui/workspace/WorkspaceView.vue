@@ -5,7 +5,7 @@ import { linesOf, linesOfRow, locate, markers, relationsOfRow, route, within, ty
 import { added, connect, goalOf, remove, type Place, type Plan } from '../../domain/edit';
 import { describe, findingText } from '../../domain/describe';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import { mappingsOf } from '../../domain/project';
+import { find as findFile, folderOf, mappingsOf } from '../../domain/project';
 import type { Operand } from '../../domain/formats';
 import { conditionAt, conditionsAround, removeCondition, writeCondition, type ConditionAt, type ConditionDraft } from '../../domain/conditionEdit';
 import { accept, acceptedOf, acceptNoMore, fillAgain, readAs, ruleAt, severalAt, writeRule, type Draft, type Reading, type RuleAt, type Written } from '../../domain/ruleEdit';
@@ -330,6 +330,14 @@ const hint = computed(() => {
   const plan = verdict(goal.value);
   return 'refused' in plan ? plan.refused : `Connect ${name} and ${shortName(goal.value)}`;
 });
+/** The selected field or message part in its schema: the file, the definition or field, and the way to it. */
+const inSchema = computed(() => {
+  const key = row.value?.key, part = key && workspace.value.layers.flatMap(l => l.contexts.flatMap(c => c.sections.flatMap(s => s.parts))).find(p => within(key, p.id)), m = session.mappingOf(doc), unit = session.unitOf(doc);
+  const ref = part && part.schema && (m ? m.mapping.schemas : unit?.integration?.doc.schemas)?.find(s => s.document === part.schema!.document), file = ref && findFile(ref, m ? folderOf(m.path) : unit!.folder, session.project.value!.schemas)[0];
+  if (!file || asking.value) return undefined;
+  const { definition } = part.schema!, path = key!.slice(part.id.length + 1);
+  return { path: file.path, id: path.split('/').at(-1) || definition, field: path ? `${definition}/${path}` : undefined };
+});
 const mappable = computed(() => !asking.value && row.value && place.value && parts.value.some(p => within(row.value!.key, p) && row.value!.key !== p) ? row.value : undefined);
 function pick() {
   const { column, key } = mappable.value!;
@@ -609,7 +617,7 @@ async function goToField(key: string) {
 watch(session.wanted, async w => {
   if (w?.doc !== doc.id) return;
   session.wanted.value = undefined;
-  const at = locate(w.finding, relations.value, parts.value);
+  const at = w.field ? { key: w.field, relation: undefined } : locate(w.finding, relations.value, parts.value);
   if (!at?.key || !await leave()) return;
   open.value = undefined;
   await goTo(at.key);
@@ -638,13 +646,14 @@ const modes: { mode: Mode; label: string; title: string }[] = [
     <div class="bar" :inert="large">
       <h1 class="cut">{{ session.titleOf(doc) }}</h1>
       <span class="muted kind">{{ heading.kind }} {{ heading.version }}</span>
-      <span v-if="!selection && !mappable && !several" class="muted cut about" :title="heading.about">{{ heading.about }}</span>
+      <span v-if="!selection && !mappable && !several && !inSchema" class="muted cut about" :title="heading.about">{{ heading.about }}</span>
       <span v-else class="about">
         <button v-if="selection" class="selection cut" :disabled="Boolean(asking)" :title="`Show the mapping. ${selection}`" @click="showSelected($event.currentTarget as HTMLElement)">{{ selection }}</button>
         <button v-if="mappable" class="bordered" :title="`Connect ${shortName(mappable.key)} with a field that you choose next`" @click="pick">Map to another field</button>
         <button v-if="writable" class="bordered" :title="`Write how ${shortName(writable.key)} is filled, or that it is left out`" @click="startRule()">Write a rule</button>
         <button v-if="several" class="bordered" title="Copy several fields into it, or fill it with another mapping" @click="startRule(several, true)">Fill several fields</button>
         <button v-if="selection" class="bordered" title="Scroll the columns so that the connected fields are visible together" @click="together">Reveal related fields</button>
+        <button v-if="inSchema" class="bordered schema" aria-label="Show in schema" title="Show in schema" @click="session.openDefinition(inSchema.path, inSchema.id, inSchema.field)"><Icon name="schema" /><span>Show in schema</span></button>
       </span>
       <button v-if="doc.kind === 'mapping'" class="bordered" :disabled="Boolean(asking)" title="Show and change its name, inputs, schema versions and file" @click="showSelf($event.currentTarget as HTMLElement)">About this mapping</button>
       <button v-if="named" class="bordered" :disabled="Boolean(asking)" title="Show and change the named values that rules can read" @click="showValues($event.currentTarget as HTMLElement)">Named values</button>
@@ -698,9 +707,12 @@ const modes: { mode: Mode; label: string; title: string }[] = [
 .muted.about { display: block; }
 .selection { color: var(--accent); min-width: 48px; }
 .about .bordered { flex: none; }
+.schema { display: flex; align-items: center; gap: 4px; }
 /* Words that are also somewhere else go first. Then the selection gets a row of its own, always, so that nothing moves when it changes. */
-@container (max-width: 1300px) { .kind, .word { display: none; } }
-@container (max-width: 1080px) {
+@container (max-width: 1500px) { .kind, .word { display: none; } }
+/* In one row there is only room for the icon. */
+@container (min-width: 1290.1px) { .schema span { display: none; } }
+@container (max-width: 1290px) {
   .bar { flex-wrap: wrap; height: auto; row-gap: 0; }
   .bar > * { min-height: var(--control-height); }
   .bar > h1 { flex: 1 1 120px; line-height: var(--bar-height); }

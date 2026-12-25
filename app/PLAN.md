@@ -47,6 +47,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Validation, checkpoint 1 | Defects found by the audit of [plan 4](./PLAN_4.md) | Fixed |
 | Editor completion, step 1 | About a mapping; see the [design](./PLAN_4_DESIGN.md) | Built |
 | Editor completion, step 2 | The cases of a condition, and the way from a rule to its loop | Built |
+| Editor completion, step 3 | The links between mappings, integrations and schemas | Built |
 
 How phase 2a works, to be judged with the examples:
 
@@ -192,6 +193,13 @@ The cases of a condition (step 2 of the design for plan 4):
 - A rule that moves is added to its new case first, and then taken out of the old one in the same way as when it is removed. It keeps its ID and everything that the application does not know.
 - The form of a condition knows each case by the place that it had when the form was opened. Only cases with another place are written again; the others keep their bytes.
 - A case with a property that the application does not know keeps its place, because the property would otherwise stay behind.
+
+The links between mappings and schemas (step 3 of the design for plan 4):
+
+- `schemaUse.ts` finds what uses a field or a definition: rules, tests, fields that are left out, the inputs and the output of a mapping, and message parts. It uses the same relationships as the lines, and nothing is stored.
+- Only the exact version of the schema that a mapping or integration uses counts.
+- The rules of a reused mapping are listed where they are written, and not in every mapping that uses it.
+- The bar of the workspace has two rows below 1290 px, because its buttons do not fit into one.
 
 ## Known limits
 

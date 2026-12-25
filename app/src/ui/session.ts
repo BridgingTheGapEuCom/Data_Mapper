@@ -11,6 +11,7 @@ import type { PartRef } from '../domain/formats';
 import { IntegrationModel } from '../domain/integration';
 import { describe as describeCall } from '../domain/integrationEdit';
 import type { Platform, ProjectFolder } from '../platform/platform';
+import type { SchemaUser } from '../domain/schemaUse';
 
 export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
 
@@ -319,11 +320,17 @@ export function createSession(platform: Platform) {
     return n;
   }
   /** A finding to show in a document, chosen in the list of problems. */
-  const wanted = shallowRef<{ doc: string; finding: Finding }>();
-  /** Opens a schema and shows one of its definitions. */
-  function openDefinition(path: string, id: string) {
+  const wanted = shallowRef<{ doc: string; finding: Finding; /** The key of a field to show, when it is known. */ field?: string }>();
+  /** Opens a schema and shows one of its definitions or fields. "field" is the way to a field, when it is in several places. */
+  function openDefinition(path: string, id: string, field?: string) {
     openDoc('schema', path);
-    wanted.value = { doc: docId('schema', path), finding: { severity: 'info', rule: 'reference', message: '', at: { id } } };
+    wanted.value = { doc: docId('schema', path), field, finding: { severity: 'info', rule: 'reference', message: '', at: { id } } };
+  }
+  /** Shows where a mapping or an integration uses something of a schema. */
+  function showUser(u: SchemaUser) {
+    const kind = u.mapping === undefined ? 'integration' : 'mapping';
+    openDoc(kind, u.path, u.mapping);
+    wanted.value = { doc: docId(kind, u.path, u.mapping), field: u.field, finding: { severity: 'info', rule: 'reference', message: '', at: { ...u.part } } };
   }
 
   /** Shows a message part of a call in its integration. */
@@ -355,7 +362,7 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, create, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, openDefinition, showPart, partsFilledBy, titleOf, resultOf,
+    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, create, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, openDefinition, showUser, showPart, partsFilledBy, titleOf, resultOf,
     active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,

@@ -111,6 +111,8 @@ The details of an integration show one column, or layer, for each call. A mappin
 - **The Mapping column** says in words how each field is filled, such as `← order.currency` or `for each order.lines as line`. It can be resized or hidden.
 - **The operation card** opens from the Mapping column, from the arrow at a field, or from the button on a selected line. It says what an operation fills, what it reads and depends on, and what the checker found. Expanded, it also shows the operation as it is in the file.
 - **Reveal related fields** scrolls the columns so that the connected fields are visible together. Nothing else scrolls several columns.
+- **Show in schema** opens the schema of the selected field with that field selected. For a message part, it opens the definition. In a wide window it is only an icon.
+- In the Schema Editor, **Used by** at the end of the properties lists the mappings and integrations that name the selected field or definition, and what each one does with it. A link opens the place. A rule for a whole object is listed at that object, and not at the fields inside it.
 
 A condition is shown as one operation with its branches.
 

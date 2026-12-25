@@ -5,15 +5,16 @@ import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import type { Definition } from '../../domain/formats';
 import { elementName, type Item, type SchemaModel, type Use } from '../../domain/schema';
+import type { SchemaUser } from '../../domain/schemaUse';
 import type { Change, SchemaEditor } from '../../domain/schemaEdit';
 import Icon from '../Icon.vue';
 import PropertiesFrame from '../properties/PropertiesFrame.vue';
 import PropertyInput, { type Input, type Option } from '../properties/PropertyInput.vue';
 import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
-const { model, editor, selected, findings, names, path, copies, change } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined> }>();
+const { model, editor, selected, findings, names, path, copies, users, change } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined> }>();
 /** "definition" shows a definition; "place" shows a field, or a definition that uses another one. */
-const emit = defineEmits<{ definition: [id: string]; place: [id: string]; remove: []; close: [] }>();
+const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: [] }>();
 
 interface Line { label: string; text: string; definition?: Definition; quiet?: boolean; input?: Input }
 interface Section { title: string; note?: string; definition?: Definition; lines: Line[]; uses?: Use[] }
@@ -168,6 +169,12 @@ const sections = computed((): Section[] => {
     ...types.map((d, i) => about(d, d.type && 'array' in d.type ? 'List' : i && 'array' in (x.types[i - 1].type ?? {}) ? 'List item' : 'Type')),
   ];
 });
+/** Each mapping or integration once, with everything that it does with the field. */
+const usedBy = computed(() => [...Map.groupBy(users, u => `${u.path}#${u.mapping}`).values()]);
+const usedByText = computed(() => {
+  const n = usedBy.value.filter(([u]) => u.mapping !== undefined).length, m = usedBy.value.length - n;
+  return `Used by ${[...n ? [`${n} ${n === 1 ? 'mapping' : 'mappings'}`] : [], ...m ? [`${m} ${m === 1 ? 'integration' : 'integrations'}`] : []].join(' and ')}`;
+});
 const removal = computed(() => item.value && editor.removal(item.value));
 
 // ---- promoting ----
@@ -236,6 +243,15 @@ const about = computed((): Line[] => {
           <ul><li v-for="(u, k) in s.uses" :key="k"><button class="link" @click="emit('place', u.element?.id ?? u.definition.id)">{{ model.nameOfUse(u) }}</button></li></ul>
         </details>
         <p v-else-if="s.uses" class="muted">No other definition uses it.</p>
+      </section>
+      <section v-if="item" aria-label="Used by">
+        <details v-if="usedBy.length" open>
+          <summary><Icon name="chevron" />{{ usedByText }}</summary>
+          <ul class="users"><li v-for="[first, ...more] in usedBy" :key="`${first.path}#${first.mapping}`">{{ first.name }}
+            <ul><li v-for="u in [first, ...more]" :key="u.text"><button class="link" @click="emit('user', u)">{{ u.text }}</button></li></ul>
+          </li></ul>
+        </details>
+        <p v-else class="muted">No mapping or integration names it. A rule for a whole object is listed at that object.</p>
       </section>
       <div v-if="removal" class="foot">
         <button v-if="'edit' in removal" class="bordered" @click="emit('remove')">{{ removal.what }}</button>
