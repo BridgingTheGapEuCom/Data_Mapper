@@ -45,7 +45,7 @@ In the trees, `*` means required, `@` an XML attribute, `S` sensitive, and `1/n`
 | An integration | **New integration** in the list of integrations | Its name, the system that starts it, and its folder |
 | A mapping | **New mapping** in the list of mappings | Its name, its file, what it fills, and its inputs |
 | A mapping for a message part | **Filled by**: A mapping, and then **New mapping** | Its name, its file, and the message parts that it reads. It is assigned to the part at once. |
-| A schema | **New schema** in the list of schemas | Its name and its file. Definitions and fields are added in the Schema Editor. |
+| A schema | **New schema** in the list of schemas | Its name and its file. Definitions and fields are added in the Schema Editor. **Import** makes one [from another format](#importing-and-exporting-schemas). |
 
 - New mapping and schema files are first suggested beside the integration that is open. Another path can be given.
 - A mapping goes into a new file or into one that is there. It has no rules yet; they are made in the Mapping Editor.
@@ -241,6 +241,30 @@ A text is applied with Enter or when you leave it, and Escape takes it back.
 - An anonymous definition is removed together with its field.
 - Before something is removed that a mapping or integration uses, a question names them. The same goes for a new version. The mappings are never changed.
 
+## Importing and exporting schemas
+
+This is the first of five steps, see the [design](./PLAN_5_DESIGN.md). For now, it works with JSON Schema in JSON or YAML, and only with objects, simple types, dates, descriptions and references. Everything else is named in the report.
+
+**Import**, beside **New schema**, opens a tab.
+
+1. Choose a file and the files that it refers to, or their folder. A missing file is named. Nothing is downloaded.
+2. Choose what to take over. What it uses comes with it.
+3. Look at the result and the report. Each entry leads to its field.
+4. **Import** adds the schema and its originals as one step, which undo takes back. **Save** writes them.
+
+| The report says | Meaning |
+| --- | --- |
+| Preserved | The result says the same. This is only counted |
+| Approximated | The result says something similar |
+| Lost | The result cannot say it |
+| Blocking | There is no result. The entry says why |
+
+If a difference changes which messages are valid, one box has to be ticked before the import or export.
+
+The originals are kept unchanged, byte by byte, in the folder `originals` beside the schema. **About this schema** names and opens them.
+
+**Export this schema**, in **About this schema**, shows the schema in the other format with the same kind of report. **Save a copy** gives it to the browser as a download. The project does not change.
+
 ## Problems, undo and saving
 
 - **Problems:** the status bar counts the errors, warnings and notes of the open document, and how far a mapping is. A click opens the list, which leads to the field or operation. Problems are also marked in the trees.
@@ -272,6 +296,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** OpenAPI, XSD and JSON Schema.
+- **Import and export:** OpenAPI, XSD, and most of JSON Schema, such as lists and limits. An import of a newer version of a schema.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

@@ -56,6 +56,13 @@ if (process.argv.includes('--test')) {
   expect('error', 'syntax', /lists udm_eshop_batch more than once/, (d, i) => { i.schemas.push(i.schemas[0]); });
   expect('error', 'syntax', /has no "schemas"/, (d, i) => { delete i.schemas; });
   expect('error', 'syntax', /has no "version"/, d => { delete d.udm[0].version; });
+  const from = source => d => { d.udm[0].source = source; };
+  clean('a schema with its originals', from({ format: 'json-schema', main: 'README.md', others: ['../complex_example/source.xsd'] }));
+  expect('warning', 'reference', /^udm_eshop_batch: the original originals\/a\.xsd does not exist/, from({ format: 'xsd', main: 'README.md', others: ['originals/a.xsd'] }));
+  expect('error', 'syntax', /source: the path of an original must be relative and use "\/": C:\\a\.xsd/, from({ format: 'xsd', main: 'C:\\a.xsd' }));
+  expect('error', 'syntax', /source: the path of an original .*: undefined/, from({ format: 'xsd' }));
+  expect('error', 'syntax', /source: "format" must say which format it was/, from({ main: 'README.md' }));
+  expect('error', 'syntax', /source: "others" must be a list/, from({ format: 'xsd', main: 'README.md', others: 'a.xsd' }));
   expect('error', 'syntax', /^el_t_currency: "required" must be true or false/, d => { delete elem(d, 'el_t_currency').required; });
   expect('error', 'syntax', /^el_s_tier: "nullable" must be true or false/, d => { elem(d, 'el_s_tier').nullable = 'yes'; });
   clean('description and sensitive on a field', d => { Object.assign(elem(d, 'el_s_tier'), { description: 'Set by the loyalty programme', sensitive: false }); });

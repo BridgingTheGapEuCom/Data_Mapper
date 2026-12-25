@@ -14,8 +14,8 @@ Chrome and Edge can open a project folder and save changes to its integrations, 
 
 | Folder | Content | May use |
 | --- | --- | --- |
-| `src/domain/` | Project files, checker, workspace layers, schema trees, lineage, connections, descriptions of operations, the Mapping column, changes to mapping files, the views of a schema and an integration, and changes to them | Only itself, the checker and `jsonc-parser` |
-| `src/platform/` | Opening folders. `platform.ts` is the interface; `browser.ts` implements it | Domain types |
+| `src/domain/` | Project files, checker, workspace layers, schema trees, lineage, connections, descriptions of operations, the Mapping column, changes to mapping files, the views of a schema and an integration, and changes to them. `convert/` has the import and export of schemas | Only itself, the checker, `jsonc-parser` and `yaml` |
+| `src/platform/` | Opening folders, and conversions in the background. `platform.ts` is the interface; `browser.ts` implements it | Domain types |
 | `src/ui/` | Vue components, and `session.ts` with the open documents and how they are shown | All of the above |
 
 A test keeps Vue, browser and platform code out of `src/domain/`. A desktop version needs its own implementation of `platform.ts` and nothing else.

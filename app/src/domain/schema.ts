@@ -1,6 +1,6 @@
 import { check, open, type Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import type { Definition, Element, Type, UdmDocument } from './formats';
-import { fileName, Schemas, type Project } from './project';
+import { fileName, folderOf, join, Schemas, type Project } from './project';
 import { fields, shape, type TreeNode } from './tree';
 
 // What the Schema Editor shows of one UDM document. Everything is worked out from the document; nothing is stored.
@@ -153,7 +153,7 @@ export class SchemaModel {
 export function checkSchema(project: Project, path: string): Finding[] {
   const name = fileName(path);
   try {
-    return [...check(open('', { parse: f => f === name ? project.source.parse(path) : undefined, exists: f => f === name, list: f => f === '' ? [{ name, folder: false }] : [] }))];
+    return [...check(open('', { parse: f => f === name ? project.source.parse(path) : undefined, exists: f => f === name || project.source.exists(join(folderOf(path), f)), list: f => f === '' ? [{ name, folder: false }] : [] }))];
   } catch (e) {
     return [{ severity: 'error', rule: 'syntax', message: `The check stopped: ${(e as Error).message}`, at: {} }];
   }

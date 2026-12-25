@@ -27,7 +27,10 @@ export interface Element {
 
 export interface Definition { id: string; name?: string; type: Type; constraints?: { kind: string; value: unknown }[] }
 
-export interface UdmDocument { id: string; version: string; name?: string; definitions: Definition[] }
+/** Where this version of a schema came from. The paths are relative to its file. */
+export interface Origin { format: string; main: string; others?: string[] }
+
+export interface UdmDocument { id: string; version: string; name?: string; source?: Origin; definitions: Definition[] }
 
 export interface FileRef { document: string; version: string; path?: string }
 

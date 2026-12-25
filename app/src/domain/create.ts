@@ -1,15 +1,16 @@
 import { Text, words, type Change, type FileEdit } from './change';
-import type { BmdlDocument, DefinitionRef, FileRef, Mapping, UdmDocument } from './formats';
-import { fileName, folderOf, relative, type Project } from './project';
+import type { BmdlDocument, Definition, DefinitionRef, FileRef, Mapping, UdmDocument } from './formats';
+import { fileName, folderOf, join, LARGE_SCHEMA, relative, type Project } from './project';
 
 // New files, and new mappings in a file. Nothing is decided for the architect: what they have not said is left out, and
 // the checker says that it is missing.
 
 /** An ID that nothing in the project has, so that it can never be mistaken for something else. */
 export function freeId(project: Project, kind: string, name: string): string {
-  const used = new Set([...project.files.values()].flatMap(f => /(^|\/)integration\.json$|\.(udm|bmdl)\.json$/.test(f.path) ? [...f.text?.matchAll(/"id"\s*:\s*"([^"]*)"/g) ?? []].map(m => m[1]) : [])), id = `${kind}_${words(name) || 'new'}`;
+  const used = usedIds(project), id = `${kind}_${words(name) || 'new'}`;
   for (let n = 1; ; n++) if (!used.has(n > 1 ? `${id}_${n}` : id)) return n > 1 ? `${id}_${n}` : id;
 }
+export const usedIds = (project: Project) => new Set([...project.files.values()].flatMap(f => /(^|\/)integration\.json$|\.(udm|bmdl)\.json$/.test(f.path) ? [...f.text?.matchAll(/"id"\s*:\s*"([^"]*)"/g) ?? []].map(m => m[1]) : []));
 /** The entry with which a file in this folder lists another document. */
 export const refTo = (folder: string, s: { path: string; doc: { id: string; version: string } }): FileRef => ({ document: s.doc.id, version: s.doc.version, path: relative(folder, s.path) });
 
@@ -42,6 +43,26 @@ export function newSchema(project: Project, { name, file: path }: { name: string
   if (wrong) return { refused: wrong };
   if (!/[^/]\.udm\.json$/.test(path)) return { refused: 'The name of a schema file ends with .udm.json' };
   return { edit: { path, text: file({ udmVersion: '0.1', id: freeId(project, 'udm', name), version: VERSION, name: name.trim(), definitions: [] }), label: `new schema ${name.trim()}` } };
+}
+
+/** What an import gives, and the files that it used, the main one first. */
+export interface Imported { name: string; file: string; format: string; definitions: Definition[]; originals: { path: string; bytes: Uint8Array }[] }
+/** A schema from another format, with its originals beside it in a folder of their own. */
+export function importedSchema(project: Project, { name, file: path, format, definitions, originals }: Imported): Change {
+  const c = newSchema(project, { name, file: path });
+  if ('refused' in c) return c;
+  const base = fileName(path).replace(/\.udm\.json$/, ''), beside = folderOf(path), wanted = ['originals', base.endsWith(`-${VERSION}`) ? base : `${base}-${VERSION}`].join('/');
+  // Nothing is overwritten or shared: another import has another folder, also where upper and lower case are the same.
+  const there = [...project.files.keys()].map(p => p.toLowerCase()), taken = (f: string) => there.some(p => p === join(beside, f).toLowerCase() || p.startsWith(`${join(beside, f).toLowerCase()}/`));
+  let folder = wanted;
+  for (let n = 2; taken(folder); n++) folder = `${wanted}-${n}`;
+  const files = originals.map(o => ({ path: join(beside, `${folder}/${o.path}`), text: o.bytes })), wrong = files.map(f => wrongPath(project, f.path)).find(Boolean);
+  if (wrong) return { refused: `An original cannot be kept: ${wrong}` };
+  const [main, ...others] = originals.map(o => `${folder}/${o.path}`);
+  const { definitions: _, ...head } = JSON.parse(c.edit.text) as UdmDocument, text = file({ ...head, source: { format, main, ...others.length && { others } }, definitions });
+  // A schema that cannot be opened again would be of no use.
+  if (new TextEncoder().encode(text).length > LARGE_SCHEMA) return { refused: `The schema would have more than ${LARGE_SCHEMA / 1e6} MB. Take over less.` };
+  return { edit: { path, text, label: `import of ${name.trim()}`, also: files } };
 }
 
 /** A definition of a schema file. */

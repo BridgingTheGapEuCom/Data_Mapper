@@ -1,0 +1,91 @@
+import { words } from '../change';
+import type { Definition, Type, UdmDocument } from '../formats';
+import type { Adapter, Choice, FormatId } from './adapter';
+import { jsonSchema } from './jsonSchema';
+import { isObject } from './read';
+import { blocked, Blocked, isBlocked, LIMITS, Report, Stop, type Conversion, type Note } from './report';
+import { Sources, type Need, type SourceFile } from './sources';
+
+// The two conversions. They need nothing from the browser or from the project, so they can run in the background.
+
+export const adapters: Adapter[] = [jsonSchema];
+
+/** "used" are the IDs that the project has. Without "chosen", everything is taken over. */
+export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[] }
+export interface ImportAnswer {
+  format?: { id: FormatId; label: string };
+  choices: Choice[];
+  needs: Need[];
+  /** Chosen files that nothing refers to. */
+  unused: string[];
+  /** The files to keep, the main one first. "file" is the path in the request. */
+  originals: { path: string; file: string }[];
+  conversion: Conversion<Definition[]>;
+}
+
+function recognise(value: unknown): Adapter {
+  const found = adapters.find(a => a.recognises(value));
+  if (found) return found;
+  if (isObject(value) && ('openapi' in value || 'swagger' in value)) throw new Stop('format', 'OpenAPI files cannot be imported yet');
+  throw new Stop('format', 'This is not a schema in a known format');
+}
+
+/** Final IDs, which are free in the project. Their names say what they belong to. */
+function identify(definitions: Definition[], notes: Note[], used: string[]) {
+  const taken = new Set(used), next = new Map<string, number>(), ids = new Map<string, string>();
+  const free = (old: string) => {
+    const [, kind, name] = /^(\w+) ([^]*)$/.exec(old)!, base = `${kind}_${words(name).slice(-60).replace(/^_+/, '') || 'new'}`;
+    let n = next.get(base) ?? 1, id = base;
+    for (; taken.has(id = n > 1 ? `${base}_${n}` : base); n++);
+    next.set(base, n + 1); taken.add(id); ids.set(old, id);
+  };
+  for (const d of definitions) { free(d.id); if ('object' in d.type) d.type.object.elements.forEach(e => free(e.id)); }
+  const at = (id: string) => ids.get(id) ?? id;
+  const type = (t: Type): Type => 'ref' in t ? { ref: { definition: at(t.ref.definition) } } : 'array' in t ? { array: { ...t.array, items: type(t.array.items) } }
+    : 'object' in t ? { object: { ...t.object, elements: t.object.elements.map(e => ({ ...e, id: at(e.id), type: type(e.type) })), ...t.object.composition && { composition: t.object.composition.map(c => ({ ...c, options: c.options.map(o => o.map(at)) })) } } } : t;
+  for (const n of notes) if (n.udm) n.udm = { definition: at(n.udm.definition), ...n.udm.element !== undefined && { element: at(n.udm.element) } };
+  return definitions.map(d => ({ ...d, id: at(d.id), type: type(d.type) }));
+}
+
+export async function importSchema({ files, main, chosen, used }: ImportRequest): Promise<ImportAnswer> {
+  const answer: ImportAnswer = { choices: [], needs: [], unused: [], originals: [], conversion: { preserved: 0, notes: [] } };
+  const report = new Report(key => `"${key}" is not understood`);
+  let sources: Sources | undefined;
+  try {
+    sources = new Sources(files, main);
+    // The main file says which format it is, and the format says what a reference is.
+    let adapter: Adapter | undefined;
+    const known = (value: unknown) => adapter ??= recognise(value);
+    await sources.open({ references: v => known(v).references(v), address: v => known(sources!.placed.get(main)!.parsed.value).address(v) });
+    adapter = known(sources.placed.get(main)!.parsed.value);
+    answer.format = { id: adapter.id, label: adapter.label };
+    answer.needs = [...sources.needs.values()];
+    answer.unused = sources.unused();
+    answer.choices = adapter.choices(sources);
+    answer.originals = sources.originals();
+    const definitions = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report);
+    if (!definitions.length) throw new Stop('nothing', answer.choices.length ? 'Choose what to take over' : 'There is nothing in this file that can be taken over');
+    const conversion = report.finish(definitions);
+    answer.conversion = { ...conversion, ...conversion.result && { result: identify(conversion.result, conversion.notes, used) } };
+  } catch (e) {
+    const stopped = blocked<Definition[]>(e, { at: main });
+    answer.conversion = { preserved: report.preserved, notes: [...stopped.notes, ...report.notes] };
+  }
+  // Looking for lines takes time, so a very long report has them only at its start.
+  for (const n of answer.conversion.notes.slice(0, 1000)) if (n.external?.file !== undefined) n.external.line ??= sources?.placed.get(n.external.file)?.parsed.line(n.external.pointer);
+  return answer;
+}
+
+export interface ExportRequest { format: FormatId; doc: UdmDocument; start?: string }
+export function exportSchema({ format, doc, start }: ExportRequest): Conversion<string> {
+  const report = new Report(key => `"${key}" cannot be exported yet`);
+  try {
+    const text = adapters.find(a => a.id === format)!.write(doc, start, report);
+    if (text.length > LIMITS.output) throw new Stop('too-large', `The file would have more than ${LIMITS.output / 1e6} MB. Start with one definition.`);
+    return report.finish(text);
+  } catch (e) {
+    const stopped = blocked<string>(e, { at: doc.name ?? doc.id });
+    return { preserved: report.preserved, notes: [...stopped.notes, ...report.notes] };
+  }
+}
+export { Blocked, isBlocked };

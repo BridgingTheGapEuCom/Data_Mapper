@@ -1,0 +1,7 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Customer",
+  "type": "object",
+  "properties": { "id": { "type": "integer" }, "email": { "type": "string" }, "since": { "type": "string", "format": "date" } },
+  "required": ["id"]
+}

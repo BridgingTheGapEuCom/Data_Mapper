@@ -1,5 +1,7 @@
-import type { ProjectFile } from '../domain/project';
-import { readFile, wanted, wantedFolder, type Platform, type ProjectFolder, type Written } from './platform';
+import { sameBytes as same } from '../domain/convert/bytes';
+import type { Content, ProjectFile } from '../domain/project';
+import { convert } from './convert';
+import { readFile, schemaFile, wanted, wantedFolder, type Platform, type ProjectFolder, type Written } from './platform';
 
 type Handle = FileSystemDirectoryHandle & { requestPermission?: (o: { mode: 'read' | 'readwrite' }) => Promise<PermissionState> };
 const picker = (window as unknown as { showDirectoryPicker?: (o: { id: string; mode: 'read' }) => Promise<Handle> }).showDirectoryPicker;
@@ -14,11 +16,10 @@ function folder(handle: Handle): ProjectFolder {
     }
     return (await Promise.all(found)).flat();
   };
-  return { name: handle.name, origin: 'folder', read: () => read(handle), write: (path, text, expected) => write(handle, path, text, expected) };
+  return { name: handle.name, origin: 'folder', read: () => read(handle), write: (path, content, expected) => write(handle, path, content, expected) };
 }
 
-const same = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
-async function write(root: Handle, path: string, text: string, expected?: string): Promise<Written> {
+async function write(root: Handle, path: string, content: Content, expected?: string): Promise<Written> {
   if (root.requestPermission && await root.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('the browser was not allowed to change files in this folder');
   const steps = path.split('/'), name = steps.pop()!, missing = (e: unknown) => { if ((e as Error).name === 'NotFoundError') return undefined; throw e; };
   let dir: FileSystemDirectoryHandle = root;
@@ -30,7 +31,7 @@ async function write(root: Handle, path: string, text: string, expected?: string
   if (found ? expected === undefined || !same(found, encode(expected)) : expected !== undefined) return { done: false, found: found && new TextDecoder().decode(found) };
   const out = await (there ?? await dir.getFileHandle(name, { create: true })).createWritable();
   // The file is replaced only when it is closed, so a failure before that leaves the old one.
-  try { await out.write(`${marked ? '\uFEFF' : ''}${text}`); } catch (e) { await out.abort(); throw e; }
+  try { await out.write(typeof content === 'string' ? `${marked ? '\uFEFF' : ''}${content}` : content as Uint8Array<ArrayBuffer>); } catch (e) { await out.abort(); throw e; }
   await out.close();
   return { done: true };
 }
@@ -78,6 +79,25 @@ export const browser: Platform = {
     });
     input.click();
   }),
+
+  chooseSchemas: folder => new Promise(resolve => {
+    const input = Object.assign(document.createElement('input'), { type: 'file', multiple: true, webkitdirectory: folder, ...!folder && { accept: '.json,.yaml,.yml,.xsd' } });
+    input.addEventListener('cancel', () => resolve(undefined));
+    input.addEventListener('change', () => {
+      const files = [...input.files ?? []].map(f => ({ path: folder ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name, loose: !folder, size: f.size, bytes: async () => new Uint8Array(await f.arrayBuffer()) }));
+      resolve(files.length ? folder ? files.filter(f => schemaFile(f.path)) : files : undefined);
+    });
+    input.click();
+  }),
+
+  download(name, text) {
+    const url = URL.createObjectURL(new Blob([text])), link = Object.assign(document.createElement('a'), { href: url, download: name });
+    link.click();
+    // The browser needs the address until it has started.
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  },
+
+  convert,
 
   async openExamples() {
     const { examples } = await import('./examples');

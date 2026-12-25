@@ -7,6 +7,8 @@ const shapes = {
   mapping: 'M2 4h2M2 12h2M12 4h2M12 12h2M4 4c5 0 3 8 8 8M4 12c5 0 3-8 8-8',
   schema: 'M3 3h4M3 3v10h3M3 8h3M8 8h5M8 13h5',
   payload: 'M4 1.5h5l3 3v10H4zM9 1.5v3h3',
+  import: 'M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11',
+  export: 'M8 10V2M4.5 5.5L8 2l3.5 3.5M2.5 13.5h11',
   chevron: 'M6 4l4 4-4 4',
   undo: 'M6 3L3 6l3 3M3 6h6.5a3.5 3.5 0 0 1 0 7H6',
   redo: 'M10 3l3 3-3 3M13 6H6.5a3.5 3.5 0 0 0 0 7H10',

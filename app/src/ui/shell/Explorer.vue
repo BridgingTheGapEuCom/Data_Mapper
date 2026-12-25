@@ -64,12 +64,13 @@ function choose(node: TreeNode) {
     <NewIntegration v-if="adding && kind === 'integration'" @done="adding = false" @cancel="cancel" />
     <NewMapping v-else-if="adding && kind === 'mapping'" :folder :files="fileOptions(mappingFiles)" :sources="definitions" :targets="definitions" :suggest :add="addMapping" @cancel="cancel" />
     <NewSchema v-else-if="adding && kind === 'schema'" :folder @done="adding = false" @cancel="cancel" />
-    <h2 v-show="!adding">{{ titles[kind] }}<button v-if="news[kind]" ref="addButton" class="bordered" @click="adding = true">{{ news[kind] }}</button></h2>
+    <h2 v-show="!adding">{{ titles[kind] }}<button v-if="news[kind]" ref="addButton" class="bordered" @click="adding = true">{{ news[kind] }}</button><button v-if="kind === 'schema'" class="bordered" title="Make a schema from a file in another format" @click="session.openDoc('import', '')">Import</button></h2>
     <TreePanel v-show="!adding" :key="kind" v-model:expanded="open" :roots :label="titles[kind]" noun="files" :selected="session.docs.active" @select="choose" />
   </section>
 </template>
 <style scoped>
 .explorer { display: flex; flex-direction: column; height: 100%; background: var(--chrome); }
 .explorer h2 button { font-weight: normal; }
+.explorer h2 button:first-of-type { margin-left: auto; }
 .explorer > h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--bar-height); padding: 0 var(--edge); flex: none; }
 </style>

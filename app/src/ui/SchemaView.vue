@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // One UDM document in two views: the structure with its references followed, and each definition once.
 import { computed, nextTick, shallowRef, useTemplateRef, watch } from 'vue';
+import { originalsOf } from '../domain/project';
 import { copiesOf } from '../domain/schema';
 import { schemaUsers } from '../domain/schemaUse';
 import { SchemaEditor, type Change, type NewDefinition, type NewField } from '../domain/schemaEdit';
@@ -15,6 +16,7 @@ const { doc } = defineProps<{ doc: Doc }>();
 type Tab = 'structure' | 'definitions';
 const session = useSession(), view = session.view(doc.id), { properties } = session.layout;
 const model = computed(() => session.schemaOf(doc)), findings = computed(() => session.resultOf(doc)?.findings ?? []), names = computed(() => session.namesOf(doc));
+const originals = computed(() => session.project.value!.schemas.filter(s => s.path === doc.path).flatMap(originalsOf).map(path => ({ path, there: session.project.value!.files.has(path) })));
 const copies = computed(() => copiesOf(session.project.value!, doc.path));
 const structure = computed(() => model.value?.structure() ?? []), definitions = computed(() => model.value?.definitionList() ?? []);
 view.expanded.schema ??= structure.value.length === 1 ? [structure.value[0].key] : [];
@@ -180,7 +182,7 @@ const info = (node: TreeNode) => { const l = level(node); return { notes: l ? [`
         <SplitHandle v-model="properties.width" after label="Width of the properties" :min="260" :max="700" />
         <div class="side" :style="{ width: `${properties.width}px` }">
           <NewItem v-if="adding" :key="adding.into ?? ''" :doc="model.doc" :field="adding.field" :add @cancel="cancelAdding" />
-          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies :users @user="session.showUser" @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
+          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies :users :originals @original="session.openDoc('payload', $event)" @export="session.openDoc('export', doc.path)" @user="session.showUser" @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
         </div>
       </template>
     </div>

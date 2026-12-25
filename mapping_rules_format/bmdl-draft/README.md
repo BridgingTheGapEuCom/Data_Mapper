@@ -458,6 +458,22 @@ The example has no warnings, so `mapping.bmdl.json` does not use it. Completenes
 
 Every schema is UDM inside the tool. An OpenAPI specification, XSD or other format is only a source for import: the import turns it into UDM, and mappings refer to the UDM version. The original file is kept next to it. When the format has a feature UDM cannot express, the import must say so.
 
+A UDM document can say where it came from. The property belongs to this version of the document, and is optional:
+
+```json
+"source": { "format": "xsd", "main": "originals/order-batch-1.1/orders.xsd", "others": ["originals/order-batch-1.1/common/types.xsd"] }
+```
+
+- `format` is `json-schema`, `openapi` or `xsd`. `main` is the file where the import started, and `others` are the other files that it used, if there are any. The paths are relative to the UDM file and use `/`.
+- It does not say that the UDM document still equals the original: it can be changed after the import. The original stays the authority for everything that UDM cannot express.
+- An original that does not exist is a warning.
+
+## Patterns
+
+A `pattern` describes the whole value: `[A-Z]{3}` means exactly three capital letters, as in XSD. In JSON Schema, the same text means that three capital letters are somewhere in the value, so an import or export has to rewrite it.
+
+How much a pattern describes is not the same as the language it is written in. XSD and JSON Schema use different ones: `\d` is any digit of any script in one, and only 0 to 9 in the other. A pattern is in the language of the `source` of its document. Without a `source`, its language is not known. The checker does not read patterns.
+
 ## The integration file
 
 It describes what surrounds the mappings: which systems take part, who calls whom, and which schema and mapping belong to each part of a message. It holds no fields and no rules; it refers to UDM and BMDL by ID. [integration.json](./invoice-integration/integration.json) is the sheet "EX. Orchestration - 2 SAPI" from the workbook.

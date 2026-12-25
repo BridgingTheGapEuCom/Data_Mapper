@@ -1,0 +1,9 @@
+/* What the import and the export tab have in common. */
+.convert { display: flex; flex-direction: column; height: 100%; }
+.convert .bar { display: flex; align-items: center; gap: 10px; padding: 0 var(--edge); min-height: var(--bar-height); flex: none; flex-wrap: wrap; border-bottom: 1px solid var(--line); }
+.convert .line { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.convert .line select { max-width: 420px; }
+.convert .area { display: flex; flex: 1; min-height: 120px; }
+.convert .report { max-height: 34%; flex: none; }
+.convert .foot { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; flex: none; padding: 8px var(--edge); border-top: 1px solid var(--line); }
+.convert .wrong { color: var(--error); }

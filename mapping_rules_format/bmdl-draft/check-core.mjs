@@ -85,7 +85,7 @@ export const functions = {
   group: { inputs: { items: {} }, needs: ['as', 'by'] },
 };
 
-export function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn }) {
+export function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn, files }) {
   const findings = [];
   let current = null; // operation, mapping or call being checked: { id, accepted, used, at }
   let base = []; // the target of the enclosing "forEach" operations, so that a location is a path from the output
@@ -175,6 +175,15 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     const key = `${doc.id}@${doc.version}`, defs = new Map();
     if (docs.has(key)) stop('syntax', `${doc.id} has two documents with version ${doc.version}`);
     docs.set(key, { id: doc.id, defs });
+    if (doc.source !== undefined) {
+      const { format, main, others = [] } = doc.source ?? {}, file = [...files].find(([, d]) => d === doc)?.[0];
+      if (typeof format !== 'string' || !format.trim()) report('error', 'syntax', 'source: "format" must say which format it was', doc.id);
+      if (!Array.isArray(others)) report('error', 'syntax', 'source: "others" must be a list', doc.id);
+      for (const f of [main, ...Array.isArray(others) ? others : []]) {
+        if (!relative(f)) report('error', 'syntax', `source: the path of an original must be relative and use "/": ${f}`, doc.id);
+        else if (file !== undefined && !exists(f, path.dirname(file))) report('warning', 'reference', `the original ${f} does not exist`, doc.id);
+      }
+    }
     for (const d of doc.definitions) {
       unique(d.id, { key, id: doc.id }); defs.set(d.id, { ...d, doc: doc.id });
       if (d.type.object?.elements.filter(e => e.role === 'text').length > 1) report('error', 'syntax', 'has more than one element with the role "text"', d.id);

@@ -49,6 +49,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Editor completion, step 2 | The cases of a condition, and the way from a rule to its loop | Built |
 | Editor completion, step 3 | The links between mappings, integrations and schemas | Built |
 | Editor completion, step 4 | The four scenarios from start to end | Tested; the [test with a screen reader](./SCREEN_READER_TEST.md) is still to be done by a person |
+| Import and export, phase 1 | The shared foundation, and a small part of JSON Schema; see the [design](./PLAN_5_DESIGN.md) | Built, waits for its review |
 
 How phase 2a works, to be judged with the examples:
 

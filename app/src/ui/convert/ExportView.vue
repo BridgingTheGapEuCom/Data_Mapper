@@ -1,0 +1,76 @@
+<script setup lang="ts">
+// A schema in another format, as a copy for somebody else. The project does not change.
+import { computed, ref, useTemplateRef, onMounted, watch } from 'vue';
+import { pathName } from '../../domain/create';
+import { adapters } from '../../domain/convert/convert';
+import type { FormatId } from '../../domain/convert/adapter';
+import { isBlocked, type Conversion } from '../../domain/convert/report';
+import { fileName, originalsOf } from '../../domain/project';
+import { useSession, type Doc } from '../session';
+import ConversionReport from './ConversionReport.vue';
+import { useWork } from './work';
+
+const { doc } = defineProps<{ doc: Doc }>();
+const session = useSession(), { platform } = session, first = useTemplateRef('first');
+const schema = computed(() => session.project.value?.schemas.find(s => s.path === doc.path)), named = computed(() => schema.value?.doc.definitions.filter(d => d.name) ?? []);
+const format = ref<FormatId>(adapters[0].id), start = ref(''), seen = ref(false);
+const work = useWork<Conversion<string>>(first), { answer, busy, problem } = work;
+onMounted(() => first.value?.focus());
+watch(named, all => { if (!all.some(d => d.id === start.value)) start.value = ''; });
+const away = computed(() => session.active.value?.id !== doc.id);
+let made = '';
+function run() { const s = schema.value; if (s) work.start(() => platform.convert.exportSchema({ format: format.value, doc: s.doc, start: start.value || undefined })); }
+// Only while it is in front, and only when something is different. The text decides, because every change reads the project again.
+watch([() => session.project.value?.files.get(doc.path)?.text, format, start, away], () => {
+  const now = [session.project.value?.files.get(doc.path)?.text, format.value, start.value].join('\n');
+  if (away.value || now === made) return;
+  made = now;
+  run();
+}, { immediate: true });
+
+const LINES = 5000, text = computed(() => answer.value?.result);
+const shown = computed(() => { const all = text.value?.split('\n') ?? []; return { text: all.length > LINES ? all.slice(0, LINES).join('\n') : text.value, more: Math.max(0, all.length - LINES) }; });
+const reason = computed(() => !answer.value || busy.value ? 'Not ready yet' : isBlocked(answer.value) ? 'It cannot be exported: see what is blocking' : answer.value.notes.some(n => n.significant) && !seen.value ? 'Confirm the differences first' : '');
+const original = computed(() => schema.value && originalsOf(schema.value)[0]);
+const target = computed(() => { const d = schema.value?.doc; return d && `${pathName(d.name ?? '') || 'schema'}-${d.version}.generated.${adapters.find(a => a.id === format.value)!.ending}`; });
+function save() {
+  if (reason.value || text.value === undefined) return;
+  platform.download(target.value!, text.value);
+  session.told.value = `${target.value} was given to the browser as a download`;
+}
+</script>
+<template>
+  <div class="convert">
+    <div class="bar">
+      <h1 class="cut">{{ session.titleOf(doc) }}</h1><span class="muted">Schema {{ schema?.doc.version }}, only objects and simple types for now</span>
+    </div>
+    <section class="options" aria-label="What to export">
+      <div class="line">
+        <label for="export-format">Format</label><select id="export-format" ref="first" v-model="format"><option v-for="a in adapters" :key="a.id" :value="a.id">{{ a.label }}</option></select>
+        <label for="export-start">Start with</label><select id="export-start" v-model="start"><option value="">All definitions</option><option v-for="d in named" :key="d.id" :value="d.id">{{ d.name }}</option></select>
+        <span v-if="busy" class="muted" role="status">Converting…</span><button v-if="busy" class="bordered" @click="work.cancel()">Stop</button>
+      </div>
+      <p v-if="original">This schema was imported from {{ fileName(original) }}. That file stays the authority. The export does not contain what the import lost.</p>
+      <p v-if="problem" role="alert"><span class="wrong">{{ problem }}</span> <button class="bordered" @click="run">Try again</button></p>
+    </section>
+    <template v-if="answer">
+      <div class="area text">
+        <pre v-if="text !== undefined" tabindex="0" role="region" aria-label="Exported schema">{{ shown.text }}</pre>
+        <p v-else class="muted none">There is no result to show</p>
+        <p v-if="shown.more" class="muted more">{{ shown.more.toLocaleString('en') }} more lines are not shown. The saved file is complete.</p>
+      </div>
+      <ConversionReport v-model:seen="seen" :conversion="answer" :linked="n => Boolean(n.udm)" @go="session.openDefinition(doc.path, $event.udm!.element ?? $event.udm!.definition)" />
+      <div class="foot">
+        <button class="bordered" :disabled="Boolean(reason)" :aria-describedby="reason ? 'export-reason' : undefined" @click="save">Save a copy</button>
+        <span v-if="reason" id="export-reason" class="muted">{{ reason }}</span><span v-else class="muted">{{ target }}. The project does not change.</span>
+      </div>
+    </template>
+  </div>
+</template>
+<style scoped>
+@import './convert.css';
+.options { display: grid; gap: 6px; padding: 8px var(--edge); border-bottom: 1px solid var(--line); flex: none; }
+.text { flex-direction: column; }
+pre { flex: 1; min-height: 0; margin: 0; padding: 10px 14px; overflow: auto; font: var(--text-small)/1.5 var(--code); }
+.none, .more { padding: var(--edge); }
+</style>

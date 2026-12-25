@@ -23,11 +23,13 @@ async function reveal(key: string, around: string[]) {
 }
 defineExpose({ open, reveal, place: (keys: string[]) => tree.value?.place(keys), border: (y: number) => tree.value?.border(y) ?? y, bring: (keys: string[], y: number, main?: string[]) => tree.value?.bring(keys, y, main) ?? y, box: () => tree.value?.box });
 
+/** Definitions that use each other can give more rows than anybody can read, or the browser can hold. */
+const MOST = 5000;
 function expandAll() {
   const keys: string[] = [];
   // A definition inside itself is opened once.
   (function visit(nodes: TreeNode[]) {
-    for (const n of nodes) if (n.children && new Set(n.inside).size === (n.inside?.length ?? 0)) { keys.push(n.key); visit(n.children()); }
+    for (const n of nodes) if (keys.length < MOST && n.children && new Set(n.inside).size === (n.inside?.length ?? 0)) { keys.push(n.key); visit(n.children()); }
   })(roots);
   expanded.value = keys;
 }

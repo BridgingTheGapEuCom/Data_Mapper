@@ -6,7 +6,7 @@ import type { Relation } from './connections';
 import type { BmdlDocument, Mapping, Operation, PartRef, Type } from './formats';
 import { append, cut } from './json';
 import { lineage, type OperationList, type Scope } from './lineage';
-import { checkUnit, folderOf, mappingsOf, openProject, Schemas, type Project, type Unit } from './project';
+import { Schemas, checkUnit, fileOf, folderOf, mappingsOf, openProject, type Content, type Project, type Unit } from './project';
 import { typeOf } from './tree';
 
 // Changes to a mapping file. Only the affected part of its text changes; everything else stays as it was written. What
@@ -21,7 +21,9 @@ export interface Place { project: Project; unit: Unit; /** Set for a mapping def
 export interface Found { mapping: Mapping; path: string; doc: BmdlDocument }
 
 /** The project with another text for one file, which can be new. Without a text, the file is taken away. */
-export const withText = (project: Project, path: string, text: string | undefined) => openProject([...[...project.files.values()].filter(f => f.path !== path), ...text === undefined ? [] : [{ path, text }]]);
+/** The project with other contents of some files. No content takes a file out. */
+export const withFiles = (project: Project, changed: Map<string, Content | undefined>) => openProject([...[...project.files.values()].filter(f => !changed.has(f.path)), ...[...changed].flatMap(([path, content]) => content === undefined ? [] : [fileOf(path, content)])]);
+export const withText = (project: Project, path: string, text: Content | undefined) => withFiles(project, new Map([[path, text]]));
 const sameUnit = (project: Project, unit: Unit) => project.units.find(u => u.folder === unit.folder && u.integration?.path === unit.integration?.path);
 
 /** The errors and the warnings about types that a change would add. */

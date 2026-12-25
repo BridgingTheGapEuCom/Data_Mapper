@@ -1,12 +1,13 @@
 import type { JSONPath } from 'jsonc-parser';
 import { append, cut, put } from './json';
+import type { Content } from './project';
 
 // What the changes to schemas and to integrations have in common. Nothing is corrected or decided here: the checker says
 // what is wrong with the result. A change is refused only when it cannot be written, or would leave something behind that
 // points nowhere.
 
 /** The new text of a file. "select" is what to show next. A question comes before the change. */
-export interface FileEdit { path: string; text: string; label: string; select?: string; /** Other files that change together with it, as one step. */ also?: { path: string; text: string }[]; question?: { text: string; /** What it is about, one by one. */ items?: string[]; answer: string } }
+export interface FileEdit { path: string; text: string; label: string; select?: string; /** Other files that change together with it, as one step. */ also?: { path: string; text: Content }[]; question?: { text: string; /** What it is about, one by one. */ items?: string[]; answer: string } }
 export type Change = { refused: string } | { edit: FileEdit };
 
 export class Refusal extends Error {}

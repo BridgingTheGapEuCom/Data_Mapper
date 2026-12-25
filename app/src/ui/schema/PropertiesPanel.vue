@@ -12,9 +12,9 @@ import PropertiesFrame from '../properties/PropertiesFrame.vue';
 import PropertyInput, { type Input, type Option } from '../properties/PropertyInput.vue';
 import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
-const { model, editor, selected, findings, names, path, copies, users, change } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined> }>();
+const { model, editor, selected, findings, names, path, copies, users, change } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined>; /** The files that the schema was imported from. */ originals: { path: string; there: boolean }[] }>();
 /** "definition" shows a definition; "place" shows a field, or a definition that uses another one. */
-const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: [] }>();
+const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: [] }>();
 
 interface Line { label: string; text: string; definition?: Definition; quiet?: boolean; input?: Input }
 interface Section { title: string; note?: string; definition?: Definition; lines: Line[]; uses?: Use[] }
@@ -199,6 +199,7 @@ const title = computed(() => { const x = item.value; return !x ? model.doc.name 
 const kind = computed(() => { const x = item.value; return !x ? 'Schema' : x.element ? 'Field' : x.definition.name ? 'Reusable definition' : 'Anonymous definition'; });
 /** The findings of the field or definition itself, and of the definitions that are shown with it. */
 const own = computed(() => { const x = item.value; return x ? findings.filter(f => [x.element?.id ?? x.definition.id, ...x.element ? x.types.map(d => d.id) : []].includes(f.at.id ?? '')) : findings.filter(f => !model.own(f.at.id ?? '')); });
+const formats: Record<string, string> = { 'json-schema': 'JSON Schema', openapi: 'OpenAPI', xsd: 'XSD' };
 const about = computed((): Line[] => {
   const d = model.doc, named = d.definitions.filter(x => x.name).length;
   return [
@@ -206,7 +207,8 @@ const about = computed((): Line[] => {
     text('Version', d.version, v => editor.setDocument('version', v)),
     { label: 'File', text: path },
     { label: 'Definitions', text: `${named} reusable, ${d.definitions.length - named} anonymous` },
-    ...others(d, ['id', 'version', 'name', 'definitions', 'udmVersion']),
+    ...typeof d.source?.format === 'string' ? [{ label: 'Imported from', text: formats[d.source.format] ?? d.source.format }] : [],
+    ...others(d, ['id', 'version', 'name', 'definitions', 'udmVersion', 'source']),
   ];
 });
 </script>
@@ -215,6 +217,12 @@ const about = computed((): Line[] => {
     <template v-if="item && selected?.includes('/')" #trail>{{ model.trail(selected) }}</template>
       <template v-if="!item">
         <dl><template v-for="l in about" :key="l.label"><PropertyInput v-if="l.input" :label="l.label" :input="l.input" /><template v-else><dt>{{ l.label }}</dt><dd :class="{ muted: l.quiet }">{{ l.text }}</dd></template></template></dl>
+        <section v-if="originals.length" aria-label="Originals">
+          <h3>{{ originals.length === 1 ? 'Original' : 'Originals' }}</h3>
+          <p class="note muted">They stay the authority for everything that UDM cannot say. The schema may have been changed since.</p>
+          <ul><li v-for="o in originals" :key="o.path"><button v-if="o.there" class="link" @click="emit('original', o.path)">{{ o.path }}</button><template v-else>{{ o.path }}, not found</template></li></ul>
+        </section>
+        <p class="give"><button class="bordered" title="Make a file in another format, without changing the project" @click="emit('export')">Export this schema</button></p>
         <p v-for="c in copies" :key="c" class="copy">The same version of this schema is also in <span class="path">{{ c }}</span>. A change to one file does not change the other.</p>
         <p class="muted">Select a field or a definition to see and change its properties.</p>
       </template>
@@ -265,4 +273,5 @@ const about = computed((): Line[] => {
 .promote .wrong { margin-bottom: 6px; }
 .copy { margin-bottom: 8px; }
 .path { overflow-wrap: anywhere; }
+.give { margin: 10px 0; }
 </style>

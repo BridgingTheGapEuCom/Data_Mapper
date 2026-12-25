@@ -1,10 +1,10 @@
 import { computed, inject, provide, reactive, shallowRef, watch, type InjectionKey } from 'vue';
 import type { Finding, Findings } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import { checkUnit, fileName, folderOf, mappingsOf, openProject, Schemas, type Project, type Unit } from '../domain/project';
+import { checkUnit, contentOf, fileName, folderOf, mappingsOf, openProject, Schemas, type Content, type Project, type Unit } from '../domain/project';
 import { integrationWorkspace, mappingWorkspace, type Workspace } from '../domain/workspace';
 import { integrationRelations, mappingRelations, type Relation } from '../domain/connections';
 import { omissions, type Filled, type Found } from '../domain/cells';
-import { withText, type Edit } from '../domain/edit';
+import { withFiles, type Edit } from '../domain/edit';
 import { checkSchema, SchemaModel } from '../domain/schema';
 import type { FileEdit } from '../domain/change';
 import type { PartRef } from '../domain/formats';
@@ -16,9 +16,10 @@ import type { SchemaUser } from '../domain/schemaUse';
 export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
 
 /** An open document. A mapping definition is a document of its own, although a file can hold several. */
-export interface Doc { id: string; kind: Kind; path: string; mapping?: string }
+/** An import and an export are tabs too, but not files of the project. The path of an export is that of its schema. */
+export interface Doc { id: string; kind: Kind | 'import' | 'export'; path: string; mapping?: string }
 
-export const docId = (kind: Kind, path: string, mapping?: string) => [kind, path, mapping].filter(Boolean).join(':');
+export const docId = (kind: Doc['kind'], path: string, mapping?: string) => [kind, path, mapping].filter(Boolean).join(':');
 
 /** How a document is shown. It is kept in the browser and never in the project. */
 export interface View {
@@ -43,9 +44,9 @@ export interface View {
 
 /** A question in a bar below the header, with the answers to choose from. "Cancel" is always one of them. */
 export interface Question { text: string; items?: string[]; answers: string[]; done: (answer?: string) => void }
-interface Step { n: number; doc: string; label: string; /** Nothing if the file is new. */ before?: string; after: string; /** The document that the step took away. Undo opens it again. */ gone?: Doc }
+interface Step { n: number; doc: string; label: string; /** Nothing if the file is new. */ before?: Content; after: Content; /** The document that the step took away. Undo opens it again. */ gone?: Doc }
 /** The changes of a file since it was opened. "saved" is the text in the folder; a new file has none before it is saved. */
-interface Changes { saved?: string; done: Step[]; undone: Step[] }
+interface Changes { saved?: Content; done: Step[]; undone: Step[] }
 
 export type Theme = 'system' | 'light' | 'dark';
 export type Mode = 'all' | 'focus' | 'hide';
@@ -76,7 +77,7 @@ export function createSession(platform: Platform) {
     return new Promise<string | undefined>(resolve => { question.value = { ...typeof about === 'string' ? { text: about } : about, answers, done: a => { question.value = undefined; resolve(a); } }; });
   }
 
-  const exists = (p: Project, d: Doc) => p.files.has(d.path)
+  const exists = (p: Project, d: Doc) => d.kind === 'import' || p.files.has(d.path)
     && (d.kind === 'payload' || !p.broken.includes(d.path))
     && (d.kind !== 'mapping' || p.units.some(u => mappingsOf(u).some(m => m.path === d.path && m.mapping.id === d.mapping)));
 
@@ -92,7 +93,7 @@ export function createSession(platform: Platform) {
     project.value = undefined;
     folder.value = next;
     const saved = load<Saved>(key(), { tabs: [], views: {} });
-    const tabs = saved.tabs.filter(d => exists(opened, d));
+    const tabs = saved.tabs.filter(d => d.kind !== 'import' && exists(opened, d)); // the files of an import are not remembered
     Object.assign(docs, { ...saved, tabs, active: tabs.some(d => d.id === saved.active) ? saved.active : tabs[0]?.id });
     project.value = opened;
     // The examples need no permission, so they can open by themselves next time.
@@ -103,7 +104,7 @@ export function createSession(platform: Platform) {
     if (!docs.tabs.some(d => d.id === docs.active)) docs.active = docs.tabs[0]?.id;
     project.value = next;
   }
-  const unsaved = computed(() => [...changes.value].filter(([path, c]) => project.value?.files.get(path)?.text !== c.saved).map(([path]) => path));
+  const unsaved = computed(() => [...changes.value].filter(([path, c]) => contentOf(project.value?.files.get(path)) !== c.saved).map(([path]) => path));
   /** Asks before unsaved changes are lost. */
   async function mayLose(answer: string) {
     const n = unsaved.value.length;
@@ -122,11 +123,16 @@ export function createSession(platform: Platform) {
   }
 
   // ---- changes; every change is a new text of one file ----
-  function setText(path: string, text: string | undefined, next: Partial<Changes>) {
-    const p = project.value!, now = changes.value.get(path) ?? { saved: p.files.get(path)?.text, done: [], undone: [] };
-    changes.value = new Map(changes.value).set(path, { ...now, ...next });
-    if (p.files.get(path)?.text !== text) show(withText(p, path, text));
+  type Changed = { path: string; content: Content | undefined; next: Partial<Changes> };
+  /** All files of a step together, so that the project is read only once. */
+  function setFiles(list: Changed[]) {
+    const p = project.value!, all = new Map(changes.value);
+    for (const { path, next } of list) all.set(path, { ...all.get(path) ?? { saved: contentOf(p.files.get(path)), done: [], undone: [] }, ...next });
+    changes.value = all;
+    const other = list.filter(x => contentOf(p.files.get(x.path)) !== x.content);
+    if (other.length) show(withFiles(p, new Map(other.map(x => [x.path, x.content]))));
   }
+  const setText = (path: string, content: Content | undefined, next: Partial<Changes>) => setFiles([{ path, content, next }]);
   let steps = 0;
   /** Makes a change. A mapping that is used in several places is changed only after a question. */
   async function apply(d: Doc, edit: Edit): Promise<boolean> {
@@ -143,11 +149,11 @@ export function createSession(platform: Platform) {
   function record(d: Doc, edit: { path: string; text: string; label: string; also?: FileEdit['also'] }) {
     steps++;
     const made: Step[] = [];
-    for (const { path, text } of [...edit.also ?? [], edit]) {
-      const step: Step = { n: steps, doc: d.id, label: edit.label, before: project.value!.files.get(path)?.text, after: text };
+    setFiles([...edit.also ?? [], edit].map(({ path, text }) => {
+      const step: Step = { n: steps, doc: d.id, label: edit.label, before: contentOf(project.value!.files.get(path)), after: text };
       made.push(step);
-      setText(path, text, { done: [...changes.value.get(path)?.done ?? [], step], undone: [] });
-    }
+      return { path, content: text, next: { done: [...changes.value.get(path)?.done ?? [], step], undone: [] } };
+    }));
     if (!exists(project.value!, d)) { for (const s of made) s.gone = { ...d }; changes.value = new Map(changes.value); }
   }
   /** Changes a schema or an integration, or makes a new file. The question, if there is one, comes first. */
@@ -185,14 +191,14 @@ export function createSession(platform: Platform) {
     const x = nextUndo.value;
     if (!x) return;
     const { gone } = x.step;
-    for (const { path, step } of x.files) { const c = changes.value.get(path)!; setText(path, step.before, { done: c.done.slice(0, -1), undone: [...c.undone, step] }); }
+    setFiles(x.files.map(({ path, step }) => { const c = changes.value.get(path)!; return { path, content: step.before, next: { done: c.done.slice(0, -1), undone: [...c.undone, step] } }; }));
     if (gone && exists(project.value!, gone)) openDoc(gone.kind, gone.path, gone.mapping);
     told.value = `Undone: ${x.step.label}`;
   }
   function redo() {
     const x = nextRedo.value;
     if (!x) return;
-    for (const { path, step } of x.files) { const c = changes.value.get(path)!; setText(path, step.after, { done: [...c.done, step], undone: c.undone.slice(0, -1) }); }
+    setFiles(x.files.map(({ path, step }) => { const c = changes.value.get(path)!; return { path, content: step.after, next: { done: [...c.done, step], undone: c.undone.slice(0, -1) } }; }));
     told.value = `Done again: ${x.step.label}`;
   }
   /** Writes all changed files. One that was changed by something else is not touched before the user decides. */
@@ -200,7 +206,14 @@ export function createSession(platform: Platform) {
     const f = folder.value!;
     if (!f.write) return;
     for (const path of unsaved.value) {
-      let expected: string | undefined = changes.value.get(path)!.saved;
+      const original = contentOf(project.value!.files.get(path));
+      if (original instanceof Uint8Array) {
+        // Comes before the schema that names it. What is in the folder is never overwritten, not even after a question.
+        if (!(await f.write(path, original)).done) throw new Error(`${path} is in the folder already, and an original is not overwritten. Undo the import, reload, and import again.`);
+        setText(path, original, { saved: original });
+        continue;
+      }
+      let expected = changes.value.get(path)!.saved as string | undefined;
       for (;;) {
         const text = project.value!.files.get(path)!.text!, result = await f.write(path, text, expected);
         if (result.done) { setText(path, project.value!.files.get(path)!.text!, { saved: text }); break; }
@@ -215,7 +228,7 @@ export function createSession(platform: Platform) {
     told.value = 'Saved';
   });
 
-  function openDoc(kind: Kind, path: string, mapping?: string) {
+  function openDoc(kind: Doc['kind'], path: string, mapping?: string) {
     const id = docId(kind, path, mapping);
     if (!docs.tabs.some(d => d.id === id)) docs.tabs.push({ id, kind, path, mapping });
     docs.active = id;
@@ -350,7 +363,7 @@ export function createSession(platform: Platform) {
   function titleOf(d: Doc) {
     const p = project.value;
     return (d.kind === 'integration' ? unitOf(d)?.integration?.doc.name : d.kind === 'mapping' ? mappingOf(d)?.mapping.name ?? d.mapping
-      : d.kind === 'schema' ? p?.schemas.find(s => s.path === d.path)?.doc.name : undefined) ?? fileName(d.path);
+      : d.kind === 'import' ? 'Import schema' : d.kind === 'export' ? `Export: ${p?.schemas.find(s => s.path === d.path)?.doc.name ?? fileName(d.path)}` : d.kind === 'schema' ? p?.schemas.find(s => s.path === d.path)?.doc.name : undefined) ?? fileName(d.path);
   }
   /** The findings and progress of a document: all of an integration, or only one mapping. */
   function resultOf(d: Doc) {

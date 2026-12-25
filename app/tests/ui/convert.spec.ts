@@ -1,0 +1,181 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import AxeBuilder from '@axe-core/playwright';
+import { expect, test, type Page } from '@playwright/test';
+
+const samples = path.resolve(import.meta.dirname, '../samples'), orders = path.join(samples, 'orders'), main = path.join(orders, 'schemas/orders.json'), types = path.join(orders, 'common/types.yaml');
+
+/** An empty project in the private file system of the browser, which gives the same kind of folder as the disk. */
+async function open(page: Page, name = 'shop') {
+  await page.addInitScript(n => Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle(n, { create: true }) }), name);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.getByRole('navigation').getByRole('button', { name: 'Schemas' }).click();
+}
+const inFolder = (page: Page) => page.evaluate(async () => {
+  const found: Record<string, number[]> = {};
+  async function visit(dir: FileSystemDirectoryHandle, at: string) { for await (const [n, h] of dir.entries()) if (h.kind === 'directory') await visit(h as FileSystemDirectoryHandle, `${at}${n}/`); else found[at + n] = [...new Uint8Array(await (await (h as FileSystemFileHandle).getFile()).arrayBuffer())]; }
+  await visit(await (await navigator.storage.getDirectory()).getDirectoryHandle('shop'), '');
+  return found;
+});
+async function choose(page: Page, button: string, files: Parameters<ReturnType<Page['locator']>['setInputFiles']>[0]) {
+  const chooser = page.waitForEvent('filechooser');
+  await page.getByRole('button', { name: button, exact: true }).click();
+  await (await chooser).setFiles(files);
+}
+const start = async (page: Page) => { await open(page); await page.getByRole('button', { name: 'Import', exact: true }).click(); };
+const form = (page: Page) => page.locator('.document:not(.away)');
+const seen = (page: Page) => form(page).getByRole('checkbox', { name: /^I have seen/ });
+const go = (page: Page) => form(page).getByRole('button', { name: 'Import', exact: true });
+
+test('a schema is imported, saved with its originals byte by byte, and can be opened again', async ({ page }) => {
+  const outside: string[] = [];
+  page.on('request', r => { if (!r.url().startsWith('http://localhost:4179') && !r.url().startsWith('blob:')) outside.push(r.url()); });
+  await start(page);
+  await expect(page.getByRole('button', { name: 'Choose files' })).toBeFocused();
+  await choose(page, 'Choose a folder', orders);
+  await expect(go(page)).toHaveCount(0);
+  await page.getByLabel('Main file').selectOption('schemas/orders.json');
+  const report = page.getByRole('region', { name: 'Report' });
+  await expect(report.getByRole('heading')).toContainText(/facts preserved · 4 lost/);
+  await expect(go(page)).toBeDisabled();
+  await expect(go(page)).toHaveAccessibleDescription('Confirm the differences first');
+  // A note leads to its field.
+  await report.getByRole('button', { name: 'Address / country' }).click();
+  await expect(page.getByRole('tree', { name: 'Result' }).getByRole('treeitem', { name: /^country, .*lost/ })).toBeFocused();
+  await seen(page).check();
+  await page.getByLabel('Name', { exact: true }).fill('Shop orders');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await go(page).click();
+  await expect(page.getByRole('tab')).toHaveCount(1);
+  await expect(page.getByRole('tab', { name: /^Shop orders ?, not saved/ })).toBeFocused();
+  expect(await inFolder(page)).toEqual({});
+  await page.getByRole('button', { name: 'Save 3 files' }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  const files = await inFolder(page), at = 'schemas/originals/shop-orders-0.1/';
+  expect(Object.keys(files).sort()).toEqual([`${at}common/types.yaml`, `${at}schemas/orders.json`, 'schemas/shop-orders.udm.json']);
+  expect(files[`${at}schemas/orders.json`]).toEqual([...fs.readFileSync(main)]);
+  expect(files[`${at}common/types.yaml`]).toEqual([...fs.readFileSync(types)]);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(page.locator('footer')).toContainText('0 errors0 warnings');
+  await page.getByRole('button', { name: 'orders.json' }).click();
+  await expect(page.getByRole('region', { name: /^Content of/ })).toContainText('An order of the shop');
+  await page.getByRole('navigation').getByRole('button', { name: 'Example payloads' }).click();
+  await expect(page.getByRole('region', { name: 'Example payloads' })).toContainText('Nothing to show');
+  expect(outside).toEqual([]);
+});
+
+test('originals in any encoding keep their bytes, and undo takes the whole import back', async ({ page }) => {
+  await start(page);
+  const text = '{\r\n\t"$schema": "https://json-schema.org/draft/2020-12/schema",\r\n  "type":"object",  "properties": { "ząb": {"type":"string"} }\r\n}', utf16 = Buffer.concat([Buffer.from([0xFF, 0xFE]), Buffer.from(text, 'utf16le')]);
+  await choose(page, 'Choose files', { name: 'a.json', mimeType: 'application/json', buffer: utf16 });
+  await go(page).click();
+  await expect(page.getByRole('treeitem', { name: /^ząb/ })).toBeVisible();
+  await page.getByRole('button', { name: /^Undo import of a/ }).click();
+  await expect(page.getByRole('tab')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await choose(page, 'Choose files', { name: 'a.json', mimeType: 'application/json', buffer: utf16 });
+  await go(page).click();
+  await page.getByRole('button', { name: 'Save 2 files' }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  expect((await inFolder(page))['schemas/originals/a-0.1/a.json']).toEqual([...utf16]);
+});
+
+test('an original that is in the folder already is never overwritten, and the schema is not written', async ({ page }) => {
+  await start(page);
+  await choose(page, 'Choose files', path.join(samples, 'simple.json'));
+  await go(page).click();
+  await page.evaluate(async () => {
+    let dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('shop');
+    for (const s of ['schemas', 'originals', 'simple-0.1']) dir = await dir.getDirectoryHandle(s, { create: true });
+    const out = await (await dir.getFileHandle('simple.json', { create: true })).createWritable(); await out.write('mine'); await out.close();
+  });
+  await page.getByRole('button', { name: 'Save 2 files' }).click();
+  await expect(page.getByRole('alert')).toContainText('is in the folder already, and an original is not overwritten');
+  expect(await inFolder(page)).toEqual({ 'schemas/originals/simple-0.1/simple.json': [...Buffer.from('mine')] });
+});
+
+test('a missing file is named and can be added; the main file is asked for only when it is not clear', async ({ page }) => {
+  await start(page);
+  await choose(page, 'Choose files', main);
+  await expect(page.getByRole('list', { name: 'Missing files' })).toContainText('../common/types.yaml is needed by orders.json and not there');
+  await expect(go(page)).toBeDisabled();
+  await expect(go(page)).toHaveAccessibleDescription(/blocking/);
+  await expect(seen(page)).toHaveCount(0);
+  // Without what needs it, the rest can be taken over. Everything that leads to it is needed too.
+  await choose(page, 'Add files', types);
+  await expect(page.getByRole('list', { name: 'Missing files' })).toHaveCount(0);
+  await expect(page.getByText('The 2 originals are kept unchanged')).toBeVisible();
+  await choose(page, 'Other files', [main, types]);
+  await expect(page.getByLabel('Main file')).toHaveValue('');
+});
+
+test('only significant differences are confirmed, and another choice needs another look', async ({ page }) => {
+  await start(page);
+  const s = (more: object) => ({ type: 'string', ...more }), file = { $defs: { Plain: { type: 'object', properties: { a: s({}) } }, Remark: { type: 'object', properties: { a: s({ title: 'x' }) } }, Limit: { type: 'object', properties: { a: s({ maxLength: 3 }) } } } };
+  await choose(page, 'Choose files', { name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(file)) });
+  await seen(page).check();
+  await expect(go(page)).toBeEnabled();
+  await page.getByRole('checkbox', { name: 'Limit' }).uncheck();
+  await expect(seen(page)).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Report' })).toContainText('1 lost');
+  await expect(go(page)).toBeEnabled();
+  await page.getByRole('checkbox', { name: 'Limit' }).check();
+  await expect(seen(page)).not.toBeChecked();
+  await expect(go(page)).toBeDisabled();
+  await page.getByRole('button', { name: 'None' }).click();
+  await expect(page.getByRole('region', { name: 'Report' })).toContainText('Choose what to take over');
+  await page.getByRole('checkbox', { name: 'Plain' }).check();
+  await expect(page.getByRole('region', { name: 'Report' })).toContainText('Nothing is changed or lost');
+});
+
+test('a schema is exported as a copy, with the same confirmation, and the project stays as it is', async ({ page }) => {
+  await start(page);
+  await choose(page, 'Choose files', path.join(samples, 'simple.json'));
+  await go(page).click();
+  await page.getByRole('button', { name: 'Save 2 files' }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  const before = await inFolder(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  const save = page.getByRole('button', { name: 'Save a copy' });
+  await expect(save).toBeEnabled();
+  await expect(page.getByText('imported from simple.json. That file stays the authority')).toBeVisible();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.getByLabel('Start with').selectOption('Customer');
+  await expect(page.getByRole('region', { name: 'Exported schema' })).toContainText('"$ref": "#/$defs/Customer"');
+  const download = page.waitForEvent('download');
+  await save.click();
+  const file = await download;
+  expect(file.suggestedFilename()).toBe('simple-0.1.generated.schema.json');
+  expect(JSON.parse(fs.readFileSync(await file.path(), 'utf8'))).toMatchObject({ $comment: 'Generated from "simple" 0.1. Not the original contract.', $defs: { Customer: { required: ['id'] } } });
+  expect(await inFolder(page)).toEqual(before);
+  // A mark that JSON Schema does not have needs a look.
+  await page.getByRole('tab', { name: 'simple', exact: true }).click();
+  await page.getByRole('treeitem', { name: /^Customer/ }).press('ArrowRight');
+  await page.getByRole('treeitem', { name: /^email/ }).click();
+  await page.getByLabel('Sensitive').selectOption('Yes');
+  await page.getByRole('tab', { name: 'Export: simple' }).click();
+  await expect(save).toBeDisabled();
+  await page.getByRole('region', { name: 'Report' }).getByRole('button', { name: 'Customer / email' }).click();
+  await expect(page.getByRole('treeitem', { name: /^email/ }).first()).toBeFocused();
+  await page.getByRole('tab', { name: 'Export: simple' }).click();
+  await seen(page).check();
+  await expect(save).toBeEnabled();
+});
+
+test('a large file leaves the window usable and can be stopped', async ({ page }) => {
+  await start(page);
+  const $defs = Object.fromEntries(Array.from({ length: 4000 }, (_, i) => [`Type${i}`, { type: 'object', properties: Object.fromEntries(Array.from({ length: 10 }, (_, k) => [`field${k}`, { type: 'string', description: 'A short description of this field' }])) }]));
+  const yaml = `$defs:\n${Object.entries($defs).map(([n, d]) => `  ${n}:\n    type: object\n    properties:\n${Object.keys(d.properties).map(f => `      ${f}:\n        type: string\n        description: A short description of this field`).join('\n')}`).join('\n')}`;
+  await choose(page, 'Choose files', { name: 'big.yaml', mimeType: 'text/yaml', buffer: Buffer.from(yaml) });
+  await page.getByRole('button', { name: 'Stop' }).click();
+  await expect(page.getByRole('alert')).toContainText('Stopped');
+  await expect(page.getByRole('button', { name: 'Other files' })).toBeFocused();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await page.evaluate(() => { let last = performance.now(); Object.assign(window, { longest: 0 }); const tick = () => { const now = performance.now(); (window as unknown as { longest: number }).longest = Math.max((window as unknown as { longest: number }).longest, now - last); last = now; requestAnimationFrame(tick); }; tick(); });
+  await expect(page.getByText('and 3700 more. Use the filter to find them.')).toBeVisible({ timeout: 25_000 });
+  expect(await page.evaluate(() => (window as unknown as { longest: number }).longest)).toBeLessThan(1500);
+  await go(page).click();
+  await expect(page.getByRole('tab', { name: /^big ?, not saved/ })).toBeVisible({ timeout: 10_000 });
+});

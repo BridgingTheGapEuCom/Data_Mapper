@@ -1,8 +1,16 @@
 import { check, open, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { readable } from './convert/bytes';
 import type { BmdlDocument, Definition, FileRef, IntegrationDocument, Mapping, UdmDocument } from './formats';
 
-/** Paths are relative to the project folder and use "/". No text means that the file is too large to show. */
-export interface ProjectFile { path: string; text?: string }
+/** What a file is written with. An original of a schema is kept as bytes, so that nothing in it changes. */
+export type Content = string | Uint8Array;
+/** Paths are relative to the project folder and use "/". No text means that the file is too large to show. An original that is not read from the folder yet has its bytes; the text is only to show it. */
+export interface ProjectFile { path: string; text?: string; bytes?: Uint8Array }
+
+/** The largest files whose content is read. A schema can be large; anything else is rarely worth showing. */
+export const LARGE = 5_000_000, LARGE_SCHEMA = 25_000_000;
+export const contentOf = (f: ProjectFile | undefined): Content | undefined => f?.bytes ?? f?.text;
+export const fileOf = (path: string, content: Content): ProjectFile => typeof content === 'string' ? { path, text: content } : { path, bytes: content, ...content.length <= LARGE && { text: readable(content) } };
 
 /** A folder that is checked as a whole: an integration, or mappings that belong to no integration. */
 export interface Unit {
@@ -94,8 +102,16 @@ export function openProject(list: ProjectFile[]): Project {
     });
   }
   const source: Source = { parse, exists: f => files.has(f), list: f => [...folders.get(f) ?? []].map(([name, folder]) => ({ name, folder })) };
-  const payloads = paths.filter(p => /\.(json|xml)$/i.test(p) && !/\.(udm|bmdl)\.json$/.test(p) && fileName(p) !== 'integration.json');
+  // The original of a schema is not an example of a message.
+  const originals = new Set(schemas.flatMap(s => originalsOf(s)));
+  const payloads = paths.filter(p => /\.(json|xml)$/i.test(p) && !/\.(udm|bmdl)\.json$/.test(p) && fileName(p) !== 'integration.json' && !originals.has(p));
   return { files, units, schemas, payloads, broken, source };
+}
+
+/** The files that a schema was imported from, the main one first. What the file says can be wrong. */
+export function originalsOf({ path, doc }: { path: string; doc: UdmDocument }): string[] {
+  const { main, others } = doc.source ?? {};
+  return [main, ...Array.isArray(others) ? others : []].filter(p => typeof p === 'string').map(p => join(folderOf(path), p));
 }
 
 // The checker's rule for a listed file: the path says where to look, the ID and version which file is meant.

@@ -128,7 +128,7 @@ const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', text: '', required
 </script>
 
 <template>
-  <div ref="box" class="tree" :class="{ cells: cellWidth }" :style="{ '--cell': `${cellWidth}px` }" role="tree" :aria-label="label" @scroll="top = box!.scrollTop" @keydown="key">
+  <div ref="box" class="tree" :class="{ cells: cellWidth }" :style="{ '--cell': `${cellWidth}px` }" :role="list.length ? 'tree' : 'group'" :aria-label="label" @scroll="top = box!.scrollTop" @keydown="key">
     <div class="space" role="none" :style="{ height: `${list.length * ROW}px` }">
       <div
         v-for="{ row, i } in shown" :key="row.node.key" class="row" :class="[row.node.kind, info?.(row.node).tone, { inner: row.expanded !== undefined }]" role="treeitem"

@@ -1,0 +1,9 @@
+# Shared types. "NO" is a country here, not a boolean.
+$defs:
+  Address:
+    type: object
+    properties:
+      street: { type: string }
+      city: { type: string }
+      country: { type: string, enum: [PL, DE, NO] }
+    required: [city, country]

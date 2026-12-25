@@ -1,0 +1,25 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$comment": "Two spaces at the end of the next line are kept.",
+  "$ref": "#/$defs/Order",  
+  "$defs": {
+    "Order": {
+      "type": "object",
+      "description": "An order of the shop",
+      "properties": {
+        "number": { "type": "string", "description": "The number that the customer sees", "maxLength": 20 },
+        "placed": { "type": "string", "format": "date" },
+        "total": { "type": "number" },
+        "paid": { "type": "boolean" },
+        "customer": {
+          "type": "object",
+          "properties": { "name": { "type": "string" }, "address": { "$ref": "../common/types.yaml#/$defs/Address" } },
+          "required": ["name"]
+        },
+        "parent": { "$ref": "#/$defs/Order" }
+      },
+      "required": ["number", "total"]
+    },
+    "Refund": { "type": "object", "properties": { "order": { "$ref": "#/$defs/Order" }, "amount": { "type": "number" } }, "required": ["order"] }
+  }
+}
