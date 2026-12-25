@@ -42,7 +42,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Integration Editor, stage A | Overview, systems, interfaces, message contracts, Properties panel | Built |
 | Integration Editor, stage B | Calls, their relationships, and schema assignments | Built |
 | Integration Editor, stage C | Mapping assignments and the origin of their inputs | Built |
-| New files | Creating integrations and mappings | Built, waiting for review |
+| New files | Creating integrations, mappings and schemas | Built, waiting for review |
 
 How phase 2a works, to be judged with the examples:
 
@@ -124,7 +124,7 @@ How stage C works:
 
 How new files work:
 
-- `create.ts` makes the text of a new integration or mapping. It contains what the architect said and nothing else: an integration has its starting system, and a mapping has no rules. Both files start with version 0.1.
+- `create.ts` makes the text of a new integration or mapping. It contains what the architect said and nothing else: an integration has its starting system, a mapping has no rules, and a schema has no definitions. Every new file starts with version 0.1.
 - A new file is in memory until it is saved, like every change. Saving makes the folders that are missing. A file that is in the folder already is never replaced without a question.
 - Undo takes a new file away as long as it was not saved. The application never deletes a file from the folder.
 - A mapping can be made for a message part. Then it gets the schema of that part as its output and the chosen message parts as its inputs, and is assigned. The two files change in one step and are undone together.
@@ -132,9 +132,9 @@ How new files work:
 
 ## Known limits
 
-- New schema files cannot be made in the GUI yet, and fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
+- Fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
 - New inputs of a mapping that is there and the entry for a field that is left out on purpose cannot be made in the GUI yet.
-- New schema files cannot be made in the GUI. An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.
+- An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.
 - The lanes of the overview have a fixed width.
 - The examples and imported copies can be changed to try things out, but not saved.
 - `unchanged` parts have no field pairs, so they will be connected as a whole.

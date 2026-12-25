@@ -35,6 +35,15 @@ export function newIntegration(project: Project, { name, folder, system }: { nam
   return { edit: { path, text: file(doc), label: `new integration ${name.trim()}` } };
 }
 
+/** A schema without definitions. */
+export function newSchema(project: Project, { name, file: path }: { name: string; file: string }): Change {
+  if (!name.trim()) return { refused: 'Give the schema a name' };
+  const wrong = wrongPath(project, path);
+  if (wrong) return { refused: wrong };
+  if (!/[^/]\.udm\.json$/.test(path)) return { refused: 'The name of a schema file ends with .udm.json' };
+  return { edit: { path, text: file({ udmVersion: '0.1', id: freeId(project, 'udm', name), version: VERSION, name: name.trim(), definitions: [] }), label: `new schema ${name.trim()}` } };
+}
+
 /** A definition of a schema file. */
 export interface Typed { path: string; definition: string }
 export interface NewMapping { name: string; /** A mapping file that is there, or the path of a new one. */ file: string; output?: Typed; inputs: { name: string; type?: Typed }[] }

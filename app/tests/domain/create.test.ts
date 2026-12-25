@@ -1,10 +1,12 @@
 import { describe, expect, test } from 'vitest';
 import type { Change, FileEdit } from '../../src/domain/change';
-import { foldersOf, newIntegration, newMapping, type NewMapping } from '../../src/domain/create';
+import { foldersOf, newIntegration, newMapping, newSchema, type NewMapping } from '../../src/domain/create';
 import { connect, withText } from '../../src/domain/edit';
 import type { BmdlDocument, IntegrationDocument } from '../../src/domain/formats';
 import { assignmentKey, type Of } from '../../src/domain/integration';
 import { IntegrationEditor } from '../../src/domain/integrationEdit';
+import { checkSchema } from '../../src/domain/schema';
+import { SchemaEditor } from '../../src/domain/schemaEdit';
 import { checkUnit, mappingsOf, openProject, type Project } from '../../src/domain/project';
 import { frozenExamples } from './examples';
 
@@ -40,6 +42,20 @@ describe('a new integration', () => {
 
   test('folders are listed with those around them', () => {
     expect(foldersOf(examples)).toEqual(expect.arrayContaining(['bmdl-draft', 'bmdl-draft/customer-integration', 'bmdl-draft/customer-integration/schemas']));
+  });
+});
+
+describe('a new schema', () => {
+  test('has no definitions and no problems, and gets its first one in the editor', () => {
+    const e = done(newSchema(openProject([]), { name: 'Shop: orders', file: 'schemas/orders.udm.json' })), p = next(openProject([]), e);
+    expect(JSON.parse(e.text)).toEqual({ udmVersion: '0.1', id: 'udm_shop_orders', version: '0.1', name: 'Shop: orders', definitions: [] });
+    expect(checkSchema(p, e.path)).toEqual([]);
+    const first = done(new SchemaEditor(p, e.path).addDefinition({ name: 'Order', base: { object: true }, list: false } as never));
+    expect(JSON.parse(first.text).definitions).toEqual([{ id: 'def_order', name: 'Order', type: { object: { elements: [] } } }]);
+  });
+
+  test('says what is missing or cannot be written', () => {
+    for (const [form, says] of [[{ name: ' ', file: 'a.udm.json' }, /name/], [{ name: 'A', file: 'a.json' }, /ends with/], [{ name: 'A', file: '../a.udm.json' }, /cannot be used/], [{ name: 'A', file: `${SCHEMAS}system-customers.udm.json` }, /exists already/]] as const) expect(refused(newSchema(examples, form))).toMatch(says);
   });
 });
 

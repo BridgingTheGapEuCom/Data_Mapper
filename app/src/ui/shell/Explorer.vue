@@ -8,6 +8,7 @@ import { definitionOptions, fileOptions, inputName, typedOf } from '../integrati
 import NewMapping, { type MappingForm } from '../properties/NewMapping.vue';
 import TreePanel from '../tree/TreePanel.vue';
 import NewIntegration from './NewIntegration.vue';
+import NewSchema from './NewSchema.vue';
 
 const session = useSession();
 const titles: Record<Kind, string> = { integration: 'Integrations', mapping: 'Mappings', schema: 'Schemas', payload: 'Example payloads' };
@@ -37,6 +38,9 @@ const expanded = reactive<Partial<Record<Kind, string[]>>>({});
 const open = computed({ get: () => expanded[kind.value] ?? groups(), set: v => { expanded[kind.value] = v; } });
 
 // ---- something new ----
+const news: Partial<Record<Kind, string>> = { integration: 'New integration', mapping: 'New mapping', schema: 'New schema' };
+/** New files are put beside the integration that is in front. */
+const folder = computed(() => { const d = session.active.value; return d?.kind === 'integration' ? folderOf(d.path) : ''; });
 const adding = ref(false), addButton = useTemplateRef('addButton');
 watch(kind, () => { adding.value = false; });
 async function cancel() { adding.value = false; await nextTick(); addButton.value?.focus(); }
@@ -58,8 +62,9 @@ function choose(node: TreeNode) {
 <template>
   <section id="sidebar" class="explorer" :aria-label="titles[kind]">
     <NewIntegration v-if="adding && kind === 'integration'" @done="adding = false" @cancel="cancel" />
-    <NewMapping v-else-if="adding && kind === 'mapping'" folder="" :files="fileOptions(mappingFiles)" :sources="definitions" :targets="definitions" :suggest :add="addMapping" @cancel="cancel" />
-    <h2 v-show="!adding">{{ titles[kind] }}<button v-if="kind === 'integration' || kind === 'mapping'" ref="addButton" class="bordered" @click="adding = true">{{ kind === 'integration' ? 'New integration' : 'New mapping' }}</button></h2>
+    <NewMapping v-else-if="adding && kind === 'mapping'" :folder :files="fileOptions(mappingFiles)" :sources="definitions" :targets="definitions" :suggest :add="addMapping" @cancel="cancel" />
+    <NewSchema v-else-if="adding && kind === 'schema'" :folder @done="adding = false" @cancel="cancel" />
+    <h2 v-show="!adding">{{ titles[kind] }}<button v-if="news[kind]" ref="addButton" class="bordered" @click="adding = true">{{ news[kind] }}</button></h2>
     <TreePanel v-show="!adding" :key="kind" v-model:expanded="open" :roots :label="titles[kind]" noun="files" :selected="session.docs.active" @select="choose" />
   </section>
 </template>

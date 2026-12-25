@@ -38,14 +38,16 @@ A project is a folder. The start screen offers:
 
 In the trees, `*` means required, `@` an XML attribute, `S` sensitive, and `1/n` one of several options.
 
-## Creating integrations and mappings
+## Creating integrations, mappings and schemas
 
 | To make | Use | What you say |
 | --- | --- | --- |
 | An integration | **New integration** in the list of integrations | Its name, the system that starts it, and its folder |
 | A mapping | **New mapping** in the list of mappings | Its name, its file, what it fills, and its inputs |
 | A mapping for a message part | **Filled by**: A mapping, and then **New mapping** | Its name, its file, and the message parts that it reads. It is assigned to the part at once. |
+| A schema | **New schema** in the list of schemas | Its name and its file. Definitions and fields are added in the Schema Editor. |
 
+- New mapping and schema files are first suggested beside the integration that is open. Another path can be given.
 - A mapping goes into a new file or into one that is there. It has no rules yet; they are made in the Mapping Editor.
 - Files are written when you save. A file that is in the folder already is never replaced without a question.
 - Undo takes a new file away until it is saved. The application never deletes a file from your folder.
@@ -178,7 +180,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 ## Not possible yet
 
 - **Mappings:** functions, conditions, fixed values, rules in words, named values and reused mappings are shown, but have to be written in the file. The same goes for leaving a field out on purpose, accepting a warning, and creating a mapping.
-- **Schemas:** creating a file, changing the order of fields, and changing `oneOf` rules or lists of lists.
+- **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** OpenAPI, XSD and JSON Schema.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.

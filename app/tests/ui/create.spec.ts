@@ -145,6 +145,70 @@ test('a mapping with two inputs is added to a file that is there', async ({ page
   await expect(page.getByRole('tree', { name: 'Mappings' }).getByRole('treeitem', { name: /Two sources/ })).toBeVisible();
 });
 
+test('a whole project is made from an empty folder, without editing a file', async ({ page }) => {
+  await open(page, []);
+  await button(page, 'New integration').click();
+  await page.getByLabel('Name', { exact: true }).fill('Orders');
+  await page.getByLabel('Started by').fill('Shop');
+  await button(page, 'Create integration').click();
+  // A schema, put beside the integration, with one definition that has one field.
+  await list(page, 'Schemas').click();
+  await button(page, 'New schema').press('Enter');
+  await page.keyboard.type('Order API');
+  await expect(page.getByLabel('New file')).toHaveValue('orders/schemas/order-api.udm.json');
+  await page.keyboard.press('Enter');
+  await expect(page.getByRole('tab', { selected: true })).toContainText('Order API');
+  const front = page.locator('.document:not(.away)');
+  await front.getByRole('button', { name: 'Add definition' }).click();
+  await page.keyboard.type('Order');
+  await page.keyboard.press('Enter');
+  await front.getByRole('treeitem', { name: /^Order/ }).last().click();
+  await front.getByRole('button', { name: 'Add field' }).click();
+  await page.keyboard.type('number');
+  await page.keyboard.press('Enter');
+  await expect(front.getByRole('treeitem', { name: /^number/ })).toBeVisible();
+  // Two systems pass the order on.
+  await page.getByRole('tab', { name: /^Orders/ }).click();
+  await front.getByRole('button', { name: /^Systems/ }).click();
+  for (const name of ['API', 'Billing']) {
+    await front.getByRole('button', { name: 'Add system' }).click();
+    await page.keyboard.type(name);
+    await page.keyboard.press('Enter');
+    await expect(front.getByRole('treeitem', { name: new RegExp(`^${name}, not used`) })).toHaveAttribute('aria-selected', 'true');
+    await panel(page).getByRole('button', { name: 'Add interface' }).click();
+    await page.keyboard.type(`Send to ${name}`);
+    await page.keyboard.press('Tab');
+    await page.keyboard.type('REST');
+    await page.keyboard.press('Enter');
+    await button(page, 'Add request').click();
+    await button(page, 'Add body').click();
+    await select(page, 'Schema', /^Order$/)();
+    await expect(panel(page)).toContainText('Order API 0.1');
+  }
+  await button(page, 'About this integration').click();
+  for (const name of ['API', 'Billing']) {
+    await panel(page).getByRole('button', { name: 'Add call' }).click();
+    await select(page, 'Interface', `Send to ${name}`)();
+    await button(page, 'Add this call').click();
+    await expect(page.locator('.flow [data-call]')).toHaveCount(name === 'API' ? 1 : 2);
+  }
+  await panel(page).getByRole('button', { name: 'Request · Body' }).click();
+  await panel(page).getByLabel('Filled by').selectOption('mapping');
+  await button(page, 'New mapping').last().click();
+  const form = page.getByRole('region', { name: 'New mapping' });
+  await form.getByLabel('Name', { exact: true }).first().fill('Order to Billing');
+  await form.getByLabel('Comes from').selectOption({ index: 1 });
+  await button(page, 'Create mapping').click();
+  await expect(footer(page)).toContainText('0 errors');
+  await page.getByRole('button', { name: /^Save \d files/ }).click();
+  await expect(footer(page)).toContainText('Saved');
+  await button(page, 'Reload').click();
+  await expect(footer(page)).toContainText('0 errors');
+  const saved = JSON.parse((await inFolder(page, 'orders/integration.json'))!) as IntegrationDocument;
+  expect(saved.schemas).toEqual([{ document: 'udm_order_api', version: '0.1', path: 'schemas/order-api.udm.json' }]);
+  expect(saved.mappingFiles).toEqual([{ document: 'bmdl_order_to_billing', version: '0.1', path: 'mappings/order-to-billing.bmdl.json' }]);
+});
+
 test('every open integration has arrows of its own', async ({ page }) => {
   await open(page, [...CUSTOMER, { path: 'other/integration.json', text: JSON.stringify({ integrationVersion: '0.1', id: 'int_other', version: '0.1', name: 'Other', schemas: [], systems: [{ id: 'sys_a', name: 'A' }], flow: { startedBy: 'sys_a', calls: [] } }) }]);
   const all = page.getByRole('tree', { name: 'Integrations' });
@@ -166,5 +230,8 @@ for (const colorScheme of ['light', 'dark'] as const) test(`no accessibility pro
   await list(page, 'Mappings').click();
   await button(page, 'New mapping').click();
   await button(page, 'Add input').click();
+  await scan();
+  await list(page, 'Schemas').click();
+  await button(page, 'New schema').click();
   await scan();
 });
