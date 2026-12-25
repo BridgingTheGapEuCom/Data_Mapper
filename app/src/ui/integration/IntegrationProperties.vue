@@ -21,7 +21,7 @@ const { editor, selected, findings, names, path, schemas, sections, change } = d
   /** Makes a change; returns what is wrong, if it cannot be made. */
   change: (c: Change) => Promise<string | undefined>;
 }>();
-const emit = defineEmits<{ show: [key: string]; add: [c: Change]; interface: []; call: [from: { caller?: string; face?: string }]; schema: [path: string, definition?: string]; schemas: []; mapping: [path: string, id: string]; remove: []; details: []; close: [] }>();
+const emit = defineEmits<{ show: [key: string]; add: [c: Change]; interface: []; call: [from: { caller?: string; face?: string }]; schema: [path: string, definition?: string]; schemas: []; newMapping: []; mapping: [path: string, id: string]; remove: []; details: []; close: [] }>();
 
 /** What the user is about to say about a part. It is written when the mapping, the origin or the reason is known. */
 const draft = ref<Filling>();
@@ -30,7 +30,7 @@ watch(() => editor, () => { draft.value = undefined; });
 /** Leads to another entity, or does something else. */
 interface Link { key: string; text: string; note?: string; run?: () => void }
 interface Line { label: string; text?: string; links?: Link[]; quiet?: boolean; input?: Input }
-interface Action { label: string; title: string; run: () => void }
+interface Action { label: string; title: string; off?: boolean; run: () => void }
 interface Part { title: string; note?: string; lines?: Line[]; links?: Link[]; none?: string; actions?: Action[] }
 
 const model = computed(() => editor.model), item = computed(() => model.value.entity(selected));
@@ -166,6 +166,7 @@ function assignment(e: Of<'assignment'>): Part[] {
       });
     }
   }
+  const ready = editor.typeOf(e.part);
   if (state === 'unchanged') {
     const origin = now.fill?.unchanged;
     lines.push({ ...text('Comes from', origin ? assignmentKey(origin) : '', v => editor.setUnchanged(e, byKey.get(v)!), { options: [...origin ? [] : [{ value: '', label: origins.length ? 'Choose a message part' : 'No other part is available here' }], ...originOptions(editor, origins, nameOf, origin)] }), ...from(origin) });
@@ -174,7 +175,7 @@ function assignment(e: Of<'assignment'>): Part[] {
   const contract = model.value.keyOf(e.part.id), schema = e.part.schema, file = schema && editor.schemaList().find(s => s.ref.document === schema.document)?.file;
   const same = now.fill?.mapping ? model.value.filledBy(now.fill.mapping).filter(x => x.key !== e.key) : [], readers = model.value.readers(ref);
   return [
-    { title: 'Content', lines, actions: [{ label: 'Show in Details', title: 'Show this part with its fields and mappings', run: () => emit('details') }] },
+    { title: 'Content', lines, actions: [...state === 'mapping' ? [{ label: 'New mapping', title: ready ? 'Make a mapping for this part and assign it' : 'Choose the schema of this part first', off: !ready, run: () => emit('newMapping') }] : [], { label: 'Show in Details', title: 'Show this part with its fields and mappings', run: () => emit('details') }] },
     { title: 'Contract', lines: [
       { label: 'Schema', text: schemaText(schema), quiet: !schema, links: [...file ? [{ key: 'schema', text: 'Show the schema', run: () => emit('schema', file.path, schema!.definition) }] : [], ...contract ? [{ key: contract, text: 'Show the part of the interface' }] : []] },
       { label: 'Call', links: [{ key: callKey(e.use.id), text: callTitle(e.use), note: calledBy(e.use) }] },
@@ -248,7 +249,7 @@ defineExpose({ focus() { const body = frame.value?.body; (body?.querySelector<HT
       </dl>
       <ul v-if="p.links?.length" class="links"><li v-for="l in p.links" :key="l.key"><button class="link" @click="follow(l)">{{ l.text }}</button><span v-if="l.note" class="muted">, {{ l.note }}</span></li></ul>
       <p v-else-if="p.links" class="muted">{{ p.none }}</p>
-      <div v-if="p.actions?.length" class="actions"><button v-for="a in p.actions" :key="a.label" class="bordered" :title="a.title" @click="a.run">{{ a.label }}</button></div>
+      <div v-if="p.actions?.length" class="actions"><button v-for="a in p.actions" :key="a.label" class="bordered" :title="a.title" :disabled="a.off" @click="a.run">{{ a.label }}</button></div>
     </section>
     <p v-if="!item" class="muted">Select a system or a call to see its properties.</p>
     <div v-if="removal" class="foot">

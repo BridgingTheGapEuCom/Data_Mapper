@@ -22,7 +22,8 @@ async function write(root: Handle, path: string, text: string, expected?: string
   if (root.requestPermission && await root.requestPermission({ mode: 'readwrite' }) !== 'granted') throw new Error('the browser was not allowed to change files in this folder');
   const steps = path.split('/'), name = steps.pop()!, missing = (e: unknown) => { if ((e as Error).name === 'NotFoundError') return undefined; throw e; };
   let dir: FileSystemDirectoryHandle = root;
-  for (const s of steps) dir = await dir.getDirectoryHandle(s);
+  // Only a new file can be in a folder that is not there yet.
+  for (const s of steps) dir = await dir.getDirectoryHandle(s, { create: expected === undefined });
   const there = await dir.getFileHandle(name).catch(missing), bytes = there && new Uint8Array(await (await there.getFile()).arrayBuffer());
   // Bytes are compared, not text, so that nothing that reading changed or left out gets lost. Only a mark at the start is kept apart.
   const marked = bytes?.[0] === 0xEF && bytes[1] === 0xBB && bytes[2] === 0xBF, found = marked ? bytes!.subarray(3) : bytes, encode = (t: string) => new TextEncoder().encode(t);

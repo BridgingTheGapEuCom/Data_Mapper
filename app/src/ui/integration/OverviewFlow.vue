@@ -1,6 +1,6 @@
 <script setup lang="ts">
 // The compact view: a lane for every system in the flow, and in it a card for every call that the system receives.
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue';
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, useTemplateRef, watch } from 'vue';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import type { IntegrationDocument } from '../../domain/formats';
 import { callKey, findingsOf, openWork, worst, type IntegrationModel } from '../../domain/integration';
@@ -22,6 +22,8 @@ const cards = computed(() => flow.value.calls.map(c => {
 
 // ---- the lines from a caller to what it calls ----
 const grid = useTemplateRef('grid'), size = ref({ width: 0, height: 0 }), lines = ref<{ id: string; path: string; strong: boolean }[]>([]);
+/** Of this drawing only: an arrow of a document that is hidden would not be drawn. */
+const arrow = `${useId()}-arrow`;
 const TURN = 18, NAME = 17, GAP = 16;
 function draw() {
   const el = grid.value;
@@ -49,8 +51,8 @@ defineExpose({ show(key: string) { const e = model.entity(key); grid.value?.quer
   <div class="flow" role="region" aria-label="Systems and calls" tabindex="0">
     <div ref="grid" class="grid" :style="{ gridTemplateColumns: `repeat(${flow.lanes.length}, 184px)`, rowGap: `${GAP}px` }">
       <svg aria-hidden="true" :width="size.width" :height="size.height">
-        <defs><marker id="call-arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1l6 3-6 3" fill="none" stroke="context-stroke" /></marker></defs>
-        <path v-for="l in [...lines].sort((a, b) => Number(a.strong) - Number(b.strong))" :key="l.id" :data-line="l.id" :d="l.path" :class="{ strong: l.strong }" marker-end="url(#call-arrow)" />
+        <defs><marker :id="arrow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto" markerUnits="userSpaceOnUse"><path d="M1 1l6 3-6 3" fill="none" stroke="context-stroke" /></marker></defs>
+        <path v-for="l in [...lines].sort((a, b) => Number(a.strong) - Number(b.strong))" :key="l.id" :data-line="l.id" :d="l.path" :class="{ strong: l.strong }" :marker-end="`url(#${arrow})`" />
       </svg>
       <section v-for="(l, i) in flow.lanes" :key="l.id" class="lane" :aria-label="l.title">
         <h2 :style="{ gridColumn: i + 1, gridRow: 1 }"><button v-if="l.system" class="system cut" :data-key="l.system.id" :class="{ on: selected === l.system.id }" :aria-pressed="selected === l.system.id" :title="`Show the properties of ${l.title}`" @click="emit('select', l.system.id)">{{ l.title }}</button><span v-else class="system wrong cut" :title="l.title">{{ l.title }}</span></h2>

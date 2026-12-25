@@ -67,7 +67,7 @@ const views = { integration: IntegrationView, mapping: WorkspaceView, schema: Sc
         <span class="edit" role="group" aria-label="Changes">
           <button class="icon" :disabled="!nextUndo || status.busy" :aria-label="nextUndo ? `Undo ${nextUndo.step.label}` : 'Undo'" :title="nextUndo ? `Undo ${nextUndo.step.label} (Ctrl+Z)` : 'Nothing to undo'" @click="session.undo"><Icon name="undo" /></button>
           <button class="icon" :disabled="!nextRedo || status.busy" :aria-label="nextRedo ? `Redo ${nextRedo.step.label}` : 'Redo'" :title="nextRedo ? `Redo ${nextRedo.step.label} (Ctrl+Shift+Z)` : 'Nothing to redo'" @click="session.redo"><Icon name="redo" /></button>
-          <button v-if="folder!.write" :disabled="!unsaved.length || status.busy" :title="unsaved.length ? `Save ${unsaved.join(', ')} (Ctrl+S)` : 'Everything is saved'" @click="saving">Save<template v-if="unsaved.length > 1"> {{ unsaved.length }} files</template></button>
+          <button v-if="folder!.write" :disabled="!unsaved.length || status.busy" :title="unsaved.length ? `Save ${unsaved.join(', ')} (Ctrl+S)` : 'Everything is saved'" @click="saving">{{ unsaved.length > 1 ? `Save ${unsaved.length} files` : 'Save' }}</button>
         </span>
       </template>
       <label>Theme <select v-model="layout.theme"><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>

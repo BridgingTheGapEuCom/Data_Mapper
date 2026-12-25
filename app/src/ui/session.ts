@@ -42,9 +42,9 @@ export interface View {
 
 /** A question in a bar below the header, with the answers to choose from. "Cancel" is always one of them. */
 export interface Question { text: string; items?: string[]; answers: string[]; done: (answer?: string) => void }
-interface Step { n: number; doc: string; label: string; before: string; after: string }
-/** The changes of a file since it was opened. "saved" is the text in the folder. */
-interface Changes { saved: string; done: Step[]; undone: Step[] }
+interface Step { n: number; doc: string; label: string; /** Nothing if the file is new. */ before?: string; after: string }
+/** The changes of a file since it was opened. "saved" is the text in the folder; a new file has none before it is saved. */
+interface Changes { saved?: string; done: Step[]; undone: Step[] }
 
 export type Theme = 'system' | 'light' | 'dark';
 export type Mode = 'all' | 'focus' | 'hide';
@@ -121,8 +121,8 @@ export function createSession(platform: Platform) {
   }
 
   // ---- changes; every change is a new text of one file ----
-  function setText(path: string, text: string, next: Partial<Changes>) {
-    const p = project.value!, now = changes.value.get(path) ?? { saved: p.files.get(path)!.text!, done: [], undone: [] };
+  function setText(path: string, text: string | undefined, next: Partial<Changes>) {
+    const p = project.value!, now = changes.value.get(path) ?? { saved: p.files.get(path)?.text, done: [], undone: [] };
     changes.value = new Map(changes.value).set(path, { ...now, ...next });
     if (p.files.get(path)?.text !== text) show(withText(p, path, text));
   }
@@ -136,36 +136,49 @@ export function createSession(platform: Platform) {
       if (project.value?.files.get(edit.path)?.text !== before) return false;
       allowed.add(key);
     }
-    record(d, edit, before);
+    record(d, edit);
     return true;
   }
-  function record(d: Doc, edit: { path: string; text: string; label: string }, before: string) {
-    setText(edit.path, edit.text, { done: [...changes.value.get(edit.path)?.done ?? [], { n: ++steps, doc: d.id, label: edit.label, before, after: edit.text }], undone: [] });
+  function record(d: Doc, edit: { path: string; text: string; label: string; also?: FileEdit['also'] }) {
+    steps++;
+    for (const { path, text } of [...edit.also ?? [], edit]) setText(path, text, { done: [...changes.value.get(path)?.done ?? [], { n: steps, doc: d.id, label: edit.label, before: project.value!.files.get(path)?.text, after: text }], undone: [] });
   }
-  /** Changes a schema or an integration. The question, if there is one, comes first. */
+  /** Changes a schema or an integration, or makes a new file. The question, if there is one, comes first. */
   async function applyFile(d: Doc, edit: FileEdit): Promise<boolean> {
-    const before = project.value!.files.get(edit.path)!.text!;
+    const p = project.value!, before = p.files.get(edit.path)?.text;
     if (edit.text === before) return true;
     if (edit.question && await ask({ text: edit.question.text, items: edit.question.items }, edit.question.answer) === undefined) return false;
-    if (project.value?.files.get(edit.path)?.text !== before) return false;
-    record(d, edit, before);
+    // The answer can come after another change; the edit was made for what was there before it.
+    if (project.value !== p) return false;
+    record(d, edit);
     return true;
   }
   const pathsOf = (d?: Doc) => d?.kind === 'mapping' || d?.kind === 'schema' ? [d.path] : d?.kind === 'integration' ? [d.path, ...unitOf(d)?.mappingFiles.map(f => f.path) ?? []] : [];
-  // Undo works on the files of the document in front, so that nothing changes out of sight.
-  const last = (d: Doc | undefined, list: 'done' | 'undone') => pathsOf(d).flatMap(path => { const step = changes.value.get(path)?.[list].at(-1); return step ? [{ path, step }] : []; }).sort((a, b) => list === 'done' ? b.step.n - a.step.n : a.step.n - b.step.n)[0];
+  /** A new file that was saved stays: undo takes nothing out of the folder. */
+  const stays = (c: Changes, step: Step) => step.before === undefined && c.saved !== undefined;
+  /** The files that take part in a step. Nothing if one of them has a later change, which has to go first. */
+  function together(n: number, list: 'done' | 'undone') {
+    const all = [...changes.value].filter(([, c]) => c[list].some(s => s.n === n) && !(list === 'done' && stays(c, c[list].find(s => s.n === n)!)));
+    return all.every(([, c]) => c[list].at(-1)!.n === n) ? all.map(([path, c]) => ({ path, step: c[list].at(-1)! })) : [];
+  }
+  // Undo works on the files of the document in front, so that nothing changes out of sight. A step can have more files.
+  function last(d: Doc | undefined, list: 'done' | 'undone') {
+    const found = pathsOf(d).flatMap(path => { const c = changes.value.get(path), step = c?.[list].at(-1); return step && !(list === 'done' && stays(c!, step)) ? [step] : []; }).sort((a, b) => list === 'done' ? b.n - a.n : a.n - b.n)[0];
+    const files = found ? together(found.n, list) : [];
+    return files.length ? { step: found, files } : undefined;
+  }
   const active = computed(() => docs.tabs.find(d => d.id === docs.active));
   const nextUndo = computed(() => last(active.value, 'done')), nextRedo = computed(() => last(active.value, 'undone'));
   function undo() {
-    const x = nextUndo.value, c = x && changes.value.get(x.path)!;
+    const x = nextUndo.value;
     if (!x) return;
-    setText(x.path, x.step.before, { done: c!.done.slice(0, -1), undone: [...c!.undone, x.step] });
+    for (const { path, step } of x.files) { const c = changes.value.get(path)!; setText(path, step.before, { done: c.done.slice(0, -1), undone: [...c.undone, step] }); }
     told.value = `Undone: ${x.step.label}`;
   }
   function redo() {
-    const x = nextRedo.value, c = x && changes.value.get(x.path)!;
+    const x = nextRedo.value;
     if (!x) return;
-    setText(x.path, x.step.after, { done: [...c!.done, x.step], undone: c!.undone.slice(0, -1) });
+    for (const { path, step } of x.files) { const c = changes.value.get(path)!; setText(path, step.after, { done: [...c.done, step], undone: c.undone.slice(0, -1) }); }
     told.value = `Done again: ${x.step.label}`;
   }
   /** Writes all changed files. One that was changed by something else is not touched before the user decides. */
@@ -178,7 +191,7 @@ export function createSession(platform: Platform) {
         const text = project.value!.files.get(path)!.text!, result = await f.write(path, text, expected);
         if (result.done) { setText(path, project.value!.files.get(path)!.text!, { saved: text }); break; }
         const [mine, theirs] = ['Overwrite it with my version', 'Load it and lose my changes'];
-        const answer = await ask(`${path} ${result.found === undefined ? 'is no longer in the folder' : 'was changed by something else since it was opened'}. It was not saved.`, mine, ...result.found === undefined ? [] : [theirs]);
+        const answer = await ask(`${path} ${result.found === undefined ? 'is no longer in the folder' : expected === undefined ? 'is in the folder already' : 'was changed by something else since it was opened'}. It was not saved.`, mine, ...result.found === undefined ? [] : [theirs]);
         if (folder.value !== f || answer === undefined) return;
         if (answer === theirs) { setText(path, result.found!, { saved: result.found!, done: [], undone: [] }); break; }
         // Compared again, with what the user has just been told about.
@@ -192,6 +205,13 @@ export function createSession(platform: Platform) {
     const id = docId(kind, path, mapping);
     if (!docs.tabs.some(d => d.id === id)) docs.tabs.push({ id, kind, path, mapping });
     docs.active = id;
+  }
+  /** Makes a new file, or a new mapping in one, and opens it. */
+  async function create(kind: Kind, edit: FileEdit): Promise<boolean> {
+    const mapping = kind === 'mapping' ? edit.select : undefined;
+    if (!await applyFile({ id: docId(kind, edit.path, mapping), kind, path: edit.path, mapping }, edit)) return false;
+    openDoc(kind, edit.path, mapping);
+    return true;
   }
   function closeDoc(id: string) {
     const i = docs.tabs.findIndex(d => d.id === id);
@@ -322,7 +342,7 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, openDefinition, showPart, partsFilledBy, titleOf, resultOf,
+    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, create, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, openDefinition, showPart, partsFilledBy, titleOf, resultOf,
     active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,

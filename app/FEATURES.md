@@ -6,7 +6,7 @@ The application shows, checks and edits files. It never runs a mapping and never
 
 | Document | View | Edit |
 | --- | --- | --- |
-| Integration (`integration.json`) | Systems, calls, messages and what fills them | All of it, in an integration that exists already |
+| Integration (`integration.json`) | Systems, calls, messages and what fills them | All of it |
 | Mapping (`*.bmdl.json`) | Everything | Add copies and loops, and remove operations |
 | Schema (`*.udm.json`) | Everything | Fields, types, limits and definitions |
 | Example payload (other `.json`, `.xml`) | As text | No |
@@ -37,6 +37,18 @@ A project is a folder. The start screen offers:
 - **What is remembered:** open tabs, widths, open fields and views are kept in the browser, never in the project.
 
 In the trees, `*` means required, `@` an XML attribute, `S` sensitive, and `1/n` one of several options.
+
+## Creating integrations and mappings
+
+| To make | Use | What you say |
+| --- | --- | --- |
+| An integration | **New integration** in the list of integrations | Its name, the system that starts it, and its folder |
+| A mapping | **New mapping** in the list of mappings | Its name, its file, what it fills, and its inputs |
+| A mapping for a message part | **Filled by**: A mapping, and then **New mapping** | Its name, its file, and the message parts that it reads. It is assigned to the part at once. |
+
+- A mapping goes into a new file or into one that is there. It has no rules yet; they are made in the Mapping Editor.
+- Files are written when you save. A file that is in the folder already is never replaced without a question.
+- Undo takes a new file away until it is saved. The application never deletes a file from your folder.
 
 ## Exploring an integration
 
@@ -167,7 +179,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 - **Mappings:** functions, conditions, fixed values, rules in words, named values and reused mappings are shown, but have to be written in the file. The same goes for leaving a field out on purpose, accepting a warning, and creating a mapping.
 - **Schemas:** creating a file, changing the order of fields, and changing `oneOf` rules or lists of lists.
-- **Integrations:** creating an integration.
+- **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** OpenAPI, XSD and JSON Schema.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

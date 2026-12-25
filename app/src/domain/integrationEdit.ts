@@ -1,11 +1,12 @@
 import type { JSONPath } from 'jsonc-parser';
 import type { Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import { listed, many, Refusal, Text, words, type Change, type FileEdit } from './change';
+import { listed, many, Refusal, Text, type Change, type FileEdit } from './change';
 import { findingText } from './describe';
-import { added } from './edit';
+import { freeId, newMapping, refTo, type Typed } from './create';
+import { added, withText } from './edit';
 import type { BmdlDocument, DefinitionRef, FileRef, Fill, IntegrationDocument, Interface, Mapping, Message, PartRef, UdmDocument } from './formats';
 import { assignmentKey, callKey, IntegrationModel, partsOf, type Entity, type Of } from './integration';
-import { find, folderOf, mappingsOf, relative, Schemas, type Project, type Unit } from './project';
+import { find, folderOf, mappingsOf, Schemas, type Project, type Unit } from './project';
 import { calledBy, callsOf, callTitle, family, messageLabel, partLabel, partNames, type CallUse } from './workspace';
 
 // Changes to an integration file. The flow is never changed along with the systems: what it still uses cannot be
@@ -58,11 +59,7 @@ export class IntegrationEditor {
       throw e;
     }
   }
-  /** An ID that nothing in the project has, so that it can never be mistaken for something else. */
-  private freeId(kind: string, name: string): string {
-    const used = new Set([...this.project.files.values()].flatMap(f => /(^|\/)integration\.json$|\.(udm|bmdl)\.json$/.test(f.path) ? [...f.text?.matchAll(/"id"\s*:\s*"([^"]*)"/g) ?? []].map(m => m[1]) : [])), id = `${kind}_${words(name) || 'new'}`;
-    for (let n = 1; ; n++) if (!used.has(n > 1 ? `${id}_${n}` : id)) return n > 1 ? `${id}_${n}` : id;
-  }
+  private freeId(kind: string, name: string) { return freeId(this.project, kind, name); }
   private name(e: Entity) { return [this.model.title(e), ...e.kind === 'message' || e.kind === 'part' || e.kind === 'assignment' ? [`of ${e.face.name}`] : []].join(' '); }
   /** Adds to a list that may not be there yet. */
   private into(d: Text<IntegrationDocument>, at: JSONPath, key: string, list: unknown[] | undefined, value: unknown, order: string[]) {
@@ -170,7 +167,7 @@ export class IntegrationEditor {
       if (!from.listed) d.add(['schemas'], this.refTo(from));
     });
   }
-  private refTo(s: { path: string; doc: { id: string; version: string } }): FileRef { return { document: s.doc.id, version: s.doc.version, path: relative(folderOf(this.path), s.path) }; }
+  private refTo(s: { path: string; doc: { id: string; version: string } }) { return refTo(folderOf(this.path), s); }
   /** The listed schemas: the file that each one means, and the files that it could mean instead. */
   schemaList(): { ref: FileRef; file?: { path: string; doc: UdmDocument }; others: { path: string; doc: UdmDocument }[]; parts: number }[] {
     const parts = this.model.doc.systems.flatMap(s => s.interfaces ?? []).flatMap(i => [i.status, ...i.messages.flatMap(m => m.parts ?? [])]);
@@ -231,11 +228,11 @@ export class IntegrationEditor {
   }
   private about(e: Of<'assignment'>) { return `${this.model.title(e)} of ${describe(e.use)}`; }
   /** A mapping of the file at "path". A file that is not in the list of the integration is added there. */
-  setMapping(e: Of<'assignment'>, to: { path: string; mapping: string }): Change {
+  setMapping(e: Of<'assignment'>, to: { path: string; mapping: string; /** Where its inputs come from, when that is known. */ inputs?: Record<string, PartRef> }): Change {
     const file = this.mappingChoices().find(f => f.path === to.path), mapping = file?.doc.mappings.find(m => m.id === to.mapping), now = this.assignmentOf(e);
     if (!file || !mapping) return { refused: 'This mapping is no longer in the project' };
     // An origin stays when the new mapping has the same input: the same name and the same definition.
-    const kept = Object.entries(now.fill?.inputs ?? {}).filter(([name]) => {
+    const kept = to.inputs ? Object.entries(to.inputs) : Object.entries(now.fill?.inputs ?? {}).filter(([name]) => {
       const [a, b] = [now.mapping, mapping].map(m => m?.inputs.find(i => i.name === name)?.type);
       return a && b && a.document === b.document && a.definition === b.definition;
     });
@@ -243,7 +240,22 @@ export class IntegrationEditor {
       this.write(d, e, { part: e.part.id, mapping: mapping.id, ...kept.length && { inputs: Object.fromEntries(kept) } });
       if (!file.listed) this.into(d, [], 'mappingFiles', this.model.doc.mappingFiles, this.refTo(file), ORDER.document);
     });
-    return this.asking(made, `${this.about(e)}, will be filled by "${mapping.name ?? mapping.id}".`, this.lost(e, kept.map(([name]) => name)), 'Use this mapping', e);
+    return this.asking(made, `${this.about(e)}, will be filled by "${mapping.name ?? mapping.id}".`, this.lost(e, to.inputs ? [] : kept.map(([name]) => name)), 'Use this mapping', e);
+  }
+  /** The definition of a part, in the schema file that the integration uses. */
+  typeOf(part: { schema?: DefinitionRef }): Typed | undefined {
+    const file = part.schema && this.schemaList().find(s => s.ref.document === part.schema!.document)?.file;
+    return file?.doc.definitions.some(d => d.id === part.schema!.definition) ? { path: file.path, definition: part.schema!.definition } : undefined;
+  }
+  /** Makes a mapping for a part from the parts that it reads, and assigns it. Both files change in one step. */
+  addMapping(e: Of<'assignment'>, to: { name: string; file: string; inputs: { name: string; from?: PartRef }[] }): Change {
+    const parts = to.inputs.map(i => { const from = i.from && this.model.entity(assignmentKey(i.from)); return { name: i.name, type: from?.kind === 'assignment' ? this.typeOf(from.part) : undefined }; });
+    const made = newMapping(this.project, { name: to.name, file: to.file, output: this.typeOf(e.part), inputs: parts });
+    if ('refused' in made) return made;
+    const { path, text, select, label } = made.edit, next = new IntegrationEditor(withText(this.project, path, text), this.path), there = next.model.entity(e.key);
+    if (there?.kind !== 'assignment') return { refused: 'This part is no longer in the integration' };
+    const c = next.setMapping(there, { path, mapping: select!, inputs: Object.fromEntries(to.inputs.map(i => [i.name.trim(), i.from!])) });
+    return 'refused' in c ? c : { edit: { ...c.edit, label, select: e.key, also: [{ path, text }] } };
   }
   /** Where an input of the mapping comes from. Without an origin, it is not decided yet. */
   setOrigin(e: Of<'assignment'>, input: string, from: PartRef | undefined): Change {

@@ -20,8 +20,8 @@ export type Plan = { refused: string } | { options: { name: string; edit: Edit }
 export interface Place { project: Project; unit: Unit; /** Set for a mapping definition, which is shown without an integration. */ mapping?: string }
 interface Found { mapping: Mapping; path: string; doc: BmdlDocument }
 
-/** The project with another text for one file. */
-export const withText = (project: Project, path: string, text: string) => openProject([...project.files.values()].map(f => f.path === path ? { path, text } : f));
+/** The project with another text for one file, which can be new. Without a text, the file is taken away. */
+export const withText = (project: Project, path: string, text: string | undefined) => openProject([...[...project.files.values()].filter(f => f.path !== path), ...text === undefined ? [] : [{ path, text }]]);
 const sameUnit = (project: Project, unit: Unit) => project.units.find(u => u.folder === unit.folder && u.integration?.path === unit.integration?.path);
 
 /** The errors and the warnings about types that a change would add. */

@@ -1,9 +1,13 @@
 <script setup lang="ts">
-import { computed, reactive } from 'vue';
+import { computed, nextTick, reactive, ref, useTemplateRef, watch } from 'vue';
+import { newMapping } from '../../domain/create';
 import { fileName, folderOf, mappingsOf } from '../../domain/project';
 import type { TreeNode } from '../../domain/tree';
 import { docId, useSession, type Kind } from '../session';
+import { definitionOptions, fileOptions, inputName, typedOf } from '../integration/options';
+import NewMapping, { type MappingForm } from '../properties/NewMapping.vue';
 import TreePanel from '../tree/TreePanel.vue';
+import NewIntegration from './NewIntegration.vue';
 
 const session = useSession();
 const titles: Record<Kind, string> = { integration: 'Integrations', mapping: 'Mappings', schema: 'Schemas', payload: 'Example payloads' };
@@ -32,6 +36,19 @@ const groups = () => roots.value.filter(r => r.children).map(r => r.key);
 const expanded = reactive<Partial<Record<Kind, string[]>>>({});
 const open = computed({ get: () => expanded[kind.value] ?? groups(), set: v => { expanded[kind.value] = v; } });
 
+// ---- something new ----
+const adding = ref(false), addButton = useTemplateRef('addButton');
+watch(kind, () => { adding.value = false; });
+async function cancel() { adding.value = false; await nextTick(); addButton.value?.focus(); }
+const definitions = computed(() => definitionOptions(session.project.value?.schemas ?? [])), mappingFiles = computed(() => [...new Set(session.project.value?.units.flatMap(u => u.mappingFiles))]);
+const suggest = (value: string) => inputName(definitions.value.find(o => o.value === value)?.label);
+async function addMapping(form: MappingForm): Promise<string | undefined> {
+  const c = newMapping(session.project.value!, { name: form.name, file: form.file, output: typedOf(form.output), inputs: form.inputs.map(i => ({ name: i.name, type: typedOf(i.value) })) });
+  if ('refused' in c) return c.refused;
+  if (await session.create('mapping', c.edit)) adding.value = false;
+  return undefined;
+}
+
 function choose(node: TreeNode) {
   if (node.kind === 'group') return void (open.value = open.value.includes(node.key) ? open.value.filter(k => k !== node.key) : [...open.value, node.key]);
   const [k, path, mapping] = node.key.split(':');
@@ -40,11 +57,14 @@ function choose(node: TreeNode) {
 </script>
 <template>
   <section id="sidebar" class="explorer" :aria-label="titles[kind]">
-    <h2>{{ titles[kind] }}</h2>
-    <TreePanel :key="kind" v-model:expanded="open" :roots :label="titles[kind]" noun="files" :selected="session.docs.active" @select="choose" />
+    <NewIntegration v-if="adding && kind === 'integration'" @done="adding = false" @cancel="cancel" />
+    <NewMapping v-else-if="adding && kind === 'mapping'" folder="" :files="fileOptions(mappingFiles)" :sources="definitions" :targets="definitions" :suggest :add="addMapping" @cancel="cancel" />
+    <h2 v-show="!adding">{{ titles[kind] }}<button v-if="kind === 'integration' || kind === 'mapping'" ref="addButton" class="bordered" @click="adding = true">{{ kind === 'integration' ? 'New integration' : 'New mapping' }}</button></h2>
+    <TreePanel v-show="!adding" :key="kind" v-model:expanded="open" :roots :label="titles[kind]" noun="files" :selected="session.docs.active" @select="choose" />
   </section>
 </template>
 <style scoped>
 .explorer { display: flex; flex-direction: column; height: 100%; background: var(--chrome); }
-h2 { display: flex; align-items: center; height: var(--bar-height); padding: 0 var(--edge); flex: none; }
+.explorer h2 button { font-weight: normal; }
+.explorer > h2 { display: flex; align-items: center; justify-content: space-between; gap: 8px; height: var(--bar-height); padding: 0 var(--edge); flex: none; }
 </style>
