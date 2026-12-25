@@ -32,7 +32,7 @@ export function conditionText(c: Condition | undefined, names: Names, show = (o:
   return JSON.stringify(c);
 }
 
-const words: Record<string, string> = { onNoMatch: 'If nothing matches', onMultiple: 'If several match', onInvalid: 'If the value is invalid', onOutOfRange: 'If the position does not exist', when: 'Used when', what: 'Generates', table: 'Table', format: 'Format' };
+const words: Record<string, string> = { onNoMatch: 'If nothing matches', onMultiple: 'If several match', onInvalid: 'If the value is invalid', onOutOfRange: 'If the position does not exist', when: 'Used when', what: 'Generates', table: 'Table', format: 'Format', pattern: 'Pattern' };
 export const cases: Record<string, string> = { missing: 'missing', null: 'null', emptyString: 'an empty text', emptyList: 'an empty list' };
 const text = (v: unknown): string => typeof v === 'string' ? cases[v] ?? v : Array.isArray(v) && v.every(x => typeof x !== 'object') ? v.map(text).join(', ') : v && typeof v === 'object' && Object.values(v).every(x => typeof x !== 'object') ? Object.entries(v).map(([a, b]) => `${a} → ${b}`).join(', ') : JSON.stringify(v);
 

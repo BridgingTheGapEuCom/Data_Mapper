@@ -62,3 +62,13 @@ test('the domain does not know Vue, the browser or the platform', () => {
     expect(text, f).not.toMatch(/\b(window|document\.(query|get|create|body)|localStorage|navigator)\b/);
   }
 });
+
+test('a mapping that the integration beside it does not list is still checked', () => {
+  const folder = 'bmdl-draft/order-to-invoice', files = exampleFiles().filter(f => f.path.startsWith(`${folder}/`) && !f.path.endsWith('integration.json'));
+  const integration = { path: `${folder}/integration.json`, text: JSON.stringify({ integrationVersion: '0.1', id: 'int_a', version: '0.1', schemas: [], systems: [{ id: 'sys_a', name: 'A' }], flow: { startedBy: 'sys_a', calls: [] } }) };
+  const alone = openProject(files), both = openProject([...files, integration]), unit = both.units.find(u => !u.integration)!;
+  expect(checkUnit(both, unit)).toEqual(checkUnit(alone, alone.units[0]));
+  expect(checkUnit(both, unit).progress.size).toBe(2);
+  // The integration itself says nothing about it.
+  expect(checkUnit(both, both.units.find(u => u.integration)!).progress.size).toBe(1);
+});

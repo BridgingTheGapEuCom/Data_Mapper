@@ -43,7 +43,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Integration Editor, stage B | Calls, their relationships, and schema assignments | Built |
 | Integration Editor, stage C | Mapping assignments and the origin of their inputs | Built |
 | New files | Creating integrations, mappings and schemas | Built |
-| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Stage A in progress |
+| 2c. Write rules | Functions, conditions, named values and reuse; see its [plan](./PLAN_3.md) | Stage A built, stage B in progress |
 
 How phase 2a works, to be judged with the examples:
 
@@ -131,10 +131,20 @@ How new files work:
 - A mapping can be made for a message part. Then it gets the schema of that part as its output and the chosen message parts as its inputs, and is assigned. The two files change in one step and are undone together.
 - The path must work on every system, and must not be one that is left out when a folder is read.
 
+How phase 2c works, stage A:
+
+- `ruleEdit.ts` reads a rule into a draft, which the form changes, and writes the draft back. The file changes only when the draft is complete. Only what differs is written: every rule of the examples goes through the form without changing a byte.
+- The form is in the operation card. A rule that is there keeps its ID, its description, its accepted warnings and what the application does not know, also when it becomes another sort of rule. Only the notes of the old function go.
+- The functions and their inputs are a table in the checker, which the form uses too. The checker also says what can be read at a place (`scopes`), with the types, so the form has no rules of its own about that.
+- A rule that would add an error is not written, and the form gives the reason. A warning is shown after writing.
+- "Pick" puts the card out of the way until a field is chosen. A field that cannot be read there is refused, and the choice goes on.
+- Filling a field that was left out on purpose takes that entry away in the same step.
+- A mapping that the integration beside it does not list is checked like one without an integration.
+
 ## Known limits
 
 - Fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
-- New inputs of a mapping that is there and the entry for a field that is left out on purpose cannot be made in the GUI yet.
+- Conditions, named values, reused mappings, copies of several fields and new inputs of a mapping that is there cannot be written in the GUI yet. The description of such a rule cannot be changed there either.
 - An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.
 - The lanes of the overview have a fixed width.
 - The examples and imported copies can be changed to try things out, but not saved.

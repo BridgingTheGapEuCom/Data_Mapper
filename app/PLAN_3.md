@@ -1,6 +1,6 @@
 # Phase 2c: writing complete mapping rules
 
-**Status:** agreed. Stage A is being built.
+**Status:** agreed. Stage A is built, stage B is being built.
 
 ## Goal
 

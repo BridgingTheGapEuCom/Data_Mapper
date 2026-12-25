@@ -118,7 +118,22 @@ A condition is shown as one operation with its branches.
 
 - **Connect two fields** by dragging one onto the other. Or select one, choose **Map to another field**, and click the second or press Enter on it. The order does not matter.
 - **Two lists of objects** make a loop. Map the lists first, and then the fields inside them.
+- **Write a rule** for a selected field that nothing fills. **Filled with** says how: a copy of a field, a fixed value, a function, words, or left out on purpose with a reason. **Change this rule** in the card of a rule opens the same form.
+- **Accept…** beside a warning in a card records why it is right. **No longer accept** takes that back.
 - **Remove** an operation with the button in its card. The button says what goes with it.
+
+In the form, write part of a name to find a value that can be read there, or choose **Pick** and click the field in a schema. Escape ends picking without closing the form. The file changes only when the rule is complete.
+
+| Function | What it is for |
+| --- | --- |
+| `concat` | Joins texts |
+| `default` | A fallback, with the cases in which it is used |
+| `lookup` | Translates a value with a table |
+| `formatDate` | Writes a date with a pattern |
+| `toInteger`, `toString` | Change a text to a whole number, or a value to a text |
+| `multiply` | Multiplies numbers |
+| `itemAt` | Takes one item of a list by its position |
+| `generate` | A unique ID, the current date or time, or a random number |
 
 While you drag, a message says whether the fields can be connected, or why not. A mapping that would add an error is refused. One that only adds a warning is made, and the warning is shown. When a value can be read in several ways, the application asks which one you mean.
 
@@ -179,7 +194,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 ## Not possible yet
 
-- **Mappings:** functions, conditions, fixed values, rules in words, named values and reused mappings are shown, but have to be written in the file. The same goes for leaving a field out on purpose and accepting a warning.
+- **Mappings:** conditions, named values, reused mappings, copies of several fields, and functions that make lists (`find`, `filter`, `split`, `flatten`, `group`) are shown, but have to be written in the file. The same goes for adding an input to a mapping that is there.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** OpenAPI, XSD and JSON Schema.

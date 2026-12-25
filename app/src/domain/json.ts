@@ -36,6 +36,17 @@ export function cut(text: string, item: JSONPath): string {
   return text.slice(0, from) + text.slice(to);
 }
 
+/** Writes only what differs between two values. "at" leads to a property that is there. */
+export function update(text: string, at: JSONPath, old: unknown, next: unknown): string {
+  if (JSON.stringify(old) === JSON.stringify(next)) return text;
+  const plain = (x: unknown): x is Record<string, unknown> => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+  if (!plain(old) || !plain(next) || !Object.keys(old).length || !Object.keys(next).length) return put(text, at.slice(0, -1), at.at(-1) as string, next, []);
+  const keys = Object.keys(next);
+  for (const k of keys) text = Object.hasOwn(old, k) ? update(text, [...at, k], old[k], next[k]) : put(text, at, k, next[k], keys);
+  for (const k of Object.keys(old)) if (!Object.hasOwn(next, k)) text = cut(text, [...at, k]);
+  return text;
+}
+
 /** Sets a property of an object. A new one is written after those that come before it in "order". */
 export function put(text: string, at: JSONPath, key: string, value: unknown, order: string[]): string {
   const parent = nodeAt(text, at), all = parent.children!, name = (p: Node) => p.children![0].value as string, old = all.find(p => name(p) === key), step = stepOf(text), eol = eolOf(text);

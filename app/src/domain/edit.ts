@@ -3,7 +3,7 @@ import type { Finding } from '../../../mapping_rules_format/bmdl-draft/check-cor
 import { omissions } from './cells';
 import { words } from './change';
 import type { Relation } from './connections';
-import type { BmdlDocument, Mapping, Operation, Type } from './formats';
+import type { BmdlDocument, Mapping, Operation, PartRef, Type } from './formats';
 import { append, cut } from './json';
 import { lineage, type OperationList, type Scope } from './lineage';
 import { checkUnit, folderOf, mappingsOf, openProject, Schemas, type Project, type Unit } from './project';
@@ -18,7 +18,7 @@ export interface Edit { path: string; text: string; label: string; mapping: stri
 export type Plan = { refused: string } | { options: { name: string; edit: Edit }[] };
 
 export interface Place { project: Project; unit: Unit; /** Set for a mapping definition, which is shown without an integration. */ mapping?: string }
-interface Found { mapping: Mapping; path: string; doc: BmdlDocument }
+export interface Found { mapping: Mapping; path: string; doc: BmdlDocument }
 
 /** The project with another text for one file, which can be new. Without a text, the file is taken away. */
 export const withText = (project: Project, path: string, text: string | undefined) => openProject([...[...project.files.values()].filter(f => f.path !== path), ...text === undefined ? [] : [{ path, text }]]);
@@ -34,8 +34,8 @@ export function added(place: Place, edit: Pick<Edit, 'path' | 'text'>): { errors
 
 // ---- where an operation is in the file ----
 
-interface Spot { op: Operation; at: JSONPath; siblings: number; /** The "if" operations around it, up to the loop or mapping it is in. */ ifs: Spot[] }
-function spotOf(list: Operation[], id: string, at: JSONPath, ifs: Spot[] = []): Spot | undefined {
+export interface Spot { op: Operation; at: JSONPath; siblings: number; /** The "if" operations around it, up to the loop or mapping it is in. */ ifs: Spot[] }
+export function spotOf(list: Operation[], id: string, at: JSONPath, ifs: Spot[] = []): Spot | undefined {
   for (const [i, op] of list.entries()) {
     const spot: Spot = { op, at: [...at, i], siblings: list.length - 1, ifs };
     if (op.id === id) return spot;
@@ -48,12 +48,12 @@ function spotOf(list: Operation[], id: string, at: JSONPath, ifs: Spot[] = []): 
   }
   return undefined;
 }
-const operationsAt = (f: Found): JSONPath => ['mappings', f.doc.mappings.indexOf(f.mapping), 'operations'];
+export const operationsAt = (f: Found): JSONPath => ['mappings', f.doc.mappings.indexOf(f.mapping), 'operations'];
 
 // ---- types ----
 
-interface Look { list: boolean; object: boolean; builtin?: string; definition?: string }
-function look(type: Type | undefined, schemas: Schemas, seen: string[] = []): Look {
+export interface Look { list: boolean; object: boolean; builtin?: string; definition?: string }
+export function look(type: Type | undefined, schemas: Schemas, seen: string[] = []): Look {
   if (!type) return { list: false, object: false };
   if ('builtin' in type) return { list: false, object: false, builtin: type.builtin };
   if ('object' in type) return { list: false, object: true, definition: seen.at(-1) };
@@ -62,7 +62,7 @@ function look(type: Type | undefined, schemas: Schemas, seen: string[] = []): Lo
   return seen.includes(id) ? { list: false, object: false } : look(schemas.definition(id)?.type, schemas, [...seen, id]);
 }
 /** The type of every element on a path. */
-function types(type: Type, path: string[], schemas: Schemas): (Type | undefined)[] {
+export function types(type: Type, path: string[], schemas: Schemas): (Type | undefined)[] {
   const elements = (t: Type | undefined): { id: string; type: Type }[] => !t || 'builtin' in t ? [] : 'object' in t ? t.object.elements : 'array' in t ? elements(t.array.items) : elements(schemas.definition(t.ref.definition)?.type);
   let now: Type | undefined = type;
   return path.map(id => (now = elements(now).find(e => e.id === id)?.type));
@@ -72,24 +72,30 @@ function types(type: Type, path: string[], schemas: Schemas): (Type | undefined)
 
 interface Ends { found: Found; inputs: string[]; source: string[]; target: string[] }
 
-/** The mapping that fills the target part, and its inputs that come from the source part. */
-function ends({ project: _, unit, mapping }: Place, from: string, to: string): Ends | string {
-  const all = mappingsOf(unit), a = from.split('/'), b = to.split('/');
+/** The mapping that fills a part, and the path of the target in its output. In an integration, "bound" says where each input comes from. */
+export function goalOf({ unit, mapping }: Pick<Place, 'unit' | 'mapping'>, to: string): { found: Found; target: string[]; bound?: Record<string, PartRef> } | string {
+  const all = mappingsOf(unit), b = to.split('/');
   if (mapping !== undefined) {
     if (b[0] !== 'output') return 'Only fields of the output can be filled';
-    if (!a[0].startsWith('input:')) return 'The value has to come from an input';
     const found = all.find(m => m.mapping.id === mapping);
-    return found ? { found, inputs: [a[0].slice(6)], source: a.slice(1), target: b.slice(1) } : 'This mapping cannot be found';
+    return found ? { found, target: b.slice(1) } : 'This mapping cannot be found';
   }
   const calls = (function list(cs): NonNullable<Unit['integration']>['doc']['flow']['calls'] { return cs.flatMap(c => [c, ...list(c.calls ?? [])]); })(unit.integration?.doc.flow.calls ?? []);
   const fill = calls.find(c => c.id === b[0])?.fills?.find(f => f.part === b[1]);
   if (!fill) return 'No mapping fills this part of the message yet';
   if (fill.unchanged) return 'This part is passed on unchanged, so its fields have no mappings of their own';
   const found = all.find(m => m.mapping.id === fill.mapping);
-  if (!found) return 'The mapping of this part cannot be found';
-  const inputs = Object.entries(fill.inputs ?? {}).filter(([, s]) => s.call === a[0] && s.part === a[1]).map(([name]) => name);
+  return found ? { found, target: b.slice(2), bound: fill.inputs ?? {} } : 'The mapping of this part cannot be found';
+}
+/** The same with the inputs of that mapping that come from the source part. */
+export function ends(place: Place, from: string, to: string): Ends | string {
+  const goal = goalOf(place, to), a = from.split('/');
+  if (typeof goal === 'string') return goal;
+  const { found, target, bound } = goal;
+  if (!bound) return a[0].startsWith('input:') ? { found, inputs: [a[0].slice(6)], source: a.slice(1), target } : 'The value has to come from an input';
+  const inputs = Object.entries(bound).filter(([, s]) => s.call === a[0] && s.part === a[1]).map(([name]) => name);
   if (!inputs.length) return `This source is not an input of the mapping "${found.mapping.name ?? found.mapping.id}"`;
-  return { found, inputs, source: a.slice(2), target: b.slice(2) };
+  return { found, inputs, source: a.slice(2), target };
 }
 
 /** Everything in scope that is one field of an input, with its path there. Names inside a row are written "row.name". */
@@ -100,10 +106,13 @@ function reachable(scope: Scope, before = ''): { from: string; input: string; pa
   });
 }
 
-const starts = (long: string[], short: string[]) => short.every((x, i) => x === long[i]);
+export const starts = (long: string[], short: string[]) => short.every((x, i) => x === long[i]);
+
+/** The names through which a source field can be read, with the nearest one first. */
+export const waysTo = (scope: Scope, inputs: string[], source: string[]) => reachable(scope).filter(w => inputs.includes(w.input) && starts(source, w.path)).sort((x, y) => y.path.length - x.path.length);
 
 /** IDs are unique in everything that is checked together with this file. */
-function freeId(project: Project, path: string, name: string): string {
+export function freeId(project: Project, path: string, name: string): string {
   const used = new Set<unknown>();
   const visit = (x: unknown): void => { if (x && typeof x === 'object') { if ('id' in x) used.add(x.id); Object.values(x).forEach(visit); } };
   for (const u of project.units.filter(x => x.mappingFiles.some(f => f.path === path))) { visit(u.integration?.doc); u.mappingFiles.forEach(f => visit(f.doc)); }
@@ -117,26 +126,44 @@ function itemName(list: string, scope: Scope): string {
   for (let n = 1; ; n++) { const name = n > 1 ? `${one}${n}` : one; if (!Object.hasOwn(scope, name)) return name; }
 }
 
+/** Why this target cannot get a rule of its own, or nothing when it is free. */
+export function takenBy({ mapping, doc }: Found, target: string[], name: (id: string) => string): string | undefined {
+  const links = lineage(mapping, doc.mappings), last = name(target.at(-1)!);
+  const reused = links.find(l => l.kind === 'use' && l.operations.length && starts(target, l.target));
+  if (reused) {
+    const op = reused.operations.map(id => spotOf(mapping.operations, id, [])?.op.use).find(Boolean), other = doc.mappings.find(m => m.id === op?.mapping);
+    return `This is filled by the reused mapping "${other?.name ?? op?.mapping}". Open that mapping to change it`;
+  }
+  const filled = links.find(l => starts(target, l.target) && (l.kind !== 'forEach' || l.target.length === target.length));
+  if (filled) return `${name(filled.target.at(-1) ?? target.at(-1)!)} is already filled${filled.conditional ? ' in some cases' : ''}. Remove its mapping first`;
+  if (links.some(l => starts(l.target, target))) return `Fields inside ${last} are already filled`;
+  for (const [key, reason] of omissions({ mapping, others: doc.mappings }, 'output')) if (starts(target, key.split('/').slice(1))) return `${last} is left out on purpose: ${reason}`;
+  return undefined;
+}
+
+/** The innermost loop around a target, or the mapping itself. "depth" is the length of the path to it. */
+export function listAround({ mapping, doc }: Found, target: string[], schemas: Schemas, name: (id: string) => string): { list: OperationList; depth: number } | string {
+  const lists: OperationList[] = [], to = types(typeOf(mapping.output), target, schemas);
+  lineage(mapping, doc.mappings, l => lists.push(l));
+  const all = lists.filter(l => l.base.length < target.length && starts(target, l.base)), depth = Math.max(...all.map(l => l.base.length)), here = all.filter(l => l.base.length === depth);
+  const open = target.findIndex((_, i) => i >= depth && i < target.length - 1 && look(to[i], schemas).list);
+  if (open >= 0) return `${name(target.at(-1)!)} is inside the list ${name(target[open])}. Map a list to ${name(target[open])} first`;
+  return here.length > 1 ? `${name(target[depth - 1])} is filled by several loops, so it is not clear where this belongs` : { list: here[0], depth };
+}
+/** Where the operations of a list are in the file. */
+export const listAt = (found: Found, list: OperationList): JSONPath => list.loop ? [...spotOf(found.mapping.operations, list.loop, operationsAt(found))!.at, 'forEach', 'operations'] : operationsAt(found);
+
 /** Without "strict", the checker is not asked, which is fast enough while a field is being dragged. */
 export function connect(place: Place, a: string, b: string, strict = true): Plan {
   let e = ends(place, a, b);
   // The two fields can be chosen in any order.
   if (typeof e === 'string') { const turned = ends(place, b, a); if (typeof turned !== 'string') e = turned; }
   if (typeof e === 'string') return { refused: e };
-  const { found, inputs, source, target } = e, { mapping, doc, path } = found, { project } = place;
+  const { found, inputs, source, target } = e, { mapping, path } = found, { project } = place;
   if (!source.length || !target.length) return { refused: 'Choose a field, not a whole part' };
-  const schemas = new Schemas(project, mapping.schemas, folderOf(path)), names = schemas.names(), name = (id: string) => names.get(id) ?? id;
-  const lists: OperationList[] = [], links = lineage(mapping, doc.mappings, l => lists.push(l)), last = name(target.at(-1)!);
-
-  const reused = links.find(l => l.kind === 'use' && l.operations.length && starts(target, l.target));
-  if (reused) {
-    const op = reused.operations.map(id => spotOf(mapping.operations, id, [])?.op.use).find(Boolean), other = doc.mappings.find(m => m.id === op?.mapping);
-    return { refused: `This is filled by the reused mapping "${other?.name ?? op?.mapping}". Open that mapping to change it` };
-  }
-  const filled = links.find(l => starts(target, l.target) && (l.kind !== 'forEach' || l.target.length === target.length));
-  if (filled) return { refused: `${name(filled.target.at(-1) ?? target.at(-1)!)} is already filled${filled.conditional ? ' in some cases' : ''}. Remove its mapping first` };
-  if (links.some(l => starts(l.target, target))) return { refused: `Fields inside ${last} are already filled` };
-  for (const [key, reason] of omissions({ mapping, others: doc.mappings }, 'output')) if (starts(target, key.split('/').slice(1))) return { refused: `${last} is left out on purpose: ${reason}` };
+  const schemas = new Schemas(project, mapping.schemas, folderOf(path)), names = schemas.names(), name = (id: string) => names.get(id) ?? id, last = name(target.at(-1)!);
+  const taken = takenBy(found, target, name);
+  if (taken) return { refused: taken };
 
   const inputType = mapping.inputs.find(i => inputs.includes(i.name))?.type;
   const from = inputType ? types(typeOf(inputType), source, schemas) : [], to = types(typeOf(mapping.output), target, schemas);
@@ -148,15 +175,11 @@ export function connect(place: Place, a: string, b: string, strict = true): Plan
     if (S.object && !S.list && S.definition !== T.definition) return { refused: `${sourceName} and ${last} have different fields. Map the fields inside them` };
   }
 
-  // The innermost loop around the target, or the mapping itself.
-  const around = lists.filter(l => l.base.length < target.length && starts(target, l.base)), depth = Math.max(...around.map(l => l.base.length)), here = around.filter(l => l.base.length === depth);
-  const open = target.findIndex((_, i) => i >= depth && i < target.length - 1 && look(to[i], schemas).list);
-  if (open >= 0) return { refused: `${last} is inside the list ${name(target[open])}. Map a list to ${name(target[open])} first` };
-  if (here.length > 1) return { refused: `${name(target[depth - 1])} is filled by several loops, so it is not clear where this belongs` };
-
-  const [list] = here, at = list.loop ? [...spotOf(mapping.operations, list.loop, operationsAt(found))!.at, 'forEach', 'operations'] : operationsAt(found);
+  const around = listAround(found, target, schemas, name);
+  if (typeof around === 'string') return { refused: around };
+  const { list, depth } = around, at = listAt(found, list);
   const loop = S.list && S.object && S.definition !== T.definition, id = freeId(project, path, last), text = project.files.get(path)!.text!;
-  const ways = reachable(list.scope).filter(w => inputs.includes(w.input) && starts(source, w.path)).sort((x, y) => y.path.length - x.path.length);
+  const ways = waysTo(list.scope, inputs, source);
   const options = ways.map(w => {
     const rest = source.slice(w.path.length), value = { from: w.from, ...rest.length && { path: rest } }, goal = target.slice(depth);
     const op = loop ? { id, forEach: { source: value, as: itemName(sourceName, list.scope), target: goal, operations: [] } } : { id, map: { source: value, target: goal } };

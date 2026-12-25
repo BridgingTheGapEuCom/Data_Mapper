@@ -58,6 +58,33 @@ export const originsOf = (message, call, parent, siblings) => {
     : [[call, ['request']], ...(call.calls ?? []).map(e => [e, all])];
 };
 
+/** The checks that an operation can accept with a reason. */
+export const codes = ['typeMismatch', 'notAList', 'optionalToRequired', 'comparison', 'noMatch', 'literalValue'];
+/** When "default" uses its fallback. */
+export const fallbackCases = ['missing', 'null', 'emptyString', 'emptyList'];
+/** What "generate" can make, with its type. */
+export const generated = { uuid: 'string', currentDateTime: 'dateTime', currentDate: 'date', randomNumber: 'integer' };
+/**
+ * The functions. "inputs": the type is what a value has to fit, "many" takes a list of values, and "optional" can be
+ * left out. "needs": what else has to be there. "options": notes for the developer, which are not checked.
+ */
+export const functions = {
+  concat: { inputs: { values: { type: 'string', many: true } } },
+  default: { inputs: { value: {}, fallback: {} }, options: ['when'] },
+  lookup: { inputs: { value: { type: 'string' } }, options: ['table', 'onNoMatch'] },
+  formatDate: { inputs: { value: {} }, options: ['pattern', 'onInvalid'] },
+  toInteger: { inputs: { value: { type: 'string' } }, options: ['onInvalid'] },
+  toString: { inputs: { value: {} } },
+  multiply: { inputs: { values: { type: 'decimal', many: true } } },
+  itemAt: { inputs: { items: {}, index: { optional: true } }, options: ['onOutOfRange'] },
+  generate: { inputs: {}, needs: ['what'] },
+  split: { inputs: { value: { type: 'string' }, separator: { optional: true } } },
+  find: { inputs: { items: {} }, needs: ['as', 'where'], options: ['onNoMatch', 'onMultiple'] },
+  filter: { inputs: { items: {} }, needs: ['as', 'where'] },
+  flatten: { inputs: {}, needs: ['each'] },
+  group: { inputs: { items: {} }, needs: ['as', 'by'] },
+};
+
 export function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn }) {
   const findings = [];
   let current = null; // operation, mapping or call being checked: { id, accepted, used, at }
@@ -68,7 +95,6 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     if (!findings.some(f => f.rule === rule && f.message === message)) findings.push({ severity, rule, message, at: { ...current?.at, id, ...at } });
   };
   // Compatibility warnings carry a code, so the operation they belong to can accept them with a reason.
-  const codes = ['typeMismatch', 'notAList', 'optionalToRequired', 'comparison', 'noMatch', 'literalValue'];
   const warn = (code, message) => {
     // In a field copy, "current.field" is the target of the pair being checked, and an entry covers only the pair it names.
     const a = current?.accepted.find(x => x.check === code && (x.target === undefined || (current.field && show(x.target) === show(current.field))));
@@ -370,40 +396,40 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     const inputs = Object.fromEntries(Object.entries(f.inputs ?? {}).map(([k, o]) => [k, [o].flat().map(x => operand(x, scope))]));
     if ('instruction' in f || 'expression' in f) return null;
     need(f, ['function'], 'transform');
-    const expect = (k, t) => { need(inputs, [k], f.function); inputs[k].forEach(x => fits(x, t, `${where} (${f.function})`)); return inputs[k][0]; };
+    const expect = (k, t) => inputs[k].forEach(x => fits(x, t, `${where} (${f.function})`));
+    if (Object.hasOwn(functions, f.function)) {
+      const { inputs: wanted, needs = [] } = functions[f.function];
+      need(f, needs, f.function);
+      need(inputs, Object.keys(wanted).filter(k => !wanted[k].optional), f.function);
+      for (const [k, { type }] of Object.entries(wanted)) if (type) expect(k, { builtin: type });
+    }
     switch (f.function) {
-      case 'concat': expect('values', STR); return STR;
-      case 'split': expect('value', STR); return { array: { items: STR } };
-      case 'itemAt': need(inputs, ['items'], 'itemAt'); return itemType(inputs.items[0], 'itemAt input');
+      case 'concat': case 'lookup': case 'toString': return STR;
+      case 'split': return { array: { items: STR } };
+      case 'itemAt': return itemType(inputs.items[0], 'itemAt input');
       case 'default': {
-        need(inputs, ['value', 'fallback'], 'default');
-        const unknown = [f.when ?? []].flat().find(w => !['missing', 'null', 'emptyString', 'emptyList'].includes(w));
+        const unknown = [f.when ?? []].flat().find(w => !fallbackCases.includes(w));
         if (unknown !== undefined) stop('syntax', `default has unknown case "${unknown}"`);
         if (!f.when?.length) report('info', 'syntax', `${where}: fallback cases not specified`);
         const fallback = [f.inputs.fallback].flat()[0];
         if ('literal' in fallback) literalFits(fallback.literal, inputs.value[0], `${where} (default)`); else fits(inputs.fallback[0], inputs.value[0], `${where} (default)`);
         return inputs.value[0];
       }
-      case 'multiply': expect('values', { builtin: 'decimal' }); return inputs.values.some(x => !kind(x)) ? null : { builtin: inputs.values.every(x => kind(x) === 'integer') ? 'integer' : 'decimal' };
-      case 'toString': need(inputs, ['value'], 'toString'); return STR;
-      case 'lookup': expect('value', STR); return STR;
-      case 'formatDate': need(inputs, ['value'], 'formatDate'); if (!['dateTime', 'time'].includes(kind(inputs.value[0]))) expect('value', { builtin: 'date' }); return STR;
+      case 'multiply': return inputs.values.some(x => !kind(x)) ? null : { builtin: inputs.values.every(x => kind(x) === 'integer') ? 'integer' : 'decimal' };
+      case 'formatDate': if (!['dateTime', 'time'].includes(kind(inputs.value[0]))) expect('value', { builtin: 'date' }); return STR;
       case 'generate': {
-        need(f, ['what'], 'generate');
         if (f.inputs) stop('syntax', 'generate has no "inputs"');
-        const builtin = { uuid: 'string', currentDateTime: 'dateTime', currentDate: 'date', randomNumber: 'integer' }[f.what];
+        const builtin = generated[f.what];
         if (!builtin) report('info', 'syntax', `${where}: custom generated value "${f.what}"`);
         return builtin ? { builtin } : null;
       }
-      case 'toInteger': expect('value', STR); return { builtin: 'integer' };
+      case 'toInteger': return { builtin: 'integer' };
       case 'find': case 'filter': {
-        need(f, ['as', 'where'], f.function); need(inputs, ['items'], f.function);
         const item = itemType(inputs.items[0], `${f.function} input`);
         condition(f.where, define(scope, f.as, item));
         return f.function === 'find' ? item : inputs.items[0];
       }
       case 'flatten': {
-        need(f, ['each'], 'flatten');
         const row = {};
         let inner = scope;
         for (const e of f.each) {
@@ -418,7 +444,6 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         return { array: { items: { row } } };
       }
       case 'group': {
-        need(f, ['as', 'by'], 'group'); need(inputs, ['items'], 'group');
         if (!f.by.length) stop('syntax', 'group has an empty "by"');
         const item = itemType(inputs.items[0], 'group input'), inner = define(scope, f.as, item), row = {};
         for (const b of f.by) {
@@ -648,10 +673,13 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   }
 
   // ---- completeness, including "notMapped" ----
+  // What each mapping and each loop can read, by its ID: the type of every name. A row or a group has the types of its own names.
+  const scopes = new Map();
   const progress = new Map(), zero = () => ({ mapped: 0, some: 0, described: 0, missing: 0, skipped: 0 });
   let tally = zero(); // target fields of the mapping being checked
   function complete(owner, scope, target, stack) {
     scope = letValues(owner.let, scope);
+    scopes.set(current.id, { ...scope });
     const { all, sure, units, partial, described, loops, pairs, met, half } = operations(owner.operations, scope, target, stack);
     const skipped = [];
     for (const n of owner.notMapped ?? []) guard(() => {
@@ -911,5 +939,5 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     progress.set(doc.id, counts);
   }
   if (integration) guard(() => integrate(integration));
-  return Object.defineProperty(findings, 'progress', { value: progress });
+  return Object.defineProperties(findings, { progress: { value: progress }, scopes: { value: scopes } });
 }

@@ -128,13 +128,21 @@ export class Schemas {
   document(id: string) { return this.docs.find(d => d.id === id); }
 }
 
+/** The files as the checker has to see them. Mappings that the integration beside them does not list are checked without it. */
+function sourceFor(project: Project, unit: Unit): Source {
+  const { source } = project, beside = join(unit.folder, 'integration.json');
+  if (unit.integration || !source.exists(beside)) return source;
+  const own = new Set(unit.mappingFiles.map(f => fileName(f.path)));
+  return { parse: f => source.parse(f), exists: f => f !== beside && source.exists(f), list: f => f === unit.folder ? source.list(f).filter(x => x.name !== 'integration.json' && (!x.name.endsWith('.bmdl.json') || own.has(x.name))) : source.list(f) };
+}
+
 export function checkUnit(project: Project, unit: Unit): Findings {
   try {
-    return check(open(unit.folder, project.source));
+    return check(open(unit.folder, sourceFor(project, unit)));
   } catch (e) {
     // The checker reports mistakes as findings; a file it cannot read at all ends the check.
     const finding: Finding = { severity: 'error', rule: 'syntax', message: `The check stopped: ${(e as Error).message}`, at: {} };
-    return Object.assign([finding], { progress: new Map() }) as Findings;
+    return Object.assign([finding], { progress: new Map(), scopes: new Map() }) as Findings;
   }
 }
 

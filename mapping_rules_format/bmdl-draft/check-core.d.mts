@@ -14,7 +14,15 @@ export interface Source {
   list(folder: string): { name: string; folder: boolean }[];
 }
 
-export type Findings = Finding[] & { progress: Map<string, Partial<Record<State, number>>> };
+/** A UDM type, the names inside a row or a group, or null when it is not known. */
+export type ValueType = { builtin: string } | { ref: { definition: string } } | { array: { items: ValueType } } | { object: { elements: { id: string; type: ValueType }[] } } | { row: Record<string, ValueType> } | null;
+/** "scopes" is what each mapping and each loop can read, by its ID. */
+export type Findings = Finding[] & { progress: Map<string, Partial<Record<State, number>>>; scopes: Map<string, Record<string, ValueType>> };
+export interface FunctionInfo { inputs: Record<string, { type?: string; many?: boolean; optional?: boolean }>; needs?: string[]; options?: string[] }
+export const functions: Record<string, FunctionInfo>;
+export const codes: string[];
+export const fallbackCases: string[];
+export const generated: Record<string, string>;
 export type Folder = { readonly dir: string };
 
 type Nested<C> = { calls?: C[] };

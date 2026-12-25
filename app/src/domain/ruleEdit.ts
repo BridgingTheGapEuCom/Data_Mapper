@@ -1,0 +1,318 @@
+import type { JSONPath } from 'jsonc-parser';
+import { functions, type Finding, type ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { refuse, Refusal } from './change';
+import type { Relation } from './connections';
+import { findingText } from './describe';
+import { added, ends, freeId, goalOf, listAround, listAt, look, operationsAt, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
+import type { Omission, Operand, Operation, Type } from './formats';
+import { append, cut, put, update } from './json';
+import { lineage, type OperationList } from './lineage';
+import { checkUnit, folderOf, Schemas } from './project';
+import { typeOf } from './tree';
+
+// A rule for one field, while it is being written. The form changes a draft; the file changes only when all of it is
+// there. What the application does not know in a rule stays in it, and what was not changed keeps its bytes.
+
+export type RuleKind = 'copy' | 'value' | 'function' | 'words' | 'omit';
+export interface Draft {
+  kind: RuleKind;
+  description: string;
+  /** For a copy. */
+  source?: Operand;
+  /** For a fixed value. */
+  literal?: unknown;
+  function: string;
+  /** What the function reads, by the name of its input. */
+  inputs: Record<string, (Operand | undefined)[]>;
+  /** The notes of the function, such as what happens when nothing matches. */
+  options: Record<string, unknown>;
+  table: { from: string; to: unknown }[];
+  /** In words, with what the text is about. */
+  text: string;
+  about: { name: string; value?: Operand }[];
+  /** For a field that is left out on purpose. */
+  reason: string;
+}
+
+/** What is known about the field that is filled. */
+export interface FieldInfo { builtin?: string; list: boolean; object: boolean; nullable: boolean; /** The only values that are allowed. */ values?: unknown[] }
+/** A value that can be read at a place. */
+export interface Readable { key: string; label: string; detail: string; operand: Operand }
+
+export interface RuleAt {
+  key: string;
+  found: Found;
+  list: OperationList;
+  /** Of a rule that is there. */
+  operation?: string;
+  /** The target, relative to the loop around it. */
+  goal: string[];
+  field: FieldInfo;
+  readable: Readable[];
+  names: Map<string, string>;
+  draft: Draft;
+}
+type Refused = { refused: string };
+
+/** The functions that make one value for a field. The others make lists and rows, which need a name. */
+export const ruleFunctions = ['concat', 'default', 'lookup', 'formatDate', 'toInteger', 'toString', 'multiply', 'itemAt', 'generate'];
+
+export const emptyDraft = (kind: RuleKind = 'copy'): Draft => ({ kind, description: '', function: '', inputs: {}, options: {}, table: [], text: '', about: [], reason: '' });
+const listOf = <T>(x: T | T[] | undefined): T[] => x === undefined ? [] : [x].flat() as T[];
+const isObject = (x: unknown): x is Record<string, unknown> => Boolean(x) && typeof x === 'object' && !Array.isArray(x);
+
+/** The draft of a rule that is there, or nothing when the form cannot show all of it. */
+export function draftOf(op: Operation): Draft | undefined {
+  const base = { ...emptyDraft(), description: op.description ?? '' }, { map, transform: t } = op;
+  if (map) return map.fields ? undefined : 'literal' in map.source ? { ...base, kind: 'value', literal: map.source.literal } : { ...base, source: map.source };
+  if (!t || t.expression !== undefined) return undefined;
+  if (t.instruction !== undefined) {
+    const about = Object.entries(t.inputs ?? {});
+    return about.some(([, v]) => Array.isArray(v)) ? undefined : { ...base, kind: 'words', text: t.instruction, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
+  }
+  if ('literal' in t) return { ...base, kind: 'value', literal: t.literal };
+  if (!t.function || !ruleFunctions.includes(t.function)) return undefined;
+  const all = t as unknown as Record<string, unknown>, { table, ...options } = Object.fromEntries(optionsOf(t.function).filter(k => all[k] !== undefined).map(k => [k, all[k]]));
+  if (table !== undefined && !isObject(table)) return undefined;
+  return { ...base, kind: 'function', function: t.function, inputs: Object.fromEntries(Object.entries(t.inputs ?? {}).map(([k, v]) => [k, listOf<Operand>(v)])), options, table: Object.entries(table ?? {}).map(([from, to]) => ({ from, to })) };
+}
+const optionsOf = (name: string) => [...functions[name]?.needs ?? [], ...functions[name]?.options ?? []];
+const KNOWN = new Set(['function', 'instruction', 'expression', 'literal', 'inputs', ...Object.keys(functions).flatMap(optionsOf)]);
+
+// ---- where a rule is ----
+
+function fieldInfo(found: Found, target: string[], schemas: Schemas): FieldInfo {
+  const all = types(typeOf(found.mapping.output), target, schemas), l = look(all.at(-1), schemas), outer = look(all.at(-2) ?? typeOf(found.mapping.output), schemas);
+  let values: unknown[] | undefined, type = all.at(-1);
+  for (const seen = new Set<string>(); type && 'ref' in type && !seen.has(type.ref.definition);) {
+    seen.add(type.ref.definition);
+    const d = schemas.definition(type.ref.definition);
+    const only = d?.constraints?.find(c => c.kind === 'enum')?.value;
+    if (Array.isArray(only)) values ??= only;
+    type = d?.type;
+  }
+  return { builtin: l.builtin, list: l.list, object: l.object, values, nullable: outer.definition ? elementsOf(schemas.definition(outer.definition)?.type, schemas).find(e => e.id === target.at(-1))?.nullable ?? false : false };
+}
+function elementsOf(type: Type | undefined, schemas: Schemas): { id: string; type: Type; nullable: boolean }[] {
+  for (const seen = new Set<string>(); type && 'ref' in type;) {
+    if (seen.has(type.ref.definition)) return [];
+    seen.add(type.ref.definition);
+    type = schemas.definition(type.ref.definition)?.type;
+  }
+  return type && 'object' in type ? type.object.elements : [];
+}
+
+/** Everything that can be read with these names. The types come from the checker, so that nothing is worked out twice. */
+function readableIn(scope: Record<string, ValueType> | undefined, schemas: Schemas, names: ReadonlyMap<string, string>): Readable[] {
+  const out: Readable[] = [];
+  function visit(type: ValueType, from: string, path: string[], seen: string[]) {
+    const row = type && 'row' in type ? type.row : undefined, rows = type && 'array' in type && type.array.items && 'row' in type.array.items, l = type && !row && !rows ? look(type as Type, schemas) : undefined;
+    out.push({ key: [from, ...path].join('/'), label: operandText({ from, path }, names), detail: row ? 'row' : rows ? 'list of rows' : !l ? '' : `${l.list ? 'list of ' : ''}${l.object ? 'object' : l.builtin ?? 'unknown'}`, operand: { from, ...path.length && { path } } });
+    if (row) { for (const [name, t] of Object.entries(row)) visit(t, `${from}.${name}`, path, seen); return; }
+    let now = type as Type | null;
+    // A definition that contains itself is followed once.
+    while (now && 'ref' in now) {
+      const id: string = now.ref.definition;
+      if (seen.includes(id)) return;
+      seen = [...seen, id];
+      now = schemas.definition(id)?.type ?? null;
+    }
+    if (now && 'object' in now) for (const e of now.object.elements) visit(e.type as ValueType, from, [...path, e.id], seen);
+  }
+  for (const [name, type] of Object.entries(scope ?? {})) visit(type, name, [], []);
+  return out;
+}
+/** "order.customer.name", as in the Mapping column. */
+export const operandText = (o: Operand, names: ReadonlyMap<string, string>) => 'literal' in o ? JSON.stringify(o.literal) : [o.from, ...(o.path ?? []).map(id => names.get(id) ?? id)].join('.');
+
+/** Where a field gets its rule: a new one, or with "relation" the one that is there. */
+export function ruleAt(place: Place, key: string, relation?: Relation): RuleAt | Refused {
+  const goal = goalOf(place, key);
+  if (typeof goal === 'string') return { refused: goal };
+  const { found, target } = goal, schemas = new Schemas(place.project, found.mapping.schemas, folderOf(found.path)), names = schemas.names(), name = (id: string) => names.get(id) ?? id;
+  const done = (list: OperationList, own: string[], draft: Draft, operation?: string): RuleAt => ({
+    key, found, list, operation, goal: own, names, draft, field: fieldInfo(found, target, schemas),
+    readable: readableIn(checkUnit(place.project, place.unit).scopes.get(list.loop ?? found.mapping.id), schemas, names),
+  });
+  if (relation) {
+    const id = relation.operations.at(-1), spot = id === undefined ? undefined : spotOf(found.mapping.operations, id, []);
+    if (!spot) return { refused: 'This rule belongs to a reused mapping. Open that mapping to change it' };
+    const draft = draftOf(spot.op), lists: OperationList[] = [];
+    if (!draft) return { refused: 'This sort of rule cannot be changed here yet' };
+    lineage(found.mapping, found.doc.mappings, l => lists.push(l));
+    const loop = relation.operations.findLast(o => o !== id && spotOf(found.mapping.operations, o, [])?.op.forEach);
+    return done(lists.find(l => l.loop === loop)!, spot.op.map?.target ?? spot.op.transform?.target ?? [], draft, id);
+  }
+  if (!target.length) return { refused: 'Choose a field, not a whole part' };
+  const left = omissionOf(found, target);
+  const taken = left ? undefined : takenBy(found, target, name), around = taken ? undefined : listAround(found, target, schemas, name);
+  if (taken || typeof around !== 'object') return { refused: taken ?? around as string };
+  return done(around.list, target.slice(around.depth), left ? { ...emptyDraft('omit'), reason: left.entry.reason } : emptyDraft());
+}
+
+/** The values that a field in a schema stands for here. Usually there is one. */
+export function readAs(place: Place, at: RuleAt, key: string): { options: { name: string; operand: Operand }[] } | Refused {
+  const e = ends(place, key, at.key);
+  if (typeof e === 'string') return { refused: e };
+  const ways = waysTo(at.list.scope, e.inputs, e.source), known = new Set(at.readable.map(r => r.key));
+  const options = ways.map(w => ({ length: w.path.length, operand: { from: w.from, ...e.source.length > w.path.length && { path: e.source.slice(w.path.length) } } })).filter(o => known.has([o.operand.from, ...o.operand.path ?? []].join('/')));
+  if (!options.length) return { refused: 'This field cannot be read here. If it is inside a list, a loop has to go through that list' };
+  return { options: options.filter(o => o.length === options[0].length).map(({ operand }) => ({ name: operandText(operand, at.names), operand })) };
+}
+
+// ---- writing ----
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+/** One value can be written with or without a list around it. It stays as it was. */
+const asBefore = (old: unknown, now: unknown[], many: boolean) => old !== undefined && same(listOf(old), now) ? old : many ? now : now[0];
+
+function calculationOf(d: Draft, old: Record<string, unknown> | undefined): Record<string, unknown> {
+  if (d.kind === 'value') return { literal: d.literal === undefined ? refuse('Write the value') : d.literal };
+  if (d.kind === 'words') {
+    if (!d.text.trim()) refuse('Write the rule');
+    const names = d.about.map(a => a.name.trim());
+    if (names.some(n => !n)) refuse('Give each value a name, so that the text can mention it');
+    if (new Set(names).size < names.length) refuse('Two values have the same name');
+    const inputs = Object.fromEntries(d.about.map((a, i) => [names[i], a.value ?? refuse(`Choose what "${names[i]}" is`)]));
+    return { instruction: d.text === old?.instruction ? d.text : d.text.trim(), ...(d.about.length || old?.inputs !== undefined) && { inputs } };
+  }
+  const f = functions[d.function] ?? refuse('Choose a function'), before = old?.function === d.function ? old : undefined, was = isObject(before?.inputs) ? before.inputs : {};
+  const inputs: Record<string, unknown> = {};
+  for (const [name, { many }] of Object.entries(f.inputs)) {
+    const values = d.inputs[name] ?? [];
+    if (!values.length || values.some(v => !v)) refuse(`Choose ${many ? 'each value' : `the ${inputLabels[name]?.toLowerCase() ?? name}`}`);
+    inputs[name] = asBefore(was[name], values, Boolean(many));
+  }
+  const options = { ...d.options };
+  if (f.options?.includes('table')) {
+    if (!d.table.length) refuse('Add at least one pair to the table');
+    if (d.table.some(r => !r.from.trim() || r.to === undefined || r.to === '')) refuse('Fill in both sides of each pair');
+    if (new Set(d.table.map(r => r.from)).size < d.table.length) refuse('The table has the same value twice on its left side');
+    options.table = Object.fromEntries(d.table.map(r => [r.from, r.to]));
+  }
+  if (f.options?.includes('pattern') && !options.pattern) refuse('Write the pattern');
+  if (f.needs?.includes('what') && !options.what) refuse('Choose what is generated');
+  if (Array.isArray(options.when)) options.when = options.when.length ? asBefore(before?.when, options.when, true) : undefined;
+  const rest = Object.fromEntries(Object.entries(was).filter(([k]) => !Object.hasOwn(f.inputs, k)));
+  return { function: d.function, ...Object.keys({ ...inputs, ...rest }).length && { inputs: { ...inputs, ...rest } }, ...Object.fromEntries(optionsOf(d.function).filter(k => options[k] !== undefined).map(k => [k, options[k]])) };
+}
+
+/** The operation that a draft describes. Properties keep the order that they had. */
+function operationOf(d: Draft, at: RuleAt, old: Operation | undefined, id: string): Operation {
+  const sorted = (before: object | undefined, now: Record<string, unknown>) => Object.fromEntries([...new Set([...Object.keys(before ?? {}).filter(k => k in now), ...Object.keys(now)])].map(k => [k, now[k]]));
+  const { map, transform, description: _, ...rest } = old ?? ({} as Partial<Operation>), target = map?.target ?? transform?.target ?? at.goal;
+  let body: Partial<Operation>;
+  if (d.kind === 'copy' || (d.kind === 'value' && map && 'literal' in map.source)) {
+    const source = d.kind === 'value' ? { ...map!.source, literal: d.literal } : d.source ?? refuse('Choose the field that is copied');
+    body = { map: sorted(map, { ...map, source, ...(map ? map.target : target.length) && { target } }) as unknown as Operation['map'] };
+  } else {
+    const before = transform as unknown as Record<string, unknown> | undefined, kept = Object.fromEntries(Object.entries(before ?? {}).filter(([k]) => !KNOWN.has(k)));
+    body = { transform: sorted(before, { ...calculationOf(d, before), target, ...kept }) as unknown as Operation['transform'] };
+  }
+  const description = d.description === old?.description ? d.description : d.description.trim() || undefined;
+  return sorted(old, { id, ...description !== undefined && { description }, ...body, ...rest }) as unknown as Operation;
+}
+
+export type Written = Refused | { edit: Edit; warnings: Finding[] };
+
+/** The checker decides: a rule that would add an error is not made, and the first reason is given. */
+function checked(place: Place, at: Pick<RuleAt, 'names'>, edit: Edit): Written {
+  const { errors, warnings } = added(place, edit);
+  return errors.length ? { refused: findingText(errors[0], at.names) } : { edit, warnings };
+}
+
+/** Writes the draft. "at" says where; the rule may have changed or gone since the form was opened. */
+export function writeRule(place: Place, at: RuleAt, d: Draft): Written {
+  const now = goalOf(place, at.key);
+  if (typeof now === 'string') return { refused: now };
+  const { found } = now, { path, mapping } = found, text = place.project.files.get(path)!.text!, field = at.names.get(at.goal.at(-1) ?? '') ?? 'the item';
+  const edit = (next: string, operation?: string): Edit => ({ path, mapping: mapping.id, operation, label: `${at.operation || at.draft.kind === 'omit' ? 'changing' : 'new'} rule for ${field}`, text: next });
+  try {
+    if (at.operation !== undefined) {
+      const spot = spotOf(mapping.operations, at.operation, operationsAt(found));
+      if (!spot) return { refused: 'This rule is not there any more' };
+      const next = operationOf(d, at, spot.op, at.operation);
+      return checked(place, at, edit(update(text, spot.at, spot.op, next), at.operation));
+    }
+    const left = omissionOf(found, now.target);
+    if (d.kind === 'omit') {
+      const reason = d.reason.trim() || refuse('Write the reason, so that the developer knows that it is on purpose');
+      if (left) return checked(place, at, edit(update(text, [...left.at, 'reason'], left.entry.reason, reason)));
+      const list = listAt(found, at.list).slice(0, -1), owner = at.list.loop ? spotOf(mapping.operations, at.list.loop, [])!.op.forEach! : mapping, entry: Omission = { target: at.goal, reason };
+      return checked(place, at, edit(owner.notMapped?.length ? append(text, [...list, 'notMapped'], entry) : put(text, list, 'notMapped', [entry], [...Object.keys(owner), 'notMapped'])));
+    }
+    const id = freeId(place.project, path, field), base = left ? withoutOmission(text, left) : text;
+    return checked(place, at, edit(append(base, listAt(found, at.list), operationOf(d, at, undefined, id)), id));
+  } catch (e) {
+    if (e instanceof Refusal) return { refused: e.message };
+    throw e;
+  }
+}
+
+// ---- leaving a field out ----
+
+interface Left { entry: Omission; at: JSONPath; alone: boolean }
+/** The entry that leaves exactly this field out, in this mapping itself. */
+function omissionOf(found: Found, target: string[]): Left | undefined {
+  const own = (list: Omission[] | undefined, base: string[], at: JSONPath): Left | undefined => {
+    const i = list?.findIndex(n => same([...base, ...n.target], target)) ?? -1;
+    return i < 0 ? undefined : { entry: list![i], at: [...at, 'notMapped', i], alone: list!.length === 1 };
+  };
+  const visit = (list: Operation[], base: string[]): Left | undefined => {
+    for (const op of list) {
+      const inner = op.forEach ? [...base, ...op.forEach.target] : base;
+      if (!starts(target, inner)) continue;
+      const hit = op.forEach ? own(op.forEach.notMapped, inner, [...spotOf(found.mapping.operations, op.id, operationsAt(found))!.at, 'forEach']) ?? visit(op.forEach.operations, inner)
+        : visit([...op.then ?? [], ...(op.elseIf ?? []).flatMap(b => b.then), ...op.else ?? []], base);
+      if (hit) return hit;
+    }
+    return undefined;
+  };
+  return own(found.mapping.notMapped, [], operationsAt(found).slice(0, -1)) ?? visit(found.mapping.operations, []);
+}
+const withoutOmission = (text: string, left: Left) => cut(text, left.alone ? left.at.slice(0, -1) : left.at);
+
+/** Whether a field is left out by an entry of its own, and the change that takes the entry away. */
+export function fillAgain(place: Place, key: string, title: string): Edit | undefined {
+  const goal = goalOf(place, key), left = typeof goal === 'string' ? undefined : omissionOf(goal.found, goal.target);
+  if (typeof goal === 'string' || !left) return undefined;
+  const { found } = goal;
+  return { path: found.path, mapping: found.mapping.id, label: `no longer leaving out ${title}`, text: withoutOmission(place.project.files.get(found.path)!.text!, left) };
+}
+
+// ---- accepting warnings ----
+
+export interface Accepted { check: string; target?: string[]; reason: string }
+/** The name of the check behind a warning that can be accepted. */
+export const checkOf = (f: Finding) => f.severity === 'warning' && f.at.operation ? / \[(\w+)\]$/.exec(f.message)?.[1] : undefined;
+
+function ruleOf(place: Place, relation: Relation) {
+  const found = goalOf(place, relation.target), id = relation.operations.at(-1);
+  const spot = typeof found === 'string' || id === undefined ? undefined : spotOf(found.found.mapping.operations, id, operationsAt(found.found));
+  if (!spot || typeof found === 'string') return undefined;
+  const { map } = spot.op;
+  // In a copy of several fields, an entry is about one pair.
+  const pair = map?.fields?.filter(f => relation.target.endsWith(`/${[...map.target ?? [], ...f.target].join('/')}`)).sort((a, b) => b.target.length - a.target.length)[0]?.target;
+  return { found: found.found, spot, pair, all: (spot.op as Operation & { accepted?: Accepted[] }).accepted ?? [] };
+}
+/** The warnings of a rule that were accepted, with their place in the list. Nothing for a rule of a reused mapping. */
+export function acceptedOf(place: Place, relation: Relation): { entry: Accepted; index: number }[] | undefined {
+  const r = ruleOf(place, relation);
+  return r?.all.map((entry, index) => ({ entry, index })).filter(({ entry }) => !r.pair || !entry.target || same(entry.target, r.pair));
+}
+export function accept(place: Place, relation: Relation, f: Finding, reason: string, title: string): Written {
+  const r = ruleOf(place, relation), check = checkOf(f);
+  if (!r || !check) return { refused: 'This warning cannot be accepted here' };
+  if (!reason.trim()) return { refused: 'Write the reason, so that the developer sees it' };
+  const { found, spot, pair, all } = r, text = place.project.files.get(found.path)!.text!, entry: Accepted = { check, ...pair && { target: pair }, reason: reason.trim() };
+  const next = all.length ? append(text, [...spot.at, 'accepted'], entry) : put(text, spot.at, 'accepted', [entry], [...Object.keys(spot.op), 'accepted']);
+  return checked(place, { names: new Map() }, { path: found.path, mapping: found.mapping.id, operation: spot.op.id, label: `accepting a warning for ${title}`, text: next });
+}
+export function acceptNoMore(place: Place, relation: Relation, index: number, title: string): Edit | undefined {
+  const r = ruleOf(place, relation);
+  if (!r?.all[index]) return undefined;
+  const at = [...r.spot.at, 'accepted'];
+  return { path: r.found.path, mapping: r.found.mapping.id, operation: r.spot.op.id, label: `no longer accepting a warning for ${title}`, text: cut(place.project.files.get(r.found.path)!.text!, r.all.length > 1 ? [...at, index] : at) };
+}
+
+export const inputLabels: Record<string, string> = { value: 'Value', values: 'Value', fallback: 'Fallback', items: 'List', index: 'Position' };
