@@ -1,6 +1,6 @@
 # Import and export of schemas: design
 
-**This document has two parts.** Part 1 is the conversion between formats, which is built. [Part 2](#part-2-keeping-the-original) is the new direction: an export in the format of the original keeps what UDM cannot say. Its approach is approved. [Phase A](#what-phase-a-has) is built and approved; the other phases are not built.
+**This document has two parts.** Part 1 is the conversion between formats, which is built. [Part 2](#part-2-keeping-the-original) is the new direction: an export in the format of the original keeps what UDM cannot say. Its approach is approved. [Phase A](#what-phase-a-has) is built and approved. [The first part of phase B](#what-phase-b-has) is built and waits for its review. The other phases are not built.
 
 **Status of part 1:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). All phases are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has), [what phase 3 has](#what-phase-3-has), [what phase 4 has](#what-phase-4-has) and [what phase 5 has](#what-phase-5-has).
 
@@ -744,13 +744,13 @@ All seven were approved on 2026-12-25.
 
 # Part 2: keeping the original
 
-**Status:** the approach was approved on 2026-12-25, with clarifications, which are worked in. The [open decisions](#27-decisions-for-part-2) wait for a review. Nothing of it is built. Part 1 describes what is built, and stays valid for conversions between formats.
+**Status:** the approach was approved on 2026-12-25, with clarifications, which are worked in. Phase A and the first part of phase B are built. Part 1 describes what is built, and stays valid for conversions between formats.
 
 ## 15. The new goal
 
 An architect imports a schema, changes it here, and exports an updated schema **in the same format**. What was not changed stays as it was, also if UDM cannot express it.
 
-| | Part 1, built | Part 2, only phase A is built |
+| | Part 1, built | Part 2, built for JSON Schema files |
 | --- | --- | --- |
 | Export in the format of the original | Made from UDM. What the import lost is missing | The original, with the changes of the architect |
 | Export in another format | Made from UDM | The same as today |
@@ -1108,7 +1108,7 @@ Export   (•) Updated original: XSD, 2 files
 - After a rename, an `xs:unique` rule had no effect any more. The XSD was valid.
 - `xmllint` accepted two XSDs that break a rule of the standard: two elements with one name but different types in one sequence, and a restriction that no longer fits its base.
 
-Also not guaranteed: that the original was correct; that systems which use the schema can work with the result; that an unknown keyword still makes sense after a change; the encoding of a changed file (it becomes UTF-8, and the report says so); the spacing of new text.
+Also not guaranteed: that the original was correct; that systems which use the schema can work with the result; that an unknown keyword still makes sense after a change; the spacing of new text.
 
 ### How an export is checked
 
@@ -1320,6 +1320,69 @@ Phase A was approved on 2026-12-25, with these additions.
 - Not tested with real files of a project, in Firefox or Safari, or with a real folder on a disk.
 - A field that was removed and added again with the same name counts as the same field.
 
+### What phase B has
+
+**The first part is built:** changes in UDM are written into the original JSON Schema, and what cannot be written is refused with its reason. **Not built yet:** decisions, which means that a conflict is solved from the report.
+
+| Part | What it does | Where |
+| --- | --- | --- |
+| Changes in the text | Small changes at exact places. The rest of the text is not touched | `jsonText.ts` |
+| Who owns a fact | Noted by the import while it reads. Not stored | `jsonRead.ts` |
+| What else depends on it | Everything that says something about a value: conditions, alternatives, other users, references | `jsonReach.ts` |
+| Plan | Each change becomes a change in the original, or gets a reason | `jsonUpdate.ts` |
+| Check | The result is read again before it can be saved | `update.ts` |
+| Export tab | "Only what changed", and a report with Conflict, Not possible and Updated, each with file and line | `ExportView.vue` |
+
+**What can be written**
+
+| Change | What happens |
+| --- | --- |
+| Rename a field | Its name, and `required`, `dependentRequired`, `dependentSchemas`, conditions and references that name it |
+| Add, remove a field | With everything in it. A new one comes after the field that it follows in UDM |
+| Type, required, null, limits, allowed values, description, default | At the place that says it. If several say it, at all that stand against the new value |
+| Rename, add, remove a definition | With all references, in all files |
+| Give a definition a name | It moves to the reusable ones, with everything that UDM does not know |
+
+**What is refused**
+
+| Case | Outcome |
+| --- | --- |
+| The same place is used by something else, which would change as well | Conflict, with the names |
+| A rule only makes sense for the old type, such as `multipleOf` for a text | Conflict |
+| A name fits `patternProperties`, or there is a rule for names | Conflict |
+| A condition or another rule names a field that goes | Conflict |
+| An alternative of `oneOf` or `anyOf` requires a field that goes, or that gets optional | Conflict |
+| The result could not be imported any more, such as a minimum above the maximum | Conflict |
+| `float`, attributes, and which fields belong together ("one of several") | Not possible |
+| A limit for only one use of a definition; a definition that loses its name | Not possible yet |
+| Any change in a YAML file | Not possible yet, it comes with OpenAPI |
+
+**Decided while building**
+
+- **All or nothing.** If one change is refused, no file is made. The report says which ones are no problem.
+- **`x-` keywords and examples are never changed.** The report says if one contains the old name.
+- **A change of a field inside of `oneOf` has a note:** exactly one alternative has to fit, so the architect should check it.
+- **UTF-16 stays UTF-16.** The design said that a changed file becomes UTF-8. That was not necessary.
+- **A file that a newer application reads in another way than the import did is refused.** It has to be connected again.
+
+**How it was tested**
+
+| Test | Result |
+| --- | --- |
+| One test for each kind of change, against the exact text that is expected | Only the expected signs are different |
+| A change and its opposite | Same bytes |
+| 1,200 random changes in random schemas, up to three at once, in each run. Once also 9,000 more | An independent validator gives the same answer for messages that have nothing to do with the change |
+| Damage of the result on purpose: a value, a space, and a wrong plan | Noticed, and nothing is given out |
+| 200 changes in 2,000 types | About one second |
+
+**What the random test found:** with `oneOf: [{ "required": ["a"] }, {}]`, removing `a` made both alternatives the same, so no message was allowed any more. The check of the application had not noticed, because UDM was right. This is a conflict now. It shows why reading the result again is not a proof.
+
+**Limits**
+
+- The messages of the random test do not contain the changed field, except for changes that must not matter. So it finds damage around a change. The change itself is checked by the import and by the tests with exact texts.
+- The random schemas are one file of draft 2020-12. Other drafts and several files have tests of their own, but only a few.
+- No real JSON Schema of a project was tried. The [open risks](#29-open-risks) ask for a few before phase B is complete.
+
 **Not part of part 2:** a full editor for XSD or OpenAPI; changing inheritance, choices or keys here; interfaces of an integration in an OpenAPI export; merging changes of several schemas into one original; downloads; checking whether a change breaks other systems.
 
 ## 27. Decisions for part 2
@@ -1393,7 +1456,7 @@ Tested outside of the project, with small programs for the changes. Each result 
 | Two elements with one name, and only one gets another type | Forbidden by XSD | Conflict: both, or cancel |
 | Paths in keys with `//`, `*` or alternatives (`\|`) | It is not certain which elements are meant | Conflict |
 | XSD with entities of its own (`<!ENTITY`) | What is read is not what is in the text | Refused at the import, as today |
-| Text in another encoding | New signs may not exist in it | The file becomes UTF-8, and its first line is corrected |
+| Text in another encoding | New signs may not exist in it | UTF-8 and UTF-16 stay what they are, for JSON. Others only exist in XSD: the file becomes UTF-8, and its first line is corrected |
 | `x-` keywords and texts that contain a name | Nobody can know what is meant | Not touched, with a note |
 | Changes in alternatives that became one object | UDM no longer knows which alternative is meant | Fields that are the same in all: updated. Otherwise unsupported |
 

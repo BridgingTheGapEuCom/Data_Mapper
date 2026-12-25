@@ -29,10 +29,11 @@ async function choose(page: Page, button: string, files: Parameters<ReturnType<P
 }
 const form = (page: Page) => page.locator('.document:not(.away)'), properties = (page: Page) => form(page).getByRole('group', { name: /^Properties of/ });
 const save = (page: Page) => form(page).getByRole('button', { name: 'Save a copy' });
-async function simple(page: Page, files: Parameters<typeof choose>[2] = path.join(samples, 'simple.json')) {
+async function simple(page: Page, files: Parameters<typeof choose>[2] = path.join(samples, 'simple.json'), confirm = false) {
   await open(page);
   await page.getByRole('button', { name: 'Import', exact: true }).click();
   await choose(page, 'Choose files', files);
+  if (confirm) await form(page).getByRole('checkbox', { name: /^I have seen/ }).check();
   await form(page).getByRole('button', { name: 'Import', exact: true }).click();
   await page.getByRole('button', { name: 'Save 3 files' }).click();
   await expect(page.locator('footer')).toContainText('Saved');
@@ -94,7 +95,7 @@ test('several files come back as one archive with their folders', async ({ page 
   expect(got).toEqual(Object.fromEntries(['orders.xsd', 'lines.xsd', 'common/types.xsd'].map(f => [f, fs.readFileSync(path.join(samples, 'orders-xsd', f)).toString('hex')])));
 });
 
-test('with changes, the original is refused with the reason, and nothing else takes its place', async ({ page }) => {
+test('a change is written into the original, and only there', async ({ page }) => {
   await simple(page);
   await page.getByRole('treeitem', { name: /^Customer/ }).press('ArrowRight');
   await page.getByRole('treeitem', { name: /^email/ }).click();
@@ -107,14 +108,53 @@ test('with changes, the original is refused with the reason, and nothing else ta
   await page.getByRole('tab', { name: /^simple/ }).click();
   await rename(page, 'email', 'mail');
   await page.getByRole('tab', { name: 'Export: simple' }).click();
-  await expect(save(page)).toBeDisabled();
-  await expect(page.getByRole('radio', { name: /^Updated original/ })).toBeChecked();
-  await expect(form(page).getByRole('region', { name: 'Report' })).toContainText('Customer / email: is called mail now');
-  await expect(form(page)).toContainText('Writing changes into the original is not possible yet');
-  await expect(page.getByRole('region', { name: 'Exported schema' })).toHaveCount(0);
+  const report = form(page).getByRole('region', { name: 'Report' }), changed = page.getByRole('region', { name: 'What changed' });
+  await expect(page.getByRole('radio', { name: 'Updated original: JSON Schema, 1 file, 1 changed' })).toBeChecked();
+  await expect(report).toContainText('1 change since the import · 1 updated');
+  await expect(report).toContainText('Customer / email: is called mail now');
+  await expect(changed).toContainText('"mail": { "type": "string" }');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  const file = await saved(page);
+  expect([file.name, file.bytes.toString()]).toEqual(['simple.json', fs.readFileSync(path.join(samples, 'simple.json'), 'utf8').replace('"email"', '"mail"')]);
+  await page.getByLabel('Show', { exact: true }).selectOption('simple.json (changed)');
+  await expect(page.getByRole('region', { name: 'Exported schema' })).toContainText('"mail"');
+  // Nothing was changed in the project itself: the original is still what it was.
+  await page.getByRole('tab', { name: /^simple/ }).click();
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  await page.getByRole('tab', { name: 'Export: simple' }).click();
+  await expect(report).toContainText('Nothing is changed');
+  await page.getByRole('tab', { name: /^simple/ }).click();
+  await rename(page, 'email', 'mail');
+  await page.getByRole('tab', { name: 'Export: simple' }).click();
   await page.getByRole('radio', { name: 'Another format' }).check();
   await expect(page.getByRole('region', { name: 'Exported schema' })).toContainText('"mail"');
+});
+
+test('a change that a rule of the original stands against is refused with the reason and the line, and nothing else takes its place', async ({ page }) => {
+  await simple(page, { name: 'simple.json', mimeType: 'application/json', buffer: Buffer.from('{\n  "$schema": "https://json-schema.org/draft/2020-12/schema",\n  "type": "object",\n  "properties": { "a": { "type": "string" }, "b": { "type": "string" } },\n  "patternProperties": { "^x-": { "type": "integer" } }\n}') }, true);
+  await page.getByRole('treeitem', { name: /^simple/ }).last().press('ArrowRight');
+  await rename(page, 'b', 'c');
+  await rename(page, 'a', 'x-a');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  const report = form(page).getByRole('region', { name: 'Report' });
+  await expect(report).toContainText('2 changes since the import · 1 conflict · 1 no problem');
+  await expect(report).toContainText('The original has rules for all names that fit "^x-" (simple.json, line 1)');
+  await expect(save(page)).toBeDisabled();
+  await expect(save(page)).toHaveAccessibleDescription('It cannot be exported: see the report');
+  await expect(page.getByRole('radio', { name: /^Updated original/ })).toBeChecked();
+  await expect(page.getByRole('region', { name: /^(Exported schema|What changed)$/ })).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  // With the keyboard to the field, and back with undo.
+  await report.getByRole('button', { name: /\/ a$/ }).press('Enter');
+  await expect(page.getByLabel('Name', { exact: true })).toHaveValue('x-a');
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  await page.getByRole('tab', { name: 'Export: simple' }).click();
+  await expect(save(page)).toBeEnabled();
+  const got = page.getByRole('region', { name: 'What changed' });
+  await got.focus();
+  await expect(got).toBeFocused();
+  await expect(got).toContainText('"c": { "type": "string" }');
 });
 
 test('an original that was changed in the folder is not used, and the reason is said', async ({ page }) => {

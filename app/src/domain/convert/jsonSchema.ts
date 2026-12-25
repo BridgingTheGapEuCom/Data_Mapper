@@ -41,7 +41,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked }:
     for (const k of ['description', ...REMARKS]) look.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false);
   }
   reader.run();
-  return { definitions: reader.definitions, origins: reader.origins };
+  return { definitions: reader.definitions, origins: reader.origins, owners: reader.owners };
 }
 
 export const jsonSchema: Adapter = {

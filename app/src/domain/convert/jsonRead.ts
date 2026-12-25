@@ -1,5 +1,5 @@
 import type { Definition, Element, ObjectType, Type } from '../formats';
-import { Origins } from './adapter';
+import { Origins, type Owners } from './adapter';
 import { fileName } from '../project';
 import { ABOUT, CANNOT, LISTS, means, NAMES, REFERENCES, REMARKS, RULES, says, type Draft, type Kind } from './jsonDrafts';
 import { fromJson } from './pattern';
@@ -41,6 +41,8 @@ function both(a: Set<Kind> | undefined, b: Set<Kind> | undefined): Set<Kind> | u
 const keyOf = (parts: Part[]): string => [...new Set(parts.map(p => p.mixed ? `(${p.mixed.map(keyOf).join('|')})` : `${p.place}#${p.pointer}`))].sort().join(' & ');
 /** All places that a value was read from. */
 const placesOf = (parts: Part[]): { file: string; pointer: string }[] => parts.flatMap(p => [...p.mixed ? p.mixed.flatMap(placesOf) : [{ file: p.place, pointer: p.pointer }], ...placesOf(p.also ?? [])]);
+/** The entries of a list, as a step that no name can be. */
+export const ITEM = '/~item';
 /** How often something can be copied into itself, before it is certain that this does not end. */
 const AGAIN = 3;
 
@@ -55,6 +57,13 @@ export const nameAt = (t: Target) => {
 export class Reader {
   readonly definitions: Definition[] = [];
   readonly origins = new Origins();
+  readonly owners: Owners = new Map();
+  /** Notes which schemas say something about a value, for changes in them. */
+  private own(w: Where, flat: Flat, other = w.copy) {
+    const all = this.owners.get(w.holder) ?? [];
+    for (const { part: p } of flat.looks) if (!all.some(o => o.file === p.place && o.pointer === p.pointer)) all.push({ file: p.place, pointer: p.pointer, ...other && { other } });
+    this.owners.set(w.holder, all);
+  }
   private readonly known = new Map<string, string>();
   private readonly names = new Set<string>();
   private readonly working = new Map<string, Working>();
@@ -303,7 +312,7 @@ export class Reader {
     const key = keyOf(parts), around = this.working.get(key);
     if (around?.flat && !where.copy) {
       if (!around.name) {
-        const wanted = steps(around.where.path).at(-1)!;
+        const wanted = steps(around.where.path.replaceAll(ITEM, ' item')).at(-1)!;
         around.name = this.free(wanted);
         this.report.note({ outcome: 'approximated', code: 'recursive', text: `It contains itself, so it becomes a definition called "${around.name}"`, significant: false, ...this.at(parts[0].mixed ? { place: this.sources.main, pointer: '' } : parts[0], around.where.label, around.where.udm) });
       }
@@ -320,6 +329,7 @@ export class Reader {
   private decide(parts: Part[], where: Where, own?: Working): Solved {
     const w = { ...where }, flat = this.flatten(parts, w), nullable = this.allowsNull(parts), { description } = flat;
     if (own) own.flat = flat;
+    this.own(w, flat);
     if (flat.ref) return { type: { ref: { definition: this.definition(flat.ref) } }, limits: new Map(), nullable: nullable ?? !this.kinds(parts, true), any: ((k = this.kinds(parts, true)) => !k || ALL.every(x => k.has(x)))(), description, default: this.defaultOf(flat) };
     const note = (outcome: 'approximated' | 'lost', code: string, text: string, significant = true) => this.report.note({ outcome, code, text, significant, ...this.at(parts.find(p => !p.mixed) ?? flat.looks[0]?.part ?? { place: this.sources.main, pointer: '' }, w.label, w.udm) });
     let kinds = both(this.kinds(parts, false), w.base);
@@ -502,14 +512,14 @@ export class Reader {
     }
     for (const k of known) items.push({ schema: undefined, place: this.sources.main, pointer: '', mixed: k.map(p => [p]) });
     for (const a of flat.alternatives) {
-      const all = a.options.map(o => { const f = this.flatten(o, { ...w, copy: true }); return this.shapeOfList(f); });
+      const all = a.options.map(o => { const f = this.flatten(o, { ...w, copy: true }); this.own(w, f, true); return this.shapeOfList(f); });
       const lists = all.map(x => x.items);
       min = Math.max(min ?? 0, Math.min(...all.map(x => x.min ?? 0))) || min;
       if (all.every(x => x.max !== undefined)) max = Math.min(max ?? Infinity, Math.max(...all.map(x => x.max!)));
       if (lists.every(l => l.length)) items.push(lists.every(l => l.length === lists[0].length && l.every((p, i) => this.alike(p, lists[0][i]))) ? { ...lists[0][0], also: lists.flat().slice(1) } : { schema: undefined, place: this.sources.main, pointer: '', mixed: lists });
       if (all.length > 1) this.report.note({ outcome: 'approximated', code: a.kind, text: `${a.kind === 'oneOf' ? 'Exactly one' : 'At least one'} of these has to fit: ${this.titles(a)}. Only what they have in common is kept.`, significant: true, ...a.place });
     }
-    const inner: Where = { ...w, path: `${w.path} item`, holder: `def ${w.path} item`, depth: this.deeper(w), name: undefined }, index = this.definitions.length, r = items.length ? this.solve(items, inner) : undefined;
+    const inner: Where = { ...w, path: w.path + ITEM, holder: `def ${w.path}${ITEM}`, depth: this.deeper(w), name: undefined }, index = this.definitions.length, r = items.length ? this.solve(items, inner) : undefined;
     if (r && r.nullable !== r.any) note('lost', 'null-in-list', `The entries of the list ${r.nullable ? 'can' : 'cannot'} be null. UDM can only say this about a field.`);
     if (r?.description !== undefined) note('lost', 'item-description', 'UDM has no description of the entries of a list', false);
     if (r?.default !== undefined) note('lost', 'type-default', 'UDM has a default only for a field', false);
@@ -606,6 +616,7 @@ export class Reader {
   private merge(f: Fields, a: OneOf, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void) {
     const all = a.options.map(o => {
       const x: Where = { ...w, copy: true }, flat = this.flatten(o, x), inner = this.fields(flat, x, note);
+      this.own(w, flat, true);
       this.withoutEffect(flat, 'object');
       this.unsupported(flat);
       this.defaultOf(flat);

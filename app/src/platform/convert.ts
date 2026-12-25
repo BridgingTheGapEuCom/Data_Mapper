@@ -1,5 +1,6 @@
 import type { ExportRequest, ImportAnswer, ImportRequest } from '../domain/convert/convert';
 import { LIMITS, type Conversion } from '../domain/convert/report';
+import type { UpdateAnswer, UpdateRequest } from '../domain/convert/update';
 import type { Request } from './convert.worker';
 
 /** Work in the background. When it is stopped, "done" is never answered. */
@@ -19,5 +20,6 @@ function run<T>(request: Request): Job<T> {
 }
 export const convert = {
   importSchema: (r: ImportRequest) => run<ImportAnswer>({ import: r }),
+  updateOriginal: (r: UpdateRequest) => run<UpdateAnswer>({ update: r }),
   exportSchema: (r: ExportRequest) => run<Conversion<string>>({ export: r }),
 };

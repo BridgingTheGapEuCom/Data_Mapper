@@ -73,7 +73,7 @@ export function readCompanion(value: unknown, doc: UdmDocument): Companion | { p
 }
 
 /** What the import gave, as it was. Texts that are only a checksum are taken from the schema, if they are the same. */
-function importedState(c: Companion, now: Map<string, Element>): Definition[] {
+export function importedState(c: Companion, now: Map<string, Element>): Definition[] {
   const description = (id: string, d: Words): string => { if (typeof d === 'string') return d; const x = now.get(id)?.description; return typeof x === 'string' && x.length > LONG && checksum(x) === d.sha256 ? x : '…'; };
   return Object.entries(c.imported).map(([id, { was: { type, composition, ...rest }, fields = {} }]) => ({
     id, ...rest,
@@ -83,7 +83,7 @@ function importedState(c: Companion, now: Map<string, Element>): Definition[] {
 
 /** Something that is different from what the import gave. "own" is only in UDM: no other format has it. */
 export interface Change { id: string; at: string; text: string; own?: boolean; /** It is not in the schema any more. */ gone?: boolean }
-const elementsOf = (all: Definition[]) => new Map(all.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e] as const) : []));
+export const elementsOf = (all: Definition[]) => new Map(all.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e] as const) : []));
 export function changesSince(c: Companion, doc: UdmDocument): Change[] {
   const now = elementsOf(doc.definitions), was = importedState(c, now), before = elementsOf(was), model = new SchemaModel(doc);
   const ids = (all: Definition[]) => new Set(all.flatMap(d => [d.id, ...'object' in d.type ? d.type.object.elements.map(e => e.id) : []])), there = ids(doc.definitions);

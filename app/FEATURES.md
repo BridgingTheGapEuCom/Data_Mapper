@@ -283,8 +283,16 @@ An import also writes a file `….source.json` beside the schema. It says where 
 
 | Way | Result |
 | --- | --- |
-| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. This works only while the schema is not changed: writing changes into the original is not possible yet |
+| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI and XSD, this works only while the schema is not changed |
 | **Another format** | A new file, made only from UDM, with the same kind of report as an import |
+
+**Updated original with changes** (JSON Schema in a `.json` file):
+
+- Only the places that you changed are different. Everything else stays letter for letter: other keywords, spaces, references. **Show** has "Only what changed" and each file.
+- **Updated** lists what was written. Below it are things to look at, such as an `x-` keyword that still contains an old name.
+- **Conflict** means that a rule of the original stands against the change, such as `multipleOf` for a text. **Not possible** means that the change cannot be written. Both say why, and in which line.
+- If one change cannot be written, no file is made. Take that change back or change it in the schema.
+- Before you can save it, the result is read again and compared with your schema.
 
 One never takes the place of the other. For **Another format**:
 
@@ -352,6 +360,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** writing the changes of a schema into its original, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
+- **Import and export:** writing changes into an original OpenAPI, XSD or YAML file, solving a conflict directly from the report, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

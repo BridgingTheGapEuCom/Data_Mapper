@@ -10,6 +10,7 @@ import { namespaceOf } from '../../domain/convert/xsd';
 import type { FormatId } from '../../domain/convert/adapter';
 import { isBlocked, type Conversion } from '../../domain/convert/report';
 import { fileName, folderOf, linksOf, originalsOf } from '../../domain/project';
+import type { Row, UpdateAnswer } from '../../domain/convert/update';
 import { useSession, type Doc } from '../session';
 import Icon from '../Icon.vue';
 import ConversionReport from './ConversionReport.vue';
@@ -52,14 +53,27 @@ const files = computed(() => {
 });
 /** What would have to be written into the original. What only UDM has does not. */
 const waiting = computed(() => link.value.state === 'connected' ? link.value.changes.filter(c => !c.own) : []), onlyUdm = computed(() => link.value.state === 'connected' ? link.value.changes.length - waiting.value.length : 0);
-const ready = computed(() => link.value.state === 'connected' && !waiting.value.length);
-const file = computed(() => { const f = files.value[shownFile.value] ?? files.value[0], all = f ? readable(f.bytes).split('\n') : []; return f && { text: all.slice(0, LINES).join('\n'), more: Math.max(0, all.length - LINES) }; });
-const why = computed(() => link.value.state === 'reading' ? 'Not ready yet' : link.value.state === 'apart' ? 'It is not connected with its original' : waiting.value.length ? 'Writing changes into the original is not possible yet' : '');
-const originalLabel = computed(() => { const of = adapters.find(a => a.id === schema.value?.doc.source?.format)?.label ?? 'original', n = originals.value.length; return `Updated original: ${of}, ${n} ${n === 1 ? 'file' : 'files'}`; });
+// The original with the changes is made in the background, and only while it is in front.
+const update = useWork<UpdateAnswer>(chosen);
+watch([() => session.project.value?.files.get(doc.path)?.text, files], () => {
+  const s = schema.value, l = link.value;
+  if (!s || l.state !== 'connected' || !waiting.value.length) { update.clear(); return; }
+  remake();
+}, { immediate: true });
+function remake() { const s = schema.value, l = link.value; if (s && l.state === 'connected') { shownFile.value = -1; update.start(() => platform.convert.updateOriginal({ doc: s.doc, companion: l.companion, files: files.value })); } }
+/** The files to save: the originals, or the originals with the changes. */
+const results = computed((): NonNullable<UpdateAnswer['files']> => link.value.state !== 'connected' ? [] : !waiting.value.length ? files.value : update.busy.value ? [] : update.answer.value?.files ?? []);
+const ready = computed(() => results.value.length > 0), changed = computed(() => results.value.filter(f => f.hunks));
+const pieces = computed(() => changed.value.flatMap(f => f.hunks!.map(h => ({ path: f.path, ...h }))));
+const groups = computed(() => { const rows = update.busy.value ? [] : update.answer.value?.rows ?? []; return ([['conflict', 'Conflict', 'a rule of the original stands against it'], ['unsupported', 'Not possible', 'it cannot be written into the original'], ['updated', ready.value ? 'Updated' : 'No problem', ready.value ? 'written into the original' : 'it could be written, but only together with the others']] as const).map(([state, title, about]) => ({ state, title, about, rows: rows.filter(r => r.state === state) })).filter(g => g.rows.length); });
+const linesOf = (r: Row['reasons'][number]) => r.file ? ` (${[r.file, ...r.line ? [`line ${r.line}`] : []].join(', ')})` : '';
+const file = computed(() => { const f = results.value[Math.max(0, shownFile.value)] ?? results.value[0], all = f ? readable(f.bytes).split('\n') : []; return f && { text: all.slice(0, LINES).join('\n'), more: Math.max(0, all.length - LINES) }; });
+const why = computed(() => link.value.state === 'reading' ? 'Not ready yet' : link.value.state === 'apart' ? 'It is not connected with its original' : !waiting.value.length ? '' : update.busy.value ? 'Not ready yet' : ready.value ? '' : 'It cannot be exported: see the report');
+const originalLabel = computed(() => { const of = adapters.find(a => a.id === schema.value?.doc.source?.format)?.label ?? 'original', n = originals.value.length; return `Updated original: ${of}, ${n} ${n === 1 ? 'file' : 'files'}${changed.value.length ? `, ${changed.value.length} changed` : ''}`; });
 const originalTarget = computed(() => { const d = schema.value?.doc; return files.value.length === 1 ? files.value[0].path : `${pathName(d?.name ?? '') || 'schema'}-${d?.version}.zip`; });
 function saveOriginal() {
   if (why.value) return;
-  platform.download(originalTarget.value, files.value.length === 1 ? files.value[0].bytes : zip(files.value));
+  platform.download(originalTarget.value, results.value.length === 1 ? results.value[0].bytes : zip(results.value));
   session.told.value = `${originalTarget.value} was given to the browser as a download`;
 }
 
@@ -83,8 +97,12 @@ function save() {
         <label><input v-model="way" type="radio" :name="`way-${doc.id}`" value="other" /> Another format</label>
       </fieldset>
       <template v-if="updating">
-        <div v-if="files.length > 1 && ready" class="line"><label for="export-file">Show</label><select id="export-file" v-model.number="shownFile"><option v-for="(f, i) in files" :key="f.path" :value="i">{{ f.path }}</option></select></div>
-        <p>All of the original, with everything that UDM cannot say.</p>
+        <div v-if="ready && (files.length > 1 || changed.length) || update.busy.value" class="line">
+          <template v-if="ready"><label for="export-file">Show</label><select id="export-file" v-model.number="shownFile"><option v-if="changed.length" :value="-1">Only what changed</option><option v-for="(f, i) in results" :key="f.path" :value="i">{{ f.path }}{{ f.hunks ? ' (changed)' : '' }}</option></select></template>
+          <template v-if="update.busy.value"><span class="muted" role="status">Writing the changes…</span><button class="bordered" @click="update.cancel()">Stop</button></template>
+        </div>
+        <p>All of the original, with everything that UDM cannot say. Only what you changed since the import is different.</p>
+        <p v-if="update.problem.value" role="alert"><span class="wrong">{{ update.problem.value }}</span> <button class="bordered" @click="remake">Try again</button></p>
       </template>
       <template v-else>
       <div class="line">
@@ -102,18 +120,28 @@ function save() {
     </section>
     <template v-if="updating">
       <div class="area text">
-        <pre v-if="file && ready" tabindex="0" role="region" aria-label="Exported schema">{{ file.text }}</pre>
+        <div v-if="ready && changed.length && shownFile < 0" class="pieces" tabindex="0" role="region" aria-label="What changed">
+          <section v-for="(h, i) in pieces.slice(0, 500)" :key="i" :aria-label="`${h.path}, line ${h.line}`"><h2>{{ h.path }}, line {{ h.line }}</h2>
+            <p v-for="(l, k) in h.old" :key="`o${k}`" class="old"><span class="hidden">Before: </span><span aria-hidden="true">− </span>{{ l }}</p><p v-for="(l, k) in h.now" :key="`n${k}`" class="now"><span class="hidden">Now: </span><span aria-hidden="true">+ </span>{{ l }}</p>
+          </section>
+          <p v-if="pieces.length > 500" class="muted">and {{ (pieces.length - 500).toLocaleString('en') }} more</p>
+        </div>
+        <pre v-else-if="file && ready" tabindex="0" role="region" aria-label="Exported schema">{{ file.text }}</pre>
         <p v-else class="muted none">{{ link.state === 'reading' ? 'Reading…' : 'There is no result to show' }}</p>
-        <p v-if="file && ready && file.more" class="muted more">{{ file.more.toLocaleString('en') }} more lines are not shown. The saved file is complete.</p>
+        <p v-if="file && ready && file.more && !(changed.length && shownFile < 0)" class="muted more">{{ file.more.toLocaleString('en') }} more lines are not shown. The saved file is complete.</p>
       </div>
       <section v-if="link.state !== 'reading'" class="told" aria-label="Report">
         <template v-if="link.state === 'connected'">
-          <h2>{{ ready ? 'Nothing is changed' : changesText(waiting) }}</h2>
-          <p v-if="ready">{{ files.length === 1 ? 'The file is the original' : 'The files are the originals' }}, byte for byte.</p>
+          <h2>{{ waiting.length ? [changesText(waiting), ...groups.map(g => `${g.rows.length.toLocaleString('en')} ${g.title.toLowerCase()}`)].join(' · ') : 'Nothing is changed' }}</h2>
+          <p v-if="!waiting.length">{{ files.length === 1 ? 'The file is the original' : 'The files are the originals' }}, byte for byte.</p>
           <template v-else>
-            <p class="warn">The application cannot write changes into the original yet. Nothing else is made instead. To export the schema with its changes, choose "Another format".</p>
-            <details :open="waiting.length <= 20 || undefined"><summary><Icon name="chevron" /><strong>Waiting: {{ waiting.length.toLocaleString('en') }}</strong></summary>
-              <ul><li v-for="(c, i) in waiting.slice(0, 200)" :key="i"><button v-if="!c.gone" class="link" @click="session.openDefinition(doc.path, c.id)">{{ c.at }}</button><template v-else>{{ c.at }}</template>: {{ c.text }}</li><li v-if="waiting.length > 200" class="muted">and {{ (waiting.length - 200).toLocaleString('en') }} more</li></ul>
+            <p v-if="!update.busy.value && update.answer.value?.problem" class="warn">{{ update.answer.value.problem }}</p>
+            <p v-if="!update.busy.value && update.answer.value && !ready">No file is made while one of the changes cannot be written. Take it back or change it in the schema, or choose "Another format".</p>
+            <p v-if="ready" class="muted">The result was read again: it gives this schema, and all other parts are as they were.</p>
+            <details v-for="g in groups" :key="g.state" :open="g.state !== 'updated' || g.rows.length <= 20 || undefined"><summary><Icon name="chevron" /><strong :class="{ [g.state]: true }">{{ g.title }}: {{ g.rows.length.toLocaleString('en') }}</strong><span class="muted">{{ g.about }}</span></summary>
+              <ul><li v-for="(c, i) in g.rows.slice(0, 200)" :key="i"><button v-if="!c.gone && c.id" class="link" @click="session.openDefinition(doc.path, c.id)">{{ c.at }}</button><template v-else>{{ c.at }}</template>: {{ c.text }}
+                <ul v-if="c.reasons.length && !update.answer.value?.problem || c.notes.length"><template v-if="!update.answer.value?.problem"><li v-for="(r, k) in c.reasons" :key="k">{{ r.text }}{{ linesOf(r) }}<template v-if="r.also">: {{ r.also.slice(0, 5).join(', ') }}{{ r.also.length > 5 ? ` and ${(r.also.length - 5).toLocaleString('en')} more` : '' }}</template></li></template><li v-for="n in c.notes" :key="n" class="muted">{{ n }}</li></ul>
+              </li><li v-if="g.rows.length > 200" class="muted">and {{ (g.rows.length - 200).toLocaleString('en') }} more</li></ul>
             </details>
           </template>
           <p v-if="onlyUdm" class="muted">{{ onlyUdm.toLocaleString('en') }} {{ onlyUdm === 1 ? 'change is' : 'changes are' }} only in UDM, such as "sensitive". No other format has {{ onlyUdm === 1 ? 'it' : 'them' }}, so the file does not contain {{ onlyUdm === 1 ? 'it' : 'them' }}.</p>
@@ -149,7 +177,13 @@ function save() {
 .ways { display: flex; flex-wrap: wrap; gap: 4px 20px; border: 0; padding: 0; margin: 0; }
 .ways label { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-height); }
 .told { overflow: auto; flex: 0 1 auto; min-height: 80px; max-height: 45%; padding: 8px var(--edge); border-top: 1px solid var(--line); background: var(--panel); }
-.warn { color: var(--warning); }
+.warn, .unsupported { color: var(--warning); }
+.conflict { color: var(--error); }
+.pieces { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
+.pieces h2 { margin: 0 0 2px; font-size: var(--text-small); font-weight: 600; }
+.pieces section { margin-bottom: 12px; }
+.pieces .old, .pieces .now { margin: 0; font: var(--text-small)/1.5 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pieces .old { color: var(--muted); }
 .options { display: grid; gap: 6px; padding: 8px var(--edge); border-bottom: 1px solid var(--line); flex: none; }
 .pair { display: flex; align-items: center; gap: 8px; }
 .pair input { width: 320px; min-width: 0; }

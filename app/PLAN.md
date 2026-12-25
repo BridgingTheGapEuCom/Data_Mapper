@@ -55,9 +55,10 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Import and export, phase 3 | Import of OpenAPI 2.0, 3.0 and 3.1, with interfaces for an integration | Built |
 | Import and export, phase 4 | Import of XSD, in one or several files | Built |
 | Import and export, phase 5 | Export of OpenAPI 3.1 and XSD | Built |
-| Import and export, part 2 | **Updated original:** an imported schema is exported in its own format, by small changes in the text of the original. See [part 2 of the design](./PLAN_5_DESIGN.md#part-2-keeping-the-original) | The approach is approved. Phase A is built |
+| Import and export, part 2 | **Updated original:** an imported schema is exported in its own format, by small changes in the text of the original. See [part 2 of the design](./PLAN_5_DESIGN.md#part-2-keeping-the-original) | Built for JSON Schema files, except for the decisions |
 | Part 2, phase A | Companion file, imported state, links, finding changes, export without changes | Built and approved, see [what it has](./PLAN_5_DESIGN.md#what-phase-a-has) |
-| Part 2, phases B to F | JSON Schema; properties of the original; OpenAPI; XSD; newer versions and other formats | Designed. Each one waits for the review of the one before |
+| Part 2, phase B, first part | JSON Schema: changes in UDM are written into the original, or refused with a reason | Built, waits for its review, see [what it has](./PLAN_5_DESIGN.md#what-phase-b-has) |
+| Part 2, rest of B, and C to F | Solving a conflict from the report; properties of the original; OpenAPI; XSD; newer versions and other formats | Designed. Each one waits for the review of the one before |
 
 How phase 2a works, to be judged with the examples:
 

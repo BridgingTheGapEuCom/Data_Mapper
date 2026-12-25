@@ -1,0 +1,139 @@
+import type { Definition, Type } from '../formats';
+import type { Owners } from './adapter';
+import { LISTS, means, REFERENCES, RULES, visit } from './jsonDrafts';
+import { isObject, step, valueAt } from './read';
+import type { Sources } from './sources';
+
+// Everything in the files that says something about a value of UDM. An import only needs what it takes over. A change
+// also has to know the rest: conditions, alternatives that were not chosen, and things that were not imported.
+
+/** How a place is reached. "rule" always holds. The others hold only sometimes, or nobody knows. */
+export type How = 'rule' | 'alternative' | 'condition' | 'foreign';
+const HOW: How[] = ['rule', 'alternative', 'condition', 'foreign'];
+const worse = (a: How, b: How) => HOW[Math.max(HOW.indexOf(a), HOW.indexOf(b))];
+export interface Spot { file: string; pointer: string; how: How; /** It is inside of an alternative: if this gets less strict, another one can fit too. */ one?: 'oneOf' | 'anyOf' }
+export const spotKey = (s: { file: string; pointer: string }) => `${s.file}#${s.pointer}`;
+
+/** A type without the definitions that have no name: they are only a way to write it. */
+export interface Shape { form: 'builtin' | 'ref' | 'list' | 'object' | 'none'; builtin?: string; ref?: string; items?: Type; object?: Definition; limits: Map<string, unknown>; /** The definitions without a name on the way. */ made: string[] }
+export function shapeOf(all: Map<string, Definition>, t: Type | undefined, self?: Definition): Shape {
+  const s: Shape = { form: 'none', limits: new Map(), made: [] };
+  let d = self, type = self ? self.type : t;
+  for (;;) {
+    for (const c of d?.constraints ?? []) if (!s.limits.has(c.kind)) s.limits.set(c.kind, c.value);
+    if (d && d !== self) s.made.push(d.id);
+    if (!type) return s;
+    if ('builtin' in type) return { ...s, form: 'builtin', builtin: type.builtin };
+    if ('array' in type) { for (const k of ['minItems', 'maxItems'] as const) if (type.array[k] !== undefined) s.limits.set(k, type.array[k]); return { ...s, form: 'list', items: type.array.items }; }
+    if ('object' in type) return { ...s, form: 'object', object: d };
+    const next = all.get(type.ref.definition);
+    if (!next || next.name || s.made.includes(next.id) || next === self) return { ...s, form: 'ref', ref: type.ref.definition };
+    d = next; type = next.type;
+  }
+}
+
+export interface Reference { file: string; /** The schema that has it. */ at: string; key: string; text: string; target?: { file: string; pointer: string } }
+const onlyRefers = (v: unknown) => isObject(v) && typeof v.$ref === 'string' && !Object.keys(v).some(k => k !== '$ref' && RULES.has(k));
+
+export class Reach {
+  readonly shapes = new Map<string, Shape>();
+  private readonly spots = new Map<string, Map<string, Spot>>();
+  private readonly users = new Map<string, Set<string>>();
+  readonly references: Reference[] = [];
+  /** What is used by something that was not imported, with the name of it. */
+  private readonly outside = new Map<string, { pointer: string; by: string }[]>();
+  constructor(private readonly sources: Sources, definitions: Definition[], readonly owners: Owners, private readonly home: (id: string) => { file: string; pointer: string } | undefined, private readonly picked: Record<string, number>) {
+    const all = new Map(definitions.map(d => [d.id, d]));
+    const shape = (value: string, s: Shape) => {
+      if (this.shapes.has(value)) return;
+      this.shapes.set(value, s);
+      if (s.form === 'list') shape(`${value} item`, shapeOf(all, s.items));
+      if (s.object && 'object' in s.object.type) for (const e of s.object.type.object.elements) shape(e.id, shapeOf(all, e.type));
+    };
+    for (const d of definitions) if (d.name) shape(d.id, shapeOf(all, undefined, d));
+    this.follow();
+    this.refer();
+  }
+  value(s: { file: string; pointer: string }) { return valueAt(this.sources.placed.get(s.file)!.parsed.value, s.pointer); }
+  of(value: string): Spot[] { return [...this.spots.get(value)?.values() ?? []]; }
+  /** The keywords that count there. */
+  rules(s: { file: string; pointer: string }): Record<string, unknown> {
+    const v = this.value(s), draft = this.draft(s);
+    return !isObject(v) ? {} : Object.fromEntries(Object.entries(v).filter(([k]) => means(k, draft) && (draft > 7 || typeof v.$ref !== 'string' || k === '$ref' || !RULES.has(k))));
+  }
+  draft(s: { file: string; pointer: string }) { return this.sources.areaOf(s.file, s.pointer).draft ?? 2020; }
+  private target(s: { file: string; pointer: string }, key: string, text: string) { try { const t = key === '$ref' ? this.sources.target(s.file, s.pointer, text) : this.sources.moving(s.file, s.pointer, text); return { file: t.place, pointer: t.pointer }; } catch { return undefined; } }
+
+  /** A field that only refers to a definition has its rules there. */
+  private real(value: string) { const s = this.shapes.get(value); return s?.form === 'ref' ? s.ref! : value; }
+
+  private follow() {
+    const open: [string, Spot][] = [];
+    const add = (value: string, file: string, pointer: string, how: How, one?: Spot['one']) => {
+      const spot: Spot = { file, pointer, how, one }, key = spotKey(spot), there = this.spots.get(value) ?? new Map<string, Spot>(), old = there.get(key);
+      // It can also be found again inside of an alternative.
+      if (old) { if (one && old.one !== one && old.one !== 'oneOf') { old.one = one; open.push([value, old]); } return; }
+      this.spots.set(value, there.set(key, spot));
+      this.users.set(key, (this.users.get(key) ?? new Set()).add(value));
+      open.push([value, spot]);
+    };
+    for (const [value, all] of this.owners) if (this.shapes.has(value)) for (const o of all) add(value, o.file, o.pointer, o.other ? 'alternative' : 'rule');
+    for (let x = open.shift(); x; x = open.shift()) {
+      const [value, spot] = x, s = this.rules(spot), shape = this.shapes.get(value)!, { file, pointer, how, one } = spot, here = (rest: string, h: How = 'rule', v = value, o = one) => add(v, file, pointer + rest, worse(how, h), o);
+      const list = (k: string) => Array.isArray(s[k]) ? s[k] as unknown[] : [], map = (k: string) => isObject(s[k]) ? Object.keys(s[k]) : [];
+      list('allOf').forEach((_, i) => here(`/allOf/${i}`));
+      for (const k of ['oneOf', 'anyOf']) {
+        const pick = this.picked[`${file}#${pointer}/${k}`], left = list(k).map((o, i) => ({ o, i })).filter(({ o }) => !isNull(o));
+        list(k).forEach((o, i) => here(`/${k}/${i}`, isNull(o) || left.length === 1 ? 'rule' : pick === undefined ? 'alternative' : left[pick]?.i === i ? 'rule' : 'foreign', value, left.length < 2 || one === 'oneOf' ? one : k as Spot['one']));
+      }
+      for (const k of ['not', 'if', 'then', 'else']) if (k in s) here(`/${k}`, 'condition');
+      for (const k of ['dependentSchemas', 'dependencies']) for (const n of map(k)) if (!Array.isArray((s[k] as Record<string, unknown>)[n])) here(`/${k}${step(n)}`, 'condition');
+      const to = this.real(value), at = to === value ? undefined : this.home(to);
+      for (const k of REFERENCES) if (typeof s[k] === 'string') { const t = this.target(spot, k, s[k]); if (t && !(at && spotKey(at) === spotKey(t))) add(value, t.file, t.pointer, how, one); }
+      if (to !== value && this.shapes.has(to)) add(to, file, pointer, how, one);
+      if (shape.object && 'object' in shape.object.type) for (const e of shape.object.type.object.elements) {
+        const own = isObject(s.properties) && Object.hasOwn(s.properties, e.name), patterns = map('patternProperties').filter(p => matches(p, e.name));
+        if (own) here(`/properties${step(e.name)}`, 'rule', e.id);
+        for (const p of patterns) here(`/patternProperties${step(p)}`, 'condition', e.id);
+        if (!own && !patterns.length) for (const k of ['additionalProperties', 'unevaluatedProperties']) if (map(k).length) here(`/${k}`, 'condition', e.id);
+      }
+      if (shape.form === 'list') {
+        const item = `${value} item`;
+        if (Array.isArray(s.items)) s.items.forEach((_, i) => here(`/items/${i}`, 'alternative', item)); else if ('items' in s) here('/items', 'rule', item);
+        list('prefixItems').forEach((_, i) => here(`/prefixItems/${i}`, 'alternative', item));
+        for (const k of ['additionalItems', 'unevaluatedItems', 'contains']) if (k in s) here(`/${k}`, 'condition', item);
+      }
+    }
+  }
+
+  /** The other things of UDM that come from the same place. */
+  shared(spot: { file: string; pointer: string }, value: string): string[] {
+    return [...this.users.get(spotKey(spot)) ?? []].filter(v => v !== value && this.real(value) !== v && this.real(v) !== value);
+  }
+
+  private refer() {
+    const seen = new Set(this.users.keys()), open: { file: string; pointer: string; by: string }[] = [];
+    for (const [file, { parsed }] of this.sources.placed) visit(parsed.value, (s, way) => {
+      const at = way.map(step).join('');
+      for (const key of REFERENCES) {
+        const text = s[key];
+        if (typeof text !== 'string') continue;
+        const target = this.target({ file, pointer: at }, key, text);
+        this.references.push({ file, at, key, text, target });
+        // The start of a file that only says where to start uses nothing.
+        if (target && !seen.has(`${file}#${at}`) && !(at === '' && onlyRefers(s))) open.push({ ...target, by: nameOf(file, way) });
+      }
+    });
+    for (let x = open.shift(); x; x = open.shift()) {
+      const { file, pointer, by } = x, all = this.outside.get(file) ?? [];
+      if (all.some(o => pointer === o.pointer || pointer.startsWith(`${o.pointer}/`))) continue;
+      this.outside.set(file, [...all, { pointer, by }]);
+      for (const r of this.references) if (r.file === file && (r.at === pointer || r.at.startsWith(`${pointer}/`)) && r.target) open.push({ ...r.target, by });
+    }
+  }
+  usedOutside(s: { file: string; pointer: string }): string | undefined { return this.outside.get(s.file)?.find(o => s.pointer === o.pointer || s.pointer.startsWith(`${o.pointer}/`))?.by; }
+}
+export const isNull = (o: unknown) => isObject(o) && (o.type === 'null' || ('const' in o && o.const === null) || (Array.isArray(o.enum) && o.enum.length === 1 && o.enum[0] === null));
+/** A pattern that cannot be read could fit everything. */
+export const matches = (pattern: string, name: string) => { try { return new RegExp(pattern, 'u').test(name); } catch { return true; } };
+function nameOf(file: string, way: string[]) { const i = way.findLastIndex(s => LISTS.includes(s)); return i >= 0 && way[i + 1] !== undefined ? way[i + 1] : way.length ? `${file} ${way.filter(s => s !== 'properties').slice(0, 3).join(' / ')}` : file; }
