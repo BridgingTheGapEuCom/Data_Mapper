@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import type { Element, Type, UdmDocument } from '../../src/domain/formats';
-import { openProject } from '../../src/domain/project';
+import { checkUnit, openProject } from '../../src/domain/project';
 import { checkSchema, copiesOf, SchemaModel } from '../../src/domain/schema';
 import { rows, type TreeNode } from '../../src/domain/tree';
 import { exampleFiles, frozenExamples } from './examples';
@@ -76,4 +76,12 @@ test('a finding leads to the field or definition, and only this schema is checke
 test('copies of the same version in other folders are found', () => {
   expect(copiesOf(project, 'bmdl-draft/customer-integration/schemas/system-customers.udm.json')).toEqual(['bmdl-draft/invoice-integration/schemas/system-crm-customers.udm.json']);
   expect(copiesOf(project, 'complex_example/order-batch.udm.json')).toEqual([]);
+});
+
+test('a schema beside an integration only has findings of its own', () => {
+  const [folder, path] = ['bmdl-draft/customer-integration', 'bmdl-draft/customer-integration/process-customers.udm.json'], files = exampleFiles().filter(f => f.path.startsWith(`${folder}/`) && !f.path.includes('/schemas/process-customers')), moved = exampleFiles().find(f => f.path === `${folder}/schemas/process-customers.udm.json`)!;
+  const broken = files.map(f => f.path === `${folder}/integration.json` ? { ...f, text: f.text!.replaceAll('schemas/process-customers.udm.json', 'process-customers.udm.json').replaceAll('"definition": "def_', '"definition": "gone_') } : f);
+  const project = openProject([...broken, { path, text: moved.text }]);
+  expect(checkUnit(project, project.units.find(u => u.folder === folder)!).some(f => f.severity === 'error')).toBe(true);
+  expect(checkSchema(project, path)).toEqual([]);
 });
