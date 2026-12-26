@@ -33,18 +33,19 @@ export function usedIn(project: Project, path: string): Map<string, SchemaUser[]
 }
 /** What the checker says about a schema and everything that uses it, before and after a change of it. */
 export interface Consequence { finding: Finding; name: string; path: string; mapping?: string }
+/** All findings about a schema and what uses it. The key is the same as long as the finding is. */
+export function findingsOf(p: Project, path: string): Map<string, Consequence> {
+  const id = p.schemas.find(s => s.path === path)?.doc.id, out = new Map<string, Consequence>(), add = (c: Consequence) => out.set([c.path, c.mapping, c.finding.severity, c.finding.rule, c.finding.message].join('\n'), c);
+  for (const finding of checkSchema(p, path)) add({ finding, path, name: p.schemas.find(s => s.path === path)?.doc.name ?? fileName(path) });
+  for (const unit of p.units) {
+    const uses = (refs: { document: string; version: string; path?: string }[], folder: string) => refs.some(r => r.document === id && find(r, folder, p.schemas)[0]?.path === path), mappings = mappingsOf(unit);
+    if (!mappings.some(m => uses(m.mapping.schemas, folderOf(m.path))) && !(unit.integration && uses(unit.integration.doc.schemas, unit.folder))) continue;
+    for (const finding of checkUnit(p, unit)) { const m = mappings.find(m => m.mapping.id === finding.at.mapping); add({ finding, path: m?.path ?? unit.integration?.path ?? unit.folder, mapping: m?.mapping.id, name: m ? m.mapping.name ?? m.mapping.id : unit.integration?.doc.name ?? fileName(unit.folder) }); }
+  }
+  return out;
+}
 export function consequences(project: Project, next: Project, path: string): { added: Consequence[]; gone: Consequence[] } {
-  const all = (p: Project) => {
-    const id = p.schemas.find(s => s.path === path)?.doc.id, out = new Map<string, Consequence>(), add = (c: Consequence) => out.set([c.path, c.mapping, c.finding.severity, c.finding.rule, c.finding.message].join('\n'), c);
-    for (const finding of checkSchema(p, path)) add({ finding, path, name: p.schemas.find(s => s.path === path)?.doc.name ?? fileName(path) });
-    for (const unit of p.units) {
-      const uses = (refs: { document: string; version: string; path?: string }[], folder: string) => refs.some(r => r.document === id && find(r, folder, p.schemas)[0]?.path === path), mappings = mappingsOf(unit);
-      if (!mappings.some(m => uses(m.mapping.schemas, folderOf(m.path))) && !(unit.integration && uses(unit.integration.doc.schemas, unit.folder))) continue;
-      for (const finding of checkUnit(p, unit)) { const m = mappings.find(m => m.mapping.id === finding.at.mapping); add({ finding, path: m?.path ?? unit.integration?.path ?? unit.folder, mapping: m?.mapping.id, name: m ? m.mapping.name ?? m.mapping.id : unit.integration?.doc.name ?? fileName(unit.folder) }); }
-    }
-    return out;
-  };
-  const [before, after] = [project, next].map(all), without = (a: Map<string, Consequence>, b: Map<string, Consequence>) => [...a].filter(([k]) => !b.has(k)).map(([, c]) => c);
+  const [before, after] = [project, next].map(p => findingsOf(p, path)), without = (a: Map<string, Consequence>, b: Map<string, Consequence>) => [...a].filter(([k]) => !b.has(k)).map(([, c]) => c);
   return { added: without(after, before), gone: without(before, after) };
 }
 export function schemaUsers(project: Project, path: string, id: string): SchemaUser[] {

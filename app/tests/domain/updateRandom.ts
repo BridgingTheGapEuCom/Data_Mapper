@@ -1,3 +1,4 @@
+import { idsOf } from '../../src/domain/convert/companion';
 import { expect, test } from 'vitest';
 import type { Element, Type } from '../../src/domain/formats';
 import { judge, message, near, Random, randomSchema } from './random';
@@ -115,6 +116,11 @@ export const randomChanges = (part: number) => {
         // What holds for everything that uses a place also holds for a field with a name that fits a pattern.
         if (o.choice === 'for-all' && made.what.includes('names')) continue;
         decided.set(o.choice, (decided.get(o.choice) ?? 0) + 1);
+        // Nothing loses its identity, and what changes too was said before.
+        const ids = new Set(idsOf(done.doc.definitions)), said = new Set([asked.id, ...o.follow.map(f => f.id), ...first.answer.rows.map(x => x.id)]);
+        const lost = idsOf(first.udm.doc.definitions).filter(x => !ids.has(x)), more = after.rows.filter(x => !said.has(x.id));
+        if (lost.length) wrong.push(`${o.choice} takes an ID away: ${lost.join()}, ${JSON.stringify(first.udm.doc.definitions.filter(d => lost.includes(d.id)))} ${JSON.stringify({ ...o, pieces: 0 })}\n${i} ${made.what}\n${text}`);
+        if (more.length && after.files) wrong.push(`${o.choice} changes something that was not said: ${more.map(x => `${x.id} ${x.at} ${x.text}`).join()} ${JSON.stringify({ ...o, pieces: 0 })} ROW ${JSON.stringify(asked.at + asked.text)}\n${i} ${made.what}\n${text}`);
         const own = after.rows.find(x => x.id === asked.id);
         if (after.problem || (own?.state !== 'updated' && !o.notes.some(n => n.startsWith('Another decision')) && answer.rows.length === 1)) wrong.push(`${o.choice} ${o.rule} does not work: ${JSON.stringify(own?.reasons)} ${after.problem}\n${i} ${made.what}\n${text}`);
         answer = after;

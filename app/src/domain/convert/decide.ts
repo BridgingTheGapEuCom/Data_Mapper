@@ -22,6 +22,10 @@ function parts(all: Map<string, Definition>, t: Type, seen = new Set<string>()):
   seen.add(d.id);
   return [d, ...parts(all, d.type, seen)];
 }
+/** The same, with what is in the fields of its objects. */
+function deep(all: Map<string, Definition>, t: Type, seen = new Set<string>()): Definition[] {
+  return parts(all, t, seen).flatMap(d => [d, ...allParts(d.type).flatMap(e => deep(all, e.type, seen))]);
+}
 /** Another state of the field gives another text. What only UDM has does not count. */
 export function stateOf(doc: Pick<UdmDocument, 'definitions'>, id: string): string {
   const all = new Map(doc.definitions.map(d => [d.id, d])), e = elementsOf(doc.definitions).get(id), d = all.get(id);
@@ -112,7 +116,18 @@ export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDoc
 export function mirrored(doc: UdmDocument, c: Companion, id: string, required: boolean): { doc: UdmDocument; ids: string[] } | undefined {
   const from = before(doc, c), was = elementsOf(from), now = elementsOf(doc.definitions), places = placesIn(c), at = new Map([...was.keys()].map(k => [k, places[k]?.[0]] as const)), out = structuredClone(doc.definitions), all = new Map(doc.definitions.map(d => [d.id, d])), taken = new Set([...all.keys(), ...now.keys()]), ids: string[] = [];
   const fresh = (base: string) => { let n = 2; while (taken.has(`${base}_${n}`)) n++; taken.add(`${base}_${n}`); return `${base}_${n}`; };
-  const copy = (t: Type): Type => { const made = new Map(parts(all, t).map(d => [d.id, fresh(d.id)])), name = (x: string) => made.get(x) ?? x; for (const d of parts(all, t)) out.push(...withIds([structuredClone(d)], x => name(x) !== x ? name(x) : now.has(x) ? fresh(x) : x)); return withIds([{ id: '', type: t }], name)[0].type; };
+  /** The same type for another field. What that field has at the same places keeps its IDs, because something can refer to them. */
+  const copy = (t: Type, there?: Type): Type => {
+    const from = deep(all, t), kept = new Map<string, string>(), text = JSON.stringify(out), once = (x: string) => text.split(`"definition":${JSON.stringify(x)}`).length === 2, inside = (d: Definition) => allParts(d.type).map(e => e.id), same = (a: string, b: string) => places[a]?.[0] !== undefined && places[a][0] === places[b]?.[0];
+    const mine = there ? deep(new Map(out.map(d => [d.id, d])), there).filter(d => once(d.id)) : [], pair = (a: string[], b: string[]) => { for (const x of a) { const y = b.find(y => same(x, y) && ![...kept.values()].includes(y)); if (y !== undefined) kept.set(x, y); } };
+    pair(from.map(d => d.id), mine.map(d => d.id));
+    pair(from.flatMap(inside), mine.flatMap(inside));
+    // The outermost one of both is about the field itself.
+    if (from[0] && mine[0] && !kept.has(from[0].id) && ![...kept.values()].includes(mine[0].id)) kept.set(from[0].id, mine[0].id);
+    const made = new Map(from.map(d => [d.id, kept.get(d.id) ?? fresh(d.id)])), name = (x: string) => made.get(x) ?? x;
+    for (const d of from) { const [next] = withIds([structuredClone(d)], x => made.get(x) ?? kept.get(x) ?? (now.has(x) ? fresh(x) : x)), i = out.findIndex(o => o.id === next.id); if (i < 0) out.push(next); else out[i] = next; }
+    return withIds([{ id: '', type: t }], name)[0].type;
+  };
   const a = was.get(id), b = now.get(id), twins = (x: string) => at.get(x) === undefined ? [] : [...at].filter(([k, p]) => k !== x && p === at.get(x) && now.has(k) && was.get(k)?.role !== 'option').map(([k]) => k);
   const holder = (x: string) => out.map(objectOf).find(o => o?.elements.some(e => e.id === x));
   if ([a?.role, b?.role].some(r => r === 'entries' || r === 'option')) return undefined;
@@ -123,7 +138,7 @@ export function mirrored(doc: UdmDocument, c: Companion, id: string, required: b
       ids.push(t);
       if ('nullable' in own && a.nullable !== b.nullable) own.nullable = b.nullable;
       if (a.description !== b.description) { if (b.description === undefined) delete own.description; else own.description = b.description; }
-      if (JSON.stringify([a.type, parts(new Map(from.map(d => [d.id, d])), a.type)]) !== JSON.stringify([b.type, parts(all, b.type)])) own.type = copy(b.type);
+      if (JSON.stringify([a.type, parts(new Map(from.map(d => [d.id, d])), a.type)]) !== JSON.stringify([b.type, parts(all, b.type)])) own.type = copy(b.type, own.type);
       continue;
     }
     const o = holder(t)!, i = o.elements.findIndex(e => e.id === t), x = o.elements[i];
@@ -134,7 +149,7 @@ export function mirrored(doc: UdmDocument, c: Companion, id: string, required: b
     if (a.nullable !== b.nullable) next.nullable = b.nullable;
     if (required && a.required !== b.required) next.required = b.required;
     for (const k of ['description', 'default', 'examples', 'deprecated', 'access'] as const) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) { if (b[k] === undefined) delete next[k]; else (next as unknown as Record<string, unknown>)[k] = b[k]; }
-    if (JSON.stringify([a.type, parts(new Map(from.map(d => [d.id, d])), a.type)]) !== JSON.stringify([b.type, parts(all, b.type)])) next.type = copy(b.type);
+    if (JSON.stringify([a.type, parts(new Map(from.map(d => [d.id, d])), a.type)]) !== JSON.stringify([b.type, parts(all, b.type)])) next.type = copy(b.type, x.type);
     o.elements[i] = next;
   } else if (b) {
     const list = doc.definitions.map(objectOf).find(o => o?.elements.some(e => e.id === id))!.elements, prior = list.slice(0, list.indexOf(b)).findLast(e => twins(e.id).length);
@@ -168,11 +183,14 @@ export function rewritten(text: string, next: unknown): string {
   return t.write().text;
 }
 /** What the editor does when the architect has decided. It is one step, also if two files change. */
-export function resolved(doc: UdmDocument, c: Companion, id: string, how: { choice: Choice; rule: string; about: string; mirror?: 'fields' | 'all' }): { doc: UdmDocument; companion: Companion } | undefined {
+/** One answer, for one place of the original. */
+export interface Step { choice: Choice; rule: string; about: string; mirror?: 'fields' | 'all' }
+export function resolved(doc: UdmDocument, c: Companion, id: string, { then = [], ...how }: Step & { /** What is decided with it. */ then?: Step[] }): { doc: UdmDocument; companion: Companion } | undefined {
   const m = how.mirror ? mirrored(doc, c, id, how.mirror === 'all') : { doc };
   if (!m) return undefined;
   const decision: Decision = { on: id, about: how.about, rule: how.rule, choice: how.choice, for: stateOf(m.doc, id) };
-  return { doc: m.doc, companion: withDecision(c, decision) };
+  const done = { doc: m.doc, companion: withDecision(c, decision) };
+  return then.length ? resolved(done.doc, done.companion, id, { ...then[0], then: then.slice(1) }) : done;
 }
 /** A new decision about the same thing takes the place of the old one. */
 export const withDecision = (c: Companion, d: Decision): Companion => ({ ...c, decisions: [...c.decisions.filter(x => !isDecision(x) || x.on !== d.on || x.about !== d.about || x.rule !== d.rule), d] });
@@ -180,6 +198,14 @@ export const withoutDecision = (c: Companion, d: Decision): string => companionT
 
 // ---- in words ----
 
+/** Everything of a schema that has one of these inside, from the nearest outward, also over other definitions. */
+export function around(doc: Pick<UdmDocument, 'definitions'>, ids: Iterable<string>): Set<string> {
+  const users = new Map<string, Set<string>>(), add = (of: string, by: string) => users.set(of, (users.get(of) ?? new Set()).add(by)), out = new Set<string>(), open = [...ids];
+  const uses = (t: Type, by: string): void => { if ('array' in t) uses(t.array.items, by); else if ('ref' in t) add(t.ref.definition, by); };
+  for (const d of doc.definitions) { uses(d.type, d.id); for (const e of allParts(d.type)) { add(e.id, d.id); uses(e.type, e.id); } }
+  for (let id = open.shift(); id !== undefined; id = open.shift()) for (const by of users.get(id) ?? []) if (!out.has(by)) { out.add(by); open.push(by); }
+  return out;
+}
 /** "Order / customer / name", also for what is in an object without a name. */
 export function placeIn(doc: Pick<UdmDocument, 'definitions'>, id: string): string | undefined {
   const all = new Map(doc.definitions.map(d => [d.id, d])), seen = new Set<string>(), path: string[] = [];

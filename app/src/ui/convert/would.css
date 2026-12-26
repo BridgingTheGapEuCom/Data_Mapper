@@ -1,0 +1,6 @@
+/* What a decision about the original would do. */
+.would { margin: 4px 0 8px; padding: 6px 10px; border: 1px solid var(--line); max-width: 900px; }
+.would p { margin: 0 0 4px; }
+.would .lines { margin: 0 0 6px; max-height: 200px; overflow: auto; }
+.would .lines p { margin: 0; font: var(--text-small)/1.5 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.would .old { color: var(--muted); }

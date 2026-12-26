@@ -60,7 +60,8 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Part 2, phase B | JSON Schema: changes in UDM are written into the original, decided, or refused with a reason | Built and approved, see [what it has](./PLAN_5_DESIGN.md#what-phase-b-has) |
 | Part 2, phase C, part 1 | What only the original says, in Properties, for reading | Done, see [what it has](./PLAN_7_DESIGN.md#1-phase-c-part-1-for-reading) |
 | Part 2, phase C, part 2 | A few of these values can be changed | Assessment approved. Not started: it needs [numbers about real edits](./PLAN_7_DESIGN.md#decided) first, see [the candidates](./PLAN_7_DESIGN.md#2-phase-c-part-2-which-of-it-can-be-changed) |
-| Shared definitions | Changing one for all uses, or for one | Assessment approved, with the order of the steps. Not started, see [the three ways](./PLAN_7_DESIGN.md#3-changing-a-shared-definition) |
+| Shared definitions, *Change for all uses*, step 1 | Everything that it does is shown before, and has to be confirmed where needed | Done, see [what it has](./PLAN_7_DESIGN.md#step-1-as-it-is-built) |
+| Shared definitions, the rest | One decision for several fields, or a change for one use | Not started, in [the backlog](./PLAN_6_DESIGN.md#18-limits-and-backlog). Step 2 of *Change for all uses* will not be built, see [why](./PLAN_7_DESIGN.md#step-2-which-of-the-21-could-work) and [the three ways](./PLAN_7_DESIGN.md#3-changing-a-shared-definition) |
 | UDM coverage, checkpoint 0 | What UDM cannot say, measured with 153 real schemas, and what to add | Done, see [the assessment](./PLAN_6_DESIGN.md) |
 | UDM coverage, checkpoint 1 | Repairs of the converters and the checker, without a change of UDM | Done, see [what it has](./PLAN_6_DESIGN.md#11-what-checkpoint-1-has) |
 | UDM coverage, checkpoint 2 | Objects with free names: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#12-what-checkpoint-2-has) |

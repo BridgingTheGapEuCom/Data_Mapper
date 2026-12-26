@@ -2,7 +2,7 @@ import type { Definition, Type, Union } from '../formats';
 import { allParts } from '../project';
 import type { Owners } from './adapter';
 import { LISTS, means, REFERENCES, RULES, visit } from './jsonDrafts';
-import { isObject, step, valueAt } from './read';
+import { isObject, step, steps, valueAt } from './read';
 import type { Sources } from './sources';
 
 // Everything in the files that says something about a value of UDM. An import only needs what it takes over. A change
@@ -35,6 +35,12 @@ export function shapeOf(all: Map<string, Definition>, t: Type | undefined, self?
 }
 
 export interface Reference { file: string; /** The schema that has it. */ at: string; key: string; text: string; target?: { file: string; pointer: string } }
+/** Something of the original that also gets what a place says, and that UDM does not show. */
+export interface Usage {
+  file: string; pointer: string; line?: number; name: string;
+  /** "apart": it was not imported. "alternative": it was not taken over. "condition": it only decides when something else holds. */ why: 'apart' | 'alternative' | 'condition';
+  /** It gets there over something else that refers to it. */ over?: string;
+}
 const onlyRefers = (v: unknown) => isObject(v) && typeof v.$ref === 'string' && !Object.keys(v).some(k => k !== '$ref' && RULES.has(k));
 
 export class Reach {
@@ -170,6 +176,36 @@ export class Reach {
       this.outside.set(file, [...all, { pointer, by }]);
       for (const r of this.references) if (r.file === file && (r.at === pointer || r.at.startsWith(`${pointer}/`)) && r.target) open.push({ ...r.target, by });
     }
+  }
+  private index?: Map<string, Reference[]>;
+  /** All that gets what this place says without being in UDM, also over other references. "unsure" is what nobody can follow for certain. */
+  usages(spot: { file: string; pointer: string }): { usages: Usage[]; unsure: string[] } {
+    const index = this.index ??= Map.groupBy(this.references.filter(r => r.target), r => spotKey(r.target!)), usages = new Map<string, Usage>(), unsure = new Set<string>(), seen = new Set<string>(), parsed = (file: string) => this.sources.placed.get(file)!.parsed;
+    const ups = (pointer: string) => { const all = [pointer]; for (let p = pointer; p; ) { p = p.slice(0, p.lastIndexOf('/')); all.push(p); } return all; };
+    const add = (at: { file: string; pointer: string }, name: string, why: Usage['why'], over?: string) => { if (!usages.has(spotKey(at))) usages.set(spotKey(at), { ...at, line: parsed(at.file).line(at.pointer), name, why, ...over !== undefined && over !== name && { over } }); };
+    /** How UDM knows a place. Nothing if it does not. */
+    const known = (at: { file: string; pointer: string }) => { const all = [...this.users.get(spotKey(at)) ?? []].map(v => this.spots.get(v)!.get(spotKey(at))!.how); return all.length ? HOW[Math.min(...all.map(h => HOW.indexOf(h)))] : undefined; };
+    const open: { file: string; pointer: string; over?: string }[] = [spot];
+    for (let s = open.pop(); s; s = open.pop()) {
+      if (seen.has(spotKey(s))) continue;
+      seen.add(spotKey(s));
+      for (const p of ups(s.pointer)) for (const r of index.get(`${s.file}#${p}`) ?? []) {
+        if (r.at === '' && onlyRefers(parsed(r.file).value)) { open.push({ file: r.file, pointer: '', over: s.over }); continue; }
+        const at = { file: r.file, pointer: r.at }, how = known(at), name = nameOf(r.file, steps(r.at));
+        if (how === undefined || how === 'foreign' || how === 'condition') add(at, name, how === undefined ? 'apart' : how === 'foreign' ? 'alternative' : 'condition', s.over);
+        open.push({ ...at, over: name });
+      }
+    }
+    // A reference whose meaning depends on the way to it can lead here, and one to an address can mean this file.
+    for (const r of this.references) if (!r.target) {
+      const [path, name = ''] = r.text.split('#'), line = parsed(r.file).line(`${r.at}/${r.key}`), where = `${r.file}${line ? `, line ${line}` : ''}`;
+      for (const k of seen) {
+        const file = k.slice(0, k.indexOf('#')), at = k.slice(k.indexOf('#') + 1), area = this.sources.areaOf(file, at);
+        if (r.key !== '$ref' ? area.moving.has(name) || r.key === '$recursiveRef' && area.moving.has('') : path && path.split('/').at(-1) === file.split('/').at(-1) && (name === '' || at === name || at.startsWith(`${name}/`))) { unsure.add(`"${r.text}" in ${where} can also mean this part of the original`); break; }
+      }
+    }
+    const all = [...usages.values()].sort((a, b) => Number(a.over !== undefined) - Number(b.over !== undefined) || (a.file < b.file ? -1 : a.file > b.file ? 1 : (a.line ?? 0) - (b.line ?? 0)));
+    return { usages: all, unsure: [...unsure] };
   }
   usedOutside(s: { file: string; pointer: string }): string | undefined { return this.outside.get(s.file)?.find(o => s.pointer === o.pointer || s.pointer.startsWith(`${o.pointer}/`))?.by; }
 }

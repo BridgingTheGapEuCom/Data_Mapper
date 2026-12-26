@@ -397,9 +397,20 @@ The application understands more of a JSON Schema or OpenAPI file, or of an XSD,
 | Way out | What it does |
 | --- | --- |
 | **Take "…" out of the original** | This one rule goes |
-| **Change … for everything that uses it** | The other fields change in the schema too. They are listed before |
+| **Change … for everything that uses it** | The shared part changes, and all fields that come from it. See below |
 | **Give this use a copy of its own** | Only this field changes. The shared definition stays |
 | **Undo this change** | The field is as in the import again. Your other changes stay |
+
+**Changing something for everything that uses it.** Before **Apply**, you see everything that this does:
+
+- the lines of the original that change,
+- every field and definition of the schema that changes too,
+- the mappings and integrations that use one of them, and what the checker says that is new. They are never changed. *If it still fits is not certain* means that the checker finds nothing new, but cannot know what you mean,
+- what uses the part in the original but is not in your schema, with its line.
+
+Only the project that is open is looked at. Mappings and integrations in other folders are not known, and the preview says so.
+
+If there is something of the last kind, or a new error or warning, you confirm it first. If the list changes, you confirm it again. If it is not certain what would change, the way out is not offered, and the conflict says why. **Undo** takes everything back in one step.
 
 - A decision is saved in the file with the links, and stays after you open the project again. If you change the field again, the question comes again.
 - **About this schema** and the report list the decisions. **Take back** removes one. Undo in the schema works too.

@@ -3,7 +3,7 @@ import { allParts } from '../project';
 import { leftOf } from '../rules';
 import { ABOUT, ADDRESS, LISTS, means, NAMES, RULES, visit, type Draft } from './jsonDrafts';
 import { Clash, type Text, type Written } from './jsonText';
-import { isNull, matches, Reach, shapeOf, spotKey, type Shape, type Spot } from './jsonReach';
+import { isNull, matches, Reach, shapeOf, spotKey, type Shape, type Spot, type Usage } from './jsonReach';
 import { digitsOfStep, stepOfDigits } from './limits';
 import { toJson } from './pattern';
 import { isObject, step, steps, valueAt } from './read';
@@ -18,7 +18,9 @@ export interface At { file: string; pointer: string }
 export interface Reason { kind: 'conflict' | 'unsupported'; text: string; place?: At; /** What else would change. */ also?: string[]; /** What the architect could decide. If it works is only known when it was tried. */ ways?: Way[] }
 /** "take-out": the rule goes. "for-all": the shared place changes for everything that uses it. "only-here": this use gets a copy of its own. */
 export type Choice = 'take-out' | 'for-all' | 'only-here';
-export interface Way { choice: Choice; rule: string; place: At }
+export interface Way { choice: Choice; rule: string; place: At; /** For "for-all": what else gets what the place says. */ shared?: Shared }
+/** "values" are the things of UDM that come from the same place. */
+export interface Shared { values: string[]; line?: number; usages: Usage[]; unsure: string[] }
 class Refuse extends Error { constructor(readonly reason: Reason) { super(reason.text); } }
 const conflict = (text: string, place?: At, also?: string[], ways?: Way[]): never => { throw new Refuse({ kind: 'conflict', text, place, also, ways }); };
 const unsupported = (text: string, place?: At): never => { throw new Refuse({ kind: 'unsupported', text, place }); };
@@ -1027,10 +1029,12 @@ export class Planner {
     for (const [value, works] of this.works) for (const w of works.values()) if (w.said() !== new Work(w.spot, w.was).said()) all.push({ value, w });
     for (const { value, w } of all) {
       const by = this.reach.usedOutside(w.spot), others = this.reach.shared(w.spot, value).filter(v => this.works.get(v)?.get(spotKey(w.spot))?.said() !== w.said() && this.there(v)), site = by !== undefined || others.length ? this.reach.site(value, w.spot) : undefined;
-      const ways: Way[] = [...others.some(v => this.works.get(v)?.has(spotKey(w.spot))) ? [] : [{ choice: 'for-all' as const, rule: 'shared', place: w.spot }], ...site ? [{ choice: 'only-here' as const, rule: 'shared', place: { file: site.file, pointer: site.at } }] : []];
+      const all = by !== undefined || others.length ? this.reach.usages(w.spot) : { usages: [], unsure: [] }, apart = [...new Set(all.usages.filter(u => u.why === 'apart').map(u => u.name))], names = apart.length ? apart : by !== undefined ? [by] : [], line = this.input.sources.placed.get(w.spot.file)?.parsed.line(w.spot.pointer);
+      const shared: Shared = { ...all, line, values: [...new Set(this.reach.shared(w.spot, value).map(v => v.replace(/( item)+$/, '')))] };
+      const ways: Way[] = [...others.some(v => this.works.get(v)?.has(spotKey(w.spot))) ? [] : [{ choice: 'for-all' as const, rule: 'shared', place: w.spot, shared }], ...site ? [{ choice: 'only-here' as const, rule: 'shared', place: { file: site.file, pointer: site.at } }] : []];
       for (const id of w.why) {
-        if ((by !== undefined || others.length) && ways[0]?.choice === 'for-all' && this.input.decided?.(id, w.spot, 'shared') === 'for-all') { this.note(id, `It is changed for everything that uses this place of the original${by !== undefined ? `: also for "${by}", which was not imported` : ''}`); continue; }
-        if (by !== undefined) this.refuse(id, { kind: 'conflict', text: `The same place of the original is used by "${by}" too, which was not imported`, place: w.spot, also: [by], ways });
+        if ((by !== undefined || others.length) && ways[0]?.choice === 'for-all' && this.input.decided?.(id, w.spot, 'shared') === 'for-all') { this.note(id, `It is changed for everything that uses this place of the original${by !== undefined ? `: also for ${names.slice(0, 5).map(n => `"${n}"`).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}, which ${names.length === 1 ? 'was' : 'were'} not imported` : ''}`); continue; }
+        if (by !== undefined) this.refuse(id, { kind: 'conflict', text: `The same place of the original is used by "${by}" too, which was not imported`, place: w.spot, also: names, ways });
         else if (others.length) this.refuse(id, { kind: 'conflict', text: `The same place of the original is used in ${count(others.length, 'other place')} too, which would change as well`, place: w.spot, also: others.map(this.nameOf), ways });
       }
     }

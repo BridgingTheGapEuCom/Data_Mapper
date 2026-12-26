@@ -3,12 +3,13 @@ import { leftOf } from '../rules';
 import { decode, encode } from './bytes';
 import { changesSince, companionOf, elementsOf, idsOf, importedState, placesIn, UNMARKED, type Change, type Companion, type Decision } from './companion';
 import { readSchema } from './convert';
-import { mirrored, resolved, undone, validDecisions } from './decide';
+import { around, mirrored, placeIn, resolved, undone, validDecisions, type Step } from './decide';
 import { references, visit } from './jsonDrafts';
 import { effects } from './jsonEffects';
-import { copyable, kept, plain } from './jsonKept';
+import { copyable, kept, plain as same } from './jsonKept';
+import type { Usage } from './jsonReach';
 import { hunks, JsonText, type Hunk, type Text } from './jsonText';
-import { nearest, Planner, type At, type Choice, type Plan, type Reason } from './jsonUpdate';
+import { nearest, Planner, type At, type Choice, type Plan, type Reason, type Way } from './jsonUpdate';
 import { tighter } from './limits';
 import { isObject, step, steps, valueAt } from './read';
 import type { Sources } from './sources';
@@ -25,7 +26,18 @@ export interface UpdateRequest { doc: UdmDocument; companion: Companion; files: 
 /** What can be decided. It was tried, and its result has passed all checks. */
 export interface Option {
   choice: Choice | 'undo'; rule: string; about: string; mirror?: 'fields' | 'all';
+  /** For "for-all": what changes in the original, and what else gets it. */ impact?: Impact;
+  /** "for-all" can need more than one place of the original. These are decided with it. */ then?: Step[];
   /** What it brings with it, in words. */ notes: string[]; /** What changes in UDM too. */ follow: { id: string; at: string; text: string }[]; /** What is different in the original, with only this change. */ pieces: ({ path: string } & Hunk)[]; more: number;
+}
+interface Answered { got: Outcome; /** The next question, and what it can be answered with. */ further?: { text: string; ways: Way[] }; step: Step; now: { alone: UdmDocument; doc: UdmDocument; companion: Companion } }
+const doubt = (unsure: string[]): Why[] => unsure.slice(0, 3).map(text => ({ text: `It cannot be changed for everything that uses it, because it is not certain what that is: ${text}` }));
+/** So many places of the original are followed for one answer. */
+const MOST = 20;
+export interface Impact {
+  /** The parts of the original that change, for everything that uses them. */ source: { file: string; line?: number }[];
+  /** They come from the same part too, but UDM says nothing else about them afterwards. */ stay: { id: string; at: string }[];
+  /** What UDM does not show, and that changes too. It has to be acknowledged. */ usages: Usage[];
 }
 interface Why { text: string; file?: string; line?: number; also?: string[] }
 export interface Row extends Change { state: 'updated' | 'conflict' | 'unsupported'; /** Why it is not written. */ reasons: Why[]; /** What it brings with it. */ notes: string[]; options?: Option[] }
@@ -65,22 +77,54 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
     if (!changed.has(row.id)) continue;
     const options: Option[] = [], rest = new Set([...all].filter(id => id !== row.id && changed.has(id))), alone = rest.size ? undone(doc, companion, rest) : doc;
     for (const way of reasons.get(row.id)?.flatMap(r => r.ways ?? []) ?? []) {
-      const about = `${request.files.findIndex((_, i) => first.names?.[i] === way.place.file)}#${way.place.pointer}`;
       if (!alone || late()) continue;
-      const own = validDecisions(companion, doc).filter(d => d.on === row.id && !rest.has(d.on));
-      for (const mirror of way.choice === 'for-all' ? [undefined, 'fields', 'all'] as const : [undefined]) {
-        const done = resolved(alone, { ...companion, decisions: own }, row.id, { ...way, about, mirror });
-        // Both states have to be possible: the one with all other changes gets the same ones.
-        const whole = mirror && mirrored(doc, companion, row.id, mirror === 'all');
-        if (!done || (mirror && (!whole || whole.ids.some(id => changed.has(id))))) continue;
-        const got = await attempt({ ...request, doc: done.doc, companion: done.companion }, done.companion.decisions as Decision[]), next = got.rows.filter(r => r.state !== 'updated');
-        // There can be another question behind this one. The answer to it is tried when it comes.
-        const further = next.length === 1 && next[0].id === row.id && !got.problem && Boolean(got.reasons.get(row.id)?.length) && got.reasons.get(row.id)!.every(r => r.ways?.length && !r.ways.some(w => w.rule === way.rule && equal(w.place, way.place))) ? next[0].reasons[0].text : undefined;
-        if (!got.files && further === undefined) continue;
-        const follow = got.rows.filter(r => r.id !== row.id).map(({ id, at, text }) => ({ id, at, text })), pieces = got.files?.flatMap(f => f.hunks?.map(h => ({ path: f.path, ...h })) ?? []) ?? [];
-        options.push({ ...way, about, ...mirror && { mirror }, follow, pieces: pieces.slice(0, 20), more: Math.max(0, pieces.length - 20), notes: [...got.rows.find(r => r.id === row.id)?.notes ?? [], ...further !== undefined ? [`Another decision is needed after this one: ${further}`] : []] });
-        break;
+      // Without knowing everything that changes, nobody could agree to it.
+      if (way.shared?.unsure.length) { row.reasons = [...row.reasons, ...doubt(way.shared.unsure)]; continue; }
+      const own = validDecisions(companion, doc).filter(d => d.on === row.id && !rest.has(d.on)), files = first.names ?? [];
+      let failed = '';
+      /** One answer, tried. It works, or it leads to the next question, or it is nothing. */
+      const answered = async (way: Way, now: { alone: UdmDocument; doc: UdmDocument; companion: Companion }): Promise<Answered | undefined> => {
+        const about = `${request.files.findIndex((_, i) => files[i] === way.place.file)}#${way.place.pointer}`;
+        for (const mirror of way.choice === 'for-all' ? [undefined, 'fields', 'all'] as const : [undefined]) {
+          const done = resolved(now.alone, now.companion, row.id, { ...way, about, mirror });
+          // Both states have to be possible: the one with all other changes gets the same ones.
+          const whole = mirror && mirrored(now.doc, companion, row.id, mirror === 'all');
+          if (!done || (mirror && (!whole || whole.ids.some(id => changed.has(id))))) continue;
+          const got = await attempt({ ...request, doc: done.doc, companion: done.companion }, done.companion.decisions as Decision[]), next = got.rows.filter(r => r.state !== 'updated'), open = got.reasons.get(row.id);
+          // There can be another question behind this one.
+          const further = !got.files && next.length === 1 && next[0].id === row.id && !got.problem && open?.length && open.every(r => r.ways?.length && !r.ways.some(w => w.rule === way.rule && equal(w.place, way.place))) ? { text: next[0].reasons[0].text, ways: open.flatMap(r => r.ways!) } : undefined;
+          failed = next[0]?.reasons.at(-1)?.text ?? '';
+          if (got.files || further) return { got, further, step: { choice: way.choice, rule: way.rule, about, ...mirror && { mirror } }, now: { alone: done.doc, doc: whole ? whole.doc : now.doc, companion: done.companion } };
+        }
+        return undefined;
+      };
+      let at = await answered(way, { alone, doc, companion: { ...companion, decisions: own } });
+      if (!at) continue;
+      const { step } = at, then: Step[] = [], parts = [way], further = at.further?.text;
+      // "For everything" is one answer, also when several places of the original have to change for it. All of them are
+      // followed to the end, because nobody could agree to consequences that are not known yet.
+      if (way.choice === 'for-all') {
+        let unsure: string[] = [];
+        while (at?.further && !late() && then.length < MOST) {
+          const next: Way | undefined = at.further.ways.find(w => w.choice === 'for-all');
+          if (next?.shared?.unsure.length) { unsure = next.shared.unsure; break; }
+          const was = at.further.text;
+          failed = '';
+          const on: Answered | undefined = next && !parts.some(p => equal(p.place, next.place)) ? await answered(next, at.now) : undefined;
+          if (!on) { row.reasons = [...row.reasons, { text: `To change it for everything that uses it, another place has to change too, and this is not possible: ${failed || was}` }]; at = undefined; break; }
+          then.push(on.step); parts.push(next!); at = on;
+        }
+        if (unsure.length) { row.reasons = [...row.reasons, ...doubt(unsure)]; continue; }
+        if (!at) continue;
+        if (at.further) { if (late()) answer.unfinished = true; else row.reasons = [...row.reasons, { text: `To change it for everything that uses it, more than ${MOST} places of the original would have to be decided` }]; continue; }
       }
+      const { got } = at, follow = got.rows.filter(r => r.id !== row.id).map(({ id, at, text }) => ({ id, at, text })), pieces = got.files?.flatMap(f => f.hunks?.map(h => ({ path: f.path, ...h })) ?? []) ?? [];
+      const shared = parts.flatMap(p => p.shared ? [{ ...p.shared, file: p.place.file }] : []), moved = new Set([row.id, ...follow.map(f => f.id)]), holds = around(doc, moved);
+      const impact: Impact | undefined = way.choice !== 'for-all' ? undefined : {
+        source: shared.map(({ file, line }) => ({ file, line })), usages: [...new Map(shared.flatMap(x => x.usages).map(u => [`${u.file}#${u.pointer}`, u])).values()],
+        stay: [...new Set(shared.flatMap(x => x.values))].filter(id => !moved.has(id) && !holds.has(id)).flatMap(id => { const at = placeIn(doc, id); return at === undefined ? [] : [{ id, at }]; }),
+      };
+      options.push({ ...step, ...then.length && { then }, ...impact && { impact }, follow, pieces: pieces.slice(0, 20), more: Math.max(0, pieces.length - 20), notes: [...got.rows.find(r => r.id === row.id)?.notes ?? [], ...!then.length && further !== undefined ? [`Another decision is needed after this one: ${further}`] : []] });
     }
     if (undone(doc, companion, new Set([row.id]))) options.push({ choice: 'undo', rule: '', about: '', notes: [], follow: [], pieces: [], more: 0 });
     if (options.length) row.options = options;
@@ -157,7 +201,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   // ---- the plan ----
   const plan = planned(now), line = (p?: At) => p && sources.placed.get(p.file)?.parsed.line(p.pointer);
   for (const c of copies) plan.notes.set(c.ids, [...plan.notes.get(c.ids) ?? [], c.text]);
-  const rowsNow = () => rowsOf(changes, plan, old, x => back.get(x) ?? x, line), reasons = () => new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v]));
+  const rowsNow = () => rowsOf(changes, plan, old, x => back.get(x) ?? x, line), reasons = () => new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v.map(r => r.ways ? { ...r, ways: r.ways.map(w => w.shared ? { ...w, shared: { ...w.shared, values: w.shared.values.map(x => back.get(x) ?? x) } } : w) } : r)]));
   let rows = rowsNow();
   const answer = (more: Partial<Outcome> = {}): Outcome & { names: string[] } => ({ rows, reasons: reasons(), names, ...more });
   if (rows.some(r => r.state !== 'updated')) return answer();
@@ -181,7 +225,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
     return answer();
   }
   // Each file says exactly what was planned.
-  for (const [i] of made.entries()) { const w = plan.texts.get(names[i]); if (w && again.sources && plain(again.sources.placed.get(names[i])?.parsed.value) !== plain(w.value)) return wrong('the text does not say what was planned'); }
+  for (const [i] of made.entries()) { const w = plan.texts.get(names[i]); if (w && again.sources && same(again.sources.placed.get(names[i])?.parsed.value) !== same(w.value)) return wrong('the text does not say what was planned'); }
   if (!result || !again.sources) {
     // The file says what was planned, but nobody could use it: such as a minimum above the maximum.
     const n = again.answer.conversion.notes.find(n => n.outcome === 'blocking');

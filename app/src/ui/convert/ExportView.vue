@@ -17,6 +17,7 @@ import { fileName, folderOf, linksOf, originalsOf } from '../../domain/project';
 import type { Row, UpdateAnswer } from '../../domain/convert/update';
 import { docId, useSession, type Doc } from '../session';
 import Icon from '../Icon.vue';
+import ChangeForAll from './ChangeForAll.vue';
 import ConversionReport from './ConversionReport.vue';
 import DecisionList from './DecisionList.vue';
 import { changesText, useOriginal } from './original';
@@ -84,9 +85,13 @@ function saveOriginal() {
 }
 
 // ---- deciding a conflict ----
+/** Where an original is in the project. The report has only its place relative to the others. */
+const inProject = (file: string) => link.value.state === 'connected' ? link.value.files[files.value.findIndex(f => f.path === file)]?.path : undefined;
 /** The one whose consequences are shown. Nothing happens before "Apply". */
 const open = ref<string>(), heading = useTemplateRef('heading');
-watch(() => update.answer.value, () => { open.value = undefined; });
+let tried = '';
+// Coming back from another tab makes the same answer again. What was open stays open then.
+watch(() => update.answer.value, a => { const now = JSON.stringify(a?.rows); if (a && now !== tried) { open.value = undefined; tried = now; } });
 const back = () => nextTick(() => heading.value?.focus());
 async function apply(row: Row, o: Option) {
   const s = schema.value, l = link.value, [links] = s ? linksOf(s) ?? [] : [];
@@ -167,7 +172,7 @@ function save() {
                 <div v-if="c.options && !update.answer.value?.problem" class="options-of" role="group" :aria-label="`What can be done about ${c.at}`">
                   <button v-for="(o, k) in c.options" :key="k" class="bordered" :aria-expanded="open === `${g.state} ${i} ${k}`" @click="open = open === `${g.state} ${i} ${k}` ? undefined : `${g.state} ${i} ${k}`">{{ optionText(o) }}…</button>
                 </div>
-                <template v-for="(o, k) in c.options" :key="k"><section v-if="open === `${g.state} ${i} ${k}`" class="would" :aria-label="`What this means: ${optionText(o)}`">
+                <template v-for="(o, k) in c.options" :key="k"><ChangeForAll v-if="o.impact && open === `${g.state} ${i} ${k}`" :path="doc.path" :companion="link.companion" :row="c" :option="o" :place="inProject" @apply="apply(c, o)" @cancel="open = undefined; back()" /><section v-else-if="open === `${g.state} ${i} ${k}`" class="would" :aria-label="`What this means: ${optionText(o)}`">
                   <p v-if="o.choice === 'undo'">{{ c.at }} becomes what it was in the import. Other changes stay.</p>
                   <template v-else>
                     <p v-for="n in o.notes" :key="n">{{ n }}<template v-if="!/[.…]$/.test(n)">.</template></p>
@@ -213,17 +218,13 @@ function save() {
 <style scoped>
 @import './convert.css';
 @import './report.css';
+@import './would.css';
 .ways { display: flex; flex-wrap: wrap; gap: 4px 20px; border: 0; padding: 0; margin: 0; }
 .ways label { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-height); }
 .told { overflow: auto; flex: 0 1 auto; min-height: 80px; max-height: 45%; padding: 8px var(--edge); border-top: 1px solid var(--line); background: var(--panel); }
 .warn, .unsupported { color: var(--warning); }
 .conflict { color: var(--error); }
 .options-of { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
-.would { margin: 4px 0 8px; padding: 6px 10px; border: 1px solid var(--line); max-width: 900px; }
-.would p { margin: 0 0 4px; }
-.would .lines { margin: 0 0 6px; max-height: 200px; overflow: auto; }
-.would .lines p { margin: 0; font: var(--text-small)/1.5 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
-.would .old { color: var(--muted); }
 h2:focus:not(:focus-visible) { outline: none; }
 .pieces { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
 .pieces h2 { margin: 0 0 2px; font-size: var(--text-small); font-weight: 600; }

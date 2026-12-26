@@ -1,0 +1,104 @@
+<script setup lang="ts">
+// Everything that a change for all uses would do, before it is done: in the original, in the schema, for mappings and
+// integrations, and where nobody can know it. What the schema does not show has to be acknowledged by name.
+import { computed, ref, useId, watch } from 'vue';
+import type { Companion } from '../../domain/convert/companion';
+import { resolved, undone, type Step } from '../../domain/convert/decide';
+import type { Option, Row } from '../../domain/convert/update';
+import { findingText } from '../../domain/describe';
+import { projectImpact, type Affected, type Effect } from '../../domain/impact';
+import type { Consequence } from '../../domain/schemaUse';
+import { SchemaModel } from '../../domain/schema';
+import Icon from '../Icon.vue';
+import { useSession } from '../session';
+
+const { path, companion, row, option, place } = defineProps<{ path: string; companion: Companion; row: Row; option: Option; /** The path of an original in the project. */ place: (file: string) => string | undefined }>();
+const emit = defineEmits<{ apply: []; cancel: [] }>();
+const session = useSession(), id = useId(), MANY = 200, impact = computed(() => option.impact!);
+const schema = computed(() => session.project.value?.schemas.find(s => s.path === path));
+const next = computed(() => schema.value && resolved(schema.value.doc, companion, row.id, option as Step)?.doc);
+const effects = computed(() => { const s = schema.value; return s && next.value ? projectImpact(session.project.value!, path, { ids: [row.id, ...option.follow.map(f => f.id), ...impact.value.stay.map(x => x.id)], next: next.value, before: undone(s.doc, companion, new Set([row.id])) }) : undefined; });
+const names = computed(() => new Map([...new SchemaModel(schema.value!.doc).names(), ...next.value ? new SchemaModel(next.value).names() : []]));
+const say = (x: Consequence) => findingText(x.finding, new Map([...x.mapping === undefined ? [] : session.namesOf({ id: '', kind: 'mapping', path: x.path, mapping: x.mapping }), ...names.value]));
+const words: Record<string, string> = { error: 'Error', warning: 'Warning', accepted: 'Accepted', info: 'Note' };
+const count = (n: number, one: string, more = `${one}s`) => `${n.toLocaleString('en')} ${n === 1 ? one : more}`;
+const parts = computed(() => [{ id: row.id, at: row.at, text: row.text }, ...option.follow]);
+const who = computed(() => effects.value ? [...effects.value.mappings, ...effects.value.integrations] : []);
+const some = (all: string[]) => all.slice(0, 5).join(', ') + (all.length > 5 ? ` and ${(all.length - 5).toLocaleString('en')} more` : '');
+const how = (a: Affected) => (list => list + (a.with ? `, and has the mapping ${some(a.with)}` : ''))(what(a));
+const what = (a: Affected) => { const list = some(a.at); return a.how === 'reuses' ? `${a.user.mapping === undefined ? 'has the mapping' : 'reuses the mapping'} ${list}` : a.how === 'inside' ? `${a.user.mapping === undefined ? 'describes a message with' : 'uses'} ${list}, which ${a.at.length === 1 ? 'has' : 'have'} it inside` : list; };
+/** Never "still valid": the checker sees types and structure, and not what is meant. */
+const state = (a: Affected) => a.worse ? count(a.worse, 'new problem') : a.notes ? `${count(a.notes, 'new note')}. If it still fits is not certain` : 'nothing new from the checker. If it still fits is not certain';
+const worse = computed(() => effects.value?.added.filter(x => x.finding.severity === 'error' || x.finding.severity === 'warning') ?? []);
+const usages = computed(() => impact.value.usages), WHY = { apart: 'was not imported', alternative: 'an alternative that was not taken over', condition: 'only a condition' };
+const lines = (file: string, line?: number) => line === undefined ? file : `${file}, line ${line}`;
+
+// ---- what has to be seen ----
+const seen = ref(false), sure = ref(false);
+// What was confirmed was this list. With another one, both are asked again.
+watch(() => JSON.stringify([impact.value, parts.value, worse.value.map(say)]), () => { seen.value = sure.value = false; });
+const reason = computed(() => !effects.value ? 'It is not certain what would change' : effects.value.lost.length ? 'Parts of the schema would lose their identity' : usages.value.length && !seen.value ? `Confirm the ${usages.value.length === 1 ? 'use' : 'uses'} that this schema does not show first` : worse.value.length && !sure.value ? 'Confirm what the checker says first' : '');
+function apply() { if (!reason.value) emit('apply'); }
+const show = (file: string, line?: number) => { const at = place(file); if (at !== undefined) session.showLine(at, line); };
+const mark = (x: Effect) => x.yours ? ' (already there, since your change)' : '';
+</script>
+<template>
+  <section class="would" aria-label="What this means: change for all uses">
+    <p>One part of the original is used in several places. This changes it for all of them. Nothing happens before you choose "Apply".</p>
+    <section :aria-labelledby="`${id}-source`">
+      <h3 :id="`${id}-source`">In the original</h3>
+      <p>The shared part: <template v-for="(s, i) in impact.source" :key="i">{{ i ? '; ' : '' }}<button class="link" @click="show(s.file, s.line)">{{ lines(s.file, s.line) }}</button></template></p>
+      <div v-for="(h, n) in option.pieces" :key="n" class="lines" tabindex="0" role="group" :aria-label="`${h.path}, line ${h.line}`"><p class="muted">{{ h.path }}, line {{ h.line }}</p><p v-for="(x, m) in h.old" :key="`o${m}`" class="old"><span class="hidden">Before: </span><span aria-hidden="true">− </span>{{ x }}</p><p v-for="(x, m) in h.now" :key="`n${m}`"><span class="hidden">Now: </span><span aria-hidden="true">+ </span>{{ x }}</p></div>
+      <p v-if="option.more" class="muted">and {{ option.more.toLocaleString('en') }} more places</p>
+      <p v-for="n in option.notes" :key="n" class="muted">{{ n }}<template v-if="!/[.…]$/.test(n)">.</template></p>
+    </section>
+    <section :aria-labelledby="`${id}-schema`">
+      <h3 :id="`${id}-schema`">Changes in this schema: {{ parts.length.toLocaleString('en') }}</h3>
+      <details :open="parts.length <= 20 || undefined"><summary><Icon name="chevron" />{{ count(parts.length, 'field or definition', 'fields and definitions') }}</summary>
+        <ul><li v-for="f in parts.slice(0, MANY)" :key="f.id + f.text"><button class="link" @click="session.openDefinition(path, f.id)">{{ f.at }}</button>: {{ f.text }}{{ ' ' }}<span v-if="f.id === row.id" class="muted">(your change)</span></li><li v-if="parts.length > MANY" class="muted">and {{ (parts.length - MANY).toLocaleString('en') }} more</li></ul>
+      </details>
+      <details v-if="impact.stay.length" :open="impact.stay.length <= 20 || undefined"><summary><Icon name="chevron" />{{ count(impact.stay.length, 'other part comes', 'other parts come') }} from there too, and nothing changes for {{ impact.stay.length === 1 ? 'it' : 'them' }} in the schema</summary>
+        <ul><li v-for="x in impact.stay.slice(0, MANY)" :key="x.id"><button class="link" @click="session.openDefinition(path, x.id)">{{ x.at }}</button></li><li v-if="impact.stay.length > MANY" class="muted">and {{ (impact.stay.length - MANY).toLocaleString('en') }} more</li></ul>
+      </details>
+      <details v-if="effects?.holders.length"><summary><Icon name="chevron" />{{ count(effects.holders.length, 'part has', 'parts have') }} one of these inside</summary>
+        <ul><li v-for="x in effects.holders.slice(0, MANY)" :key="x">{{ x }}</li><li v-if="effects.holders.length > MANY" class="muted">and {{ (effects.holders.length - MANY).toLocaleString('en') }} more</li></ul>
+      </details>
+    </section>
+    <section v-if="effects" :aria-labelledby="`${id}-project`">
+      <h3 :id="`${id}-project`">Mappings and integrations: {{ who.length.toLocaleString('en') }}</h3>
+      <p v-if="!who.length">No mapping or integration that could be read uses these parts.</p>
+      <template v-else>
+        <p v-if="effects.lost.length" class="error">These parts would get another identity, so references to them would lead nowhere: {{ effects.lost.slice(0, 20).join(', ') }}.</p>
+        <p v-else>None of them is changed. All IDs stay, so their references still lead to the same parts. That does not say that they still fit.</p>
+        <details :open="who.length <= 20 || undefined"><summary><Icon name="chevron" />{{ count(effects.mappings.length, 'mapping') }}, {{ count(effects.integrations.length, 'integration') }}</summary>
+          <ul aria-label="Affected mappings and integrations"><li v-for="a in who.slice(0, MANY)" :key="`${a.user.path} ${a.user.mapping}`"><button class="link" @click="session.showUser(a.user)">{{ a.user.name }}</button> <span class="muted">{{ a.user.mapping === undefined ? 'integration' : 'mapping' }}</span> {{ how(a) }}: <strong v-if="a.worse" class="warning">{{ state(a) }}</strong><template v-else>{{ state(a) }}</template></li><li v-if="who.length > MANY" class="muted">and {{ (who.length - MANY).toLocaleString('en') }} more</li></ul>
+        </details>
+      </template>
+      <template v-if="effects.added.length"><p>New from the checker, compared with the schema without your change:</p>
+        <ul aria-label="New findings"><li v-for="(x, i) in effects.added.slice(0, MANY)" :key="i"><strong :class="x.finding.severity">{{ words[x.finding.severity] }}</strong> <span class="muted">{{ x.name }}</span> {{ say(x) }}<span class="muted">{{ mark(x) }}</span></li><li v-if="effects.added.length > MANY" class="muted">and {{ (effects.added.length - MANY).toLocaleString('en') }} more</li></ul></template>
+      <p v-else>The checker finds nothing new in the schema{{ who.length ? ' and in what uses it' : '' }}.</p>
+      <details v-if="effects.gone.length"><summary><Icon name="chevron" />{{ count(effects.gone.length, 'finding is', 'findings are') }} gone</summary><ul><li v-for="(x, i) in effects.gone.slice(0, MANY)" :key="i">{{ words[x.finding.severity] }} <span class="muted">{{ x.name }}</span> {{ say(x) }}</li></ul></details>
+      <label v-if="worse.length" class="sure"><input v-model="sure" type="checkbox" /> I have seen what the checker says: {{ count(worse.length, 'new problem') }}</label>
+      <p class="muted">Only the project that is open was looked at. Mappings and integrations in other folders are not known.</p>
+      <template v-if="effects.unsure.length"><p class="warning">Not known:</p><ul aria-label="Not known"><li v-for="x in effects.unsure" :key="x">{{ x }}.</li></ul></template>
+    </section>
+    <section v-if="usages.length" :aria-labelledby="`${id}-usages`">
+      <h3 :id="`${id}-usages`">Used in the original, but not in this schema: {{ usages.length.toLocaleString('en') }}</h3>
+      <p>The change holds for {{ usages.length === 1 ? 'this' : 'these' }} too. What it means there cannot be seen in the schema.</p>
+      <ul class="all" tabindex="0" :aria-labelledby="`${id}-usages`"><li v-for="u in usages" :key="`${u.file}#${u.pointer}`"><strong>{{ u.name }}</strong>, <button class="link" @click="show(u.file, u.line)">{{ lines(u.file, u.line) }}</button><span class="muted">: {{ WHY[u.why] }}{{ u.over ? `, uses it over ${u.over}` : '' }}</span></li></ul>
+      <label class="sure"><input v-model="seen" type="checkbox" /> I have seen that {{ usages.length === 1 ? 'this use changes' : `these ${usages.length.toLocaleString('en')} uses change` }} too</label>
+    </section>
+    <p class="muted">The decision is written down beside the schema, and counts as long as this {{ row.id.startsWith('def_') ? 'definition' : 'field' }} stays as it is now. Undo takes all of it back in one step.</p>
+    <div class="buttons"><button class="bordered" :disabled="Boolean(reason)" :aria-describedby="reason ? `${id}-reason` : undefined" @click="apply">Apply</button> <button class="bordered" @click="emit('cancel')">Cancel</button> <span v-if="reason" :id="`${id}-reason`" class="muted">{{ reason }}</span></div>
+  </section>
+</template>
+<style scoped>
+@import './report.css';
+@import './would.css';
+h3 { font-size: inherit; margin: 6px 0 2px; }
+.warning { color: var(--warning); }
+.error { color: var(--error); }
+.all { max-height: 240px; overflow: auto; margin: 0; }
+.sure { display: flex; align-items: center; gap: 6px; min-height: var(--control-height); }
+.buttons { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+</style>
