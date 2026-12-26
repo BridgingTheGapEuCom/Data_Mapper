@@ -391,6 +391,7 @@ export interface Reconciled {
   /** They are no changes any more: the original says the same in the new reading, or it was chosen. */ settled: Change[];
   /** Nothing was changed here, and it is a change only now: the new reading says something that was not taken over. The next export would write them. */ fresh: Change[];
   twins: Twin[]; stay: string[]; decisions: Moved[];
+  /** Definitions without a name that go away. The comparison does not name them, because they belong to a field. */ unnamed: { id: string; at: string }[];
   /** How many IDs stay, are new, and are gone. */ ids: { same: number; added: number; gone: number };
   /** What the new report says and the old one did not, and the other way round. */ notes: { added: Note[]; gone: Note[] };
   /** A defect of the application. */ problem?: string;
@@ -414,6 +415,7 @@ export function reconcile(doc: UdmDocument, companion: Companion, { before, next
   return {
     asks, open: asks.filter(q => !q.chosen).length, difference: compareVersions(doc.definitions, definitions, Object.fromEntries([...x].filter(i => y.has(i)).map(i => [i, i]))),
     kept: now.filter(c => was.some(w => w.id === c.id)).map(c => ({ ...c, ...!a.has(key(c)) && { before: was.filter(w => w.id === c.id).map(w => w.text).join('; ') } })), settled: was.filter(c => !b.has(key(c)) && !now.some(n => n.id === c.id)), fresh: now.filter(c => !was.some(w => w.id === c.id)), twins, stay, decisions: moved,
+    unnamed: doc.definitions.filter(d => !d.name && !y.has(d.id)).map(d => ({ id: d.id, at: placeIn(doc, d.id) ?? d.id })),
     ids: { same: [...x].filter(i => y.has(i)).length, added: [...y].filter(i => !x.has(i)).length, gone: [...x].filter(i => !y.has(i)).length },
     notes: { added: next.notes.filter(n => !p.has(noteKey(n))), gone: before.notes.filter(n => !q.has(noteKey(n))) },
     problem: sound(doc.definitions, definitions), doc: result, companion: { ...more, ...made, decisions: left } as Companion,

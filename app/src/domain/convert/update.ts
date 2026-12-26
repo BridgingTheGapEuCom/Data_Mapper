@@ -173,6 +173,13 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   // Outside of the planned places, each file is letter for letter the same. The copy is compared with the original itself.
   for (const [i, f] of base.files.entries()) { const w = plan.texts.get(names[i]); if (w?.edits && !untouched(decode(f.bytes), decode(made[i].bytes), w.edits)) return wrong('a place that nobody wanted to change is different'); }
   const [chosen, picked] = keys(plan), again = await readSchema({ ...request, files: made, chosen, picked }), result = again.answer.conversion.result;
+  // A file that nothing refers to any more is not read again. Unchanged, it is given out as it was. With a change, nobody could check it.
+  const alone = new Set(again.sources ? names.filter(n => !again.sources!.placed.has(n)) : []), unread = [...alone].find(n => plan.texts.has(n));
+  if (unread) {
+    const where = new Set(Object.entries(links).filter(([, all]) => all[0]?.file === unread).map(([id]) => back.get(id) ?? id)), rowsThere = rows.filter(x => where.has(x.id));
+    rows = rows.map(x => !rowsThere.length || rowsThere.includes(x) ? { ...x, state: 'unsupported', reasons: [{ text: `Nothing in the original refers to ${unread} any more. So this change in it could not be checked` }] } : x);
+    return answer();
+  }
   // Each file says exactly what was planned.
   for (const [i] of made.entries()) { const w = plan.texts.get(names[i]); if (w && again.sources && plain(again.sources.placed.get(names[i])?.parsed.value) !== plain(w.value)) return wrong('the text does not say what was planned'); }
   if (!result || !again.sources) {
@@ -208,7 +215,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   // Some names were never in the original: the import makes them from the place. They are not a difference.
   const placed = new Map(was.filter(d => d.name && links[d.id]?.[0]?.pointer && !['$defs', 'definitions'].includes(steps(links[d.id][0].pointer).at(-2)!)).map(d => { const m = plan.moved(links[d.id][0]); return [`${names.indexOf(m.file)}#${m.pointer}`, now.find(n => n.id === d.id)?.name]; }));
   for (const d of result) { const n = d.name && placed.get(again.answer.links[d.id]?.[0] ?? ''); if (n) d.name = n; }
-  const rest = against(result, again.answer.links).filter(c => !always.has(`${c.id} ${c.text}`));
+  const rest = against(result, again.answer.links).filter(c => !always.has(`${c.id} ${c.text}`) && !(c.text === 'was added' && alone.has(links[old(c.id)]?.[0]?.file)));
   if (rest.length) { rows = check(rows, rest); return answer(); }
   // What the import says about the result is what it said about the original. A new difference would be a loss that nobody planned.
   const said = (n: typeof again.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [first, next] = [base.answer, again.answer].map(x => said(x.conversion.notes));
@@ -238,7 +245,10 @@ function keptIn(base: Stage, after: Sources, plan: Plan, was: Definition[], now:
   const taken = new Set(plan.taken.map(t => `${t.at.file}#${t.at.pointer} ${t.key}`)), touched = new Set(plan.touched.map(t => `${t.at.file}#${t.at.pointer}`));
   // A field that is described at several places goes at all of them.
   const isGone = (p: At) => { const key = `${p.file}#${p.pointer}`; if (gone.has(key)) return true; const way = steps(p.pointer); return way.at(-2) === 'properties' && out.has(way.at(-1)!) && touched.has(`${p.file}#${p.pointer.slice(0, -(step(way.at(-1)!).length + '/properties'.length))}`); };
-  return kept(values(base.sources), values(after), { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names });
+  // A file that nothing refers to any more is not read again. It is given out as it was.
+  const before = values(base.sources), left = values(after);
+  for (const f of files) if (!after.placed.has(f) && !plan.texts.has(f)) left.set(f, before.get(f));
+  return kept(before, left, { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names });
 }
 
 /** A reference with a copy of what it refers to in its place. Only if the copy means the same there. */

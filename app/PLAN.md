@@ -58,15 +58,15 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Import and export, part 2 | **Updated original:** an imported schema is exported in its own format, by small changes in the text of the original. See [part 2 of the design](./PLAN_5_DESIGN.md#part-2-keeping-the-original) | Built for JSON Schema, as JSON or YAML |
 | Part 2, phase A | Companion file, imported state, links, finding changes, export without changes | Built and approved, see [what it has](./PLAN_5_DESIGN.md#what-phase-a-has) |
 | Part 2, phase B | JSON Schema: changes in UDM are written into the original, decided, or refused with a reason | Built and approved, see [what it has](./PLAN_5_DESIGN.md#what-phase-b-has) |
-| Part 2, phase C | What only the original says, in Properties. A few values can be changed there | Design. Waits until checkpoint 4 of the UDM coverage is done, see [the design](./PLAN_5_DESIGN.md#phase-c-the-design) |
-| UDM coverage, checkpoint 0 | What UDM cannot say, measured with 153 real schemas, and what to add | Approved, see [the assessment](./PLAN_6_DESIGN.md) |
+| Part 2, phase C | What only the original says, in Properties. A few values can be changed there | Design. Not started, see [the design](./PLAN_5_DESIGN.md#phase-c-the-design) |
+| UDM coverage, checkpoint 0 | What UDM cannot say, measured with 153 real schemas, and what to add | Done, see [the assessment](./PLAN_6_DESIGN.md) |
 | UDM coverage, checkpoint 1 | Repairs of the converters and the checker, without a change of UDM | Done, see [what it has](./PLAN_6_DESIGN.md#11-what-checkpoint-1-has) |
 | UDM coverage, checkpoint 2 | Objects with free names: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#12-what-checkpoint-2-has) |
 | UDM coverage, checkpoint 3 | Values of several kinds, and null in a list: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#13-what-checkpoint-3-has) |
 | UDM coverage, checkpoint 4 | Small facts, such as formats, digits, "more than" and examples, in all layers. The checker compares the limits of both sides of a mapping | Done, see [what it has](./PLAN_6_DESIGN.md#14-what-checkpoint-4-has) |
 | UDM coverage, checkpoint 5 | Fields that depend on the value of another one, and "at least one of", in all layers | Done, see [what it has](./PLAN_6_DESIGN.md#15-what-checkpoint-5-has) |
 | UDM coverage, checkpoint 6 | *Read the original again* for older imports, and versions compared with all new parts | Done, see [what it has](./PLAN_6_DESIGN.md#16-what-checkpoint-6-has) |
-| UDM coverage, checkpoints 6 and 7 | Old imports, validation | Approved. Each one waits for the review of the one before |
+| UDM coverage, checkpoint 7 | Validation: real schemas, meaning, workflows, recovery, speed, older projects | Done, see [what it found](./PLAN_6_DESIGN.md#17-what-checkpoint-7-found). With it, checkpoints 0 to 7 are complete. What is left is in [the backlog](./PLAN_6_DESIGN.md#18-limits-and-backlog) |
 | Part 2, phases D to F | OpenAPI; XSD; newer versions and other formats | Designed. Each one waits for the review of the one before |
 
 How phase 2a works, to be judged with the examples:

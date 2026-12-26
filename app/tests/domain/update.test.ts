@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { JsonText } from '../../src/domain/convert/jsonText';
 import { sha256 } from '../../src/domain/convert/sha256';
-import { imported, bytes, textOf, update, type Udm } from './updating';
+import { updateOriginal } from '../../src/domain/convert/update';
+import { imported, bytes, textOf, update, Udm } from './updating';
 
 const S = '"$schema": "https://json-schema.org/draft/2020-12/schema"';
 const ORDER = `{
@@ -310,5 +311,27 @@ describe('the check of the result', () => {
       expect(why(b)).toEqual([]);
       expect(b.text).toBe(ORDER);
     }
+  });
+});
+
+describe('the only field that uses another file', () => {
+  const main = JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema', title: 'Run', type: 'object', properties: { at: { $ref: './Time.json' }, ok: { type: 'boolean' } } }, null, 1), time = JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema', title: 'Time', type: 'object', 'x-own': 1.50, properties: { seconds: { type: 'integer' } } }, null, 1);
+  test.each<[string, (u: Udm) => void, (o: string) => string]>([
+    ['is removed', u => { u.drop('Run/at'); }, o => o.replace(' "at": {\n   "$ref": "./Time.json"\n  },\n ', '')],
+    ['gets another type', u => { u.field('Run/at').type = { builtin: 'string' }; }, o => o.replace('"$ref": "./Time.json"', '"type": "string"')],
+  ])('%s: the other file stays as it is, and is given out too', async (_, change, want) => {
+    const i = (await imported([{ path: 'run.json', bytes: bytes(main) }, { path: 'Time.json', bytes: bytes(time) }]))!, u = new Udm(i.doc);
+    change(u);
+    const r = await updateOriginal({ doc: u.doc, companion: i.companion, files: i.files });
+    expect([r.problem, r.rows.filter(x => x.state !== 'updated')]).toEqual([undefined, []]);
+    expect(JSON.parse(textOf(r.files![0].bytes))).toEqual(JSON.parse(want(main)));
+    expect(textOf(r.files![1].bytes)).toBe(time);
+  });
+  test('a change in the file that nothing uses any more is refused with this reason', async () => {
+    const i = (await imported([{ path: 'run.json', bytes: bytes(main) }, { path: 'Time.json', bytes: bytes(time) }]))!, u = new Udm(i.doc);
+    u.field('Time/seconds').name = 'millis';
+    u.drop('Run/at');
+    const r = await updateOriginal({ doc: u.doc, companion: i.companion, files: i.files });
+    expect([r.files, r.problem, r.rows.filter(x => x.state !== 'updated').map(x => x.reasons[0].text)]).toEqual([undefined, undefined, [expect.stringMatching(/^Nothing in the original refers to .*Time\.json any more/)]]);
   });
 });

@@ -54,7 +54,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   if (/^http:\/\/www\.w3\.org\/(2001\/XMLSchema(-instance)?|XML\/1998\/namespace|2000\/xmlns\/)$/.test(ns)) throw new Stop('namespace', 'This namespace belongs to XML itself. Choose another one.');
   report.look(doc as unknown as Record<string, unknown>, here).skip('udmVersion', 'id', 'version', 'name', 'source', 'definitions');
   const placeOf = (d: Definition): Place => ({ at: model.nameOf(d), udm: { definition: d.id } });
-  let ordered = false, closed = false;
+  let ordered = false, closed = false, formats = false;
 
   // ---- what a type is ----
 
@@ -208,7 +208,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   const byForm = (u: Union) => u.kind === 'anyOf' ? u.options : u.options.toSorted((a, b) => Number(canBeText(a.type)) - Number(canBeText(b.type)));
   const canBeText = (t: Type) => simplest(t).some(x => { const { type } = behind(x); return 'builtin' in type && type.builtin === 'string'; });
   function simple(t: Type, inside: string[]): Written {
-    if ('builtin' in t) return { type: `xs:${TYPES[t.builtin]}` };
+    if ('builtin' in t) { if (['date', 'time', 'dateTime'].includes(t.builtin)) formats = true; return { type: `xs:${TYPES[t.builtin]}` }; }
     if ('union' in t) {
       const each = byForm(t.union).map(o => simple(o.type, inside)), names = each.flatMap(x => 'type' in x ? [x.type] : []);
       // The names come first in XSD. If the order counts, they are written like the others.
@@ -368,7 +368,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     const high = a.maxItems === undefined || a.maxItems < low ? 'unbounded' : digits(a.maxItems);
     if (high === '1' || high === '0') report.note({ outcome: 'approximated', code: 'short-list', text: 'A list with one entry at most looks like a single element in XML', significant: false, ...l.place });
     if (must && !low) report.note({ outcome: 'approximated', code: 'empty-list', text: 'In XML, an empty list and no list are the same. So it can be left out.', significant: true, ...l.place });
-    const one = tag('element', { name: e.name, type: 'type' in s ? s.type : undefined, minOccurs: must && low === 1 ? undefined : !must && low === 1 ? '0' : digits(low), maxOccurs: high === '1' ? undefined : high, nillable: a.nullableItems === true ? 'true' : undefined }, [...notes, 'inline' in s && s.inline]);
+    const one = tag('element', { name: e.name, type: 'type' in s ? s.type : undefined, minOccurs: must && low === 1 ? undefined : !must && low === 1 ? '0' : digits(low), maxOccurs: high === '1' ? undefined : high, nillable: a.nullableItems === true || (language === 'json' && 'type' in s && s.type === 'xs:anyType') ? 'true' : undefined }, [...notes, 'inline' in s && s.inline]);
     // It can be left out, but if it is there, it needs its entries. One entry is always there with the element itself.
     return !must && low > 1 ? tag('sequence', { minOccurs: '0' }, [one]) : one;
   }
@@ -434,6 +434,8 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   for (const d of wanted) report.attempt(placeOf(d), () => { rename(d, false); tell(d); types.push(typeOf(d)); });
   if (!elements.length && !first) report.note({ outcome: 'approximated', code: 'no-element', text: 'The file has only types, and a message needs an element. Choose a definition to start with, if the file is for messages.', significant: false, ...here });
   for (const id of described.keys()) if (!wordsWritten.has(id)) report.note({ outcome: 'lost', code: 'description', text: 'XSD has no type for this, so there is no place for its description', significant: false, ...placeOf(all.get(id)!) });
+  // A validator for JSON Schema only looks at "format" if it is told to.
+  if (formats && language === 'json') report.note({ outcome: 'approximated', code: 'format-checked', text: 'XSD always checks dates and times. In JSON Schema, "format" can be only a remark, so a message with another text can fit there and not here.', significant: true, ...here });
   if (ordered) report.note({ outcome: 'approximated', code: 'order', text: 'XSD needs an order of the elements, and UDM does not know one. The order of the fields is used.', significant: true, ...here });
   if (closed) report.note({ outcome: 'approximated', code: 'closed', text: 'XSD only allows the fields that are described. UDM does not say if there can be others.', significant: true, ...here });
 

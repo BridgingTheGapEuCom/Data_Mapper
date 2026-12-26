@@ -1,6 +1,6 @@
 # UDM coverage: assessment
 
-**Status:** the assessment (checkpoint 0) and its [seven decisions](#10-decisions) are approved, with [clarifications](#clarifications). [Checkpoint 1](#11-what-checkpoint-1-has) is built and approved. [Checkpoints 2](#12-what-checkpoint-2-has), [3](#13-what-checkpoint-3-has), [4](#14-what-checkpoint-4-has) and [5](#15-what-checkpoint-5-has) are built and approved. [Checkpoint 6](#16-what-checkpoint-6-has) is built and approved.
+**Status:** complete. Checkpoints 0 to 7 are built and approved: the assessment with its [seven decisions](#10-decisions) and [clarifications](#clarifications), checkpoints [1](#11-what-checkpoint-1-has), [2](#12-what-checkpoint-2-has), [3](#13-what-checkpoint-3-has), [4](#14-what-checkpoint-4-has), [5](#15-what-checkpoint-5-has), [6](#16-what-checkpoint-6-has), and [7, the validation](#17-what-checkpoint-7-found). What is left is in [the backlog](#18-limits-and-backlog). UDM is not extended only to take over the last blocked definitions.
 
 Sections 1 to 10 describe the state before checkpoint 1. They say what UDM cannot say, how often that matters in real schemas, and what to do about it.
 
@@ -975,3 +975,154 @@ The refused ones are correct: the older version did not see a rule of the origin
 - **Files with old links stay** in the folder. The application deletes nothing.
 - **An original that was changed** cannot be read again. "Connect with the original" and "Import a newer version" are for this.
 - **The order of the fields** stays as it is in the schema, also if the original has another one.
+
+## 17. What checkpoint 7 found
+
+This checkpoint checks what was built. UDM, BMDL and the companion file have no new format, and nothing can be done now that was not possible before.
+
+### The 153 real schemas
+
+Every version was measured again in the same way. So these numbers replace the ones in the sections before.
+
+| | Before checkpoint 1 | Now |
+| --- | ---: | ---: |
+| Files that are imported whole | 107 | 146 |
+| Definitions imported | 4,151 | 4,591 |
+| Definitions blocked | 458 | 18 |
+| Of these: UDM or the import cannot do it | 443 | 3 |
+| Of these: the file is not complete, a file is missing, or it is on the internet | 15 | 15 |
+| Structure said in a simpler way, important | 303 | 328 |
+| Another approximation, important | 37 | 94 |
+| Lost, important | 1,632 | 422 |
+| Only in the original, which keeps it | 15,024 | 16,746 |
+| Facts kept | 71,164 | 109,550 |
+| Files that need a confirmation | 94 | 97 |
+| *Updated original* without changes, same bytes | 138 | 149 |
+| *Updated original* without changes, other bytes | 0 | 0 |
+| Export as JSON Schema or OpenAPI / as XSD | 138 / 84 | 148 / 88 |
+
+Two files cannot be read: one is not a schema, and one is not valid JSON. The approximations and confirmations are more, because more definitions are imported.
+
+One change was tried in each of about 414 places:
+
+| Change | Written before | Written now |
+| --- | ---: | ---: |
+| Another name | 265 | 322 |
+| Required | 267 | 317 |
+| Description | 242 | 322 |
+| Type | 224 | 281 |
+| New field | 267 | 317 |
+| Field removed | 214 | 303 |
+
+The others are refused with a reason. Most often, the same place of the original is used somewhere else too.
+
+### Defects that were found and corrected
+
+| Defect | What happened | Now |
+| --- | --- | --- |
+| An object with rules that can also be null | The export refused null, and nothing said so | Null is allowed |
+| Null in two alternatives of `oneOf`, also inside of other alternatives | It was read as "can be null" without a remark | An important remark that has to be confirmed. See below |
+| Limits and null of a list in a list | A change was not seen. *Updated original* said that nothing is different | The change is seen, and written or refused |
+| A list of anything, from JSON to XSD | The XSD refused null in it | Null is allowed |
+| Dates from JSON to XSD | XSD always checks them, JSON Schema often does not. Nothing said so | An important remark |
+| A change takes away the only reference to another file | Refused as a defect of the application | It is written. A change in the file that nothing uses any more is refused with the reason |
+| *Read the original again*: definitions without a name that go away | They were counted, but not named | They are in the list "Removed" |
+
+### Null in more than one alternative
+
+`oneOf` allows null only if exactly one alternative does. UDM says for each field if it can be null, and nothing about how often it fits. The import now works out if null really fits the whole value:
+
+| The source | What happens |
+| --- | --- |
+| Null fits, for example because another alternative allows it | "Can be null", which is exact. No remark |
+| Null fits two alternatives of a `oneOf`, so it is not allowed | "Can be null", with an important remark that has to be confirmed |
+| It is not certain, because the schema contains itself | The same, and the remark says that it is not certain |
+
+"Cannot be null" would be exact in the second case. It is not used, because it would be another way of reading: every schema imported so far would count as read in an older way, and no real schema has this case. The author most likely meant that null is allowed, too.
+
+15 cases, each in a field and in a list, and 600 random schemas were compared with an independent validator. No difference was without a remark, and nothing that the source allows was refused. In a few deep cases the remark is there although another alternative allows null.
+
+An export in **Another format** compares the new file with UDM. The view says so now, and leads to **Compare with the original** for what the import changed.
+
+### Meaning, checked by other programs
+
+| Test | Messages | Result |
+| --- | ---: | --- |
+| 7,146 random schemas, exported as JSON Schema and OpenAPI | 544,400 | One difference is left, see below |
+| 3,698 changes in the original | 240,252 | No difference |
+| 6,569 XSD to JSON Schema, and 299 JSON Schema to XSD, without an important remark | 96,308 | What fits before also fits afterwards |
+| 548 definitions of real files | | What the original allows is allowed. The exceptions are 2 definitions of null itself, with a remark |
+
+This was repeated with other random schemas after the correction for null: 4,019 schemas with 306,080 messages, 2,099 changes in the original with 134,400 messages, and 1,211 exports between XSD and JSON Schema. There was no difference without a remark. The numbers for the 153 real schemas are the same as before the correction.
+
+### Speed and memory
+
+The largest schema has 1,273 definitions. With the file it needs, this gives 3,035 definitions in UDM. Measured in Chromium:
+
+| Step | Time | Longest time without an answer |
+| --- | ---: | ---: |
+| Choose the files, until the preview | 1.4 s | 0.1 s |
+| Import and open | 0.5 s | 0.4 s |
+| Expand all, scroll, filter | up to 0.2 s | 0.1 s |
+| Select a field | 0.2 s | 0.15 s |
+| Another name | 0.4 s | 0.4 s |
+| Undo or redo | 0.3 s | 0.3 s |
+| Export without changes | 0.5 s | 0.1 s |
+| Compare with the original | 1.4 s | 0.15 s |
+
+The page needs up to 60 MB. A value with 400 alternatives stays below 0.1 s for each step in the editor. The time for the import grows with the square of the number of alternatives: 0.3 s for 500, 3.9 s for 2,000, and 9 s for an export with a change. This runs beside the page, so the page can be used.
+
+One change was tried, to read the text of a file less often. It made no clear difference, so it was not kept.
+
+### Older projects
+
+A project with imports of all five older versions opens, shows and exports the same bytes without *Read the original again*. Looking at it writes nothing. A change writes only the file that was changed, and its `udmVersion` stays.
+
+### What is left
+
+- **Exports with an important remark can be stricter** than the original, for example if alternatives have fields with the same name.
+- **The checks for accessibility** are automatic, in Chromium. Nobody has tried it with a screen reader, and no other browser was tested.
+- **No schema of a real company** was there to test, except the example of this project.
+- **The original of an OpenAPI file or XSD** can be exported only without changes.
+
+## 18. Limits and backlog
+
+The work on the coverage of UDM ends here. Nothing in this list is started.
+
+| Topic | State now | What it needs |
+| --- | --- | --- |
+| **OpenAPI: changes in the original** | Exported only without changes | Phase D |
+| **XSD: changes in the original** | Exported only without changes | Phase E. The order of elements, namespaces and types that extend others need decisions of their own |
+| **What only the original says** | The originals keep it, and the report names it. 422 important losses in the 153 files | Phase C shows it, then a few selected values can be changed |
+| **Shared definitions** | A change in a place that something else uses too is refused. This is the reason for about 330 of 570 refused changes | [A design first](#before-shared-definitions-are-changed) |
+| **Lists where each position has its own type** | Blocked, 2 definitions in the 153 files | No plan. UDM has no such list |
+| **Schemas that allow nothing, or only null** | Blocked, with the reason | No plan. There is nothing to map |
+| **Files that are not complete** | 15 definitions: 11 name something that is not in the file, 1 needs a missing file, 3 need an address on the internet | The missing files. This is no limit of UDM. Nothing is downloaded |
+| **Very large choices** | 500 alternatives need 0.3 s, 2,000 need 3.9 s, and 9 s with a change in the original. The page can be used meanwhile | Only if a real schema has it |
+| **Browsers and accessibility** | Automatic checks, in Chromium | A test with a screen reader, and other browsers |
+
+3 blocked definitions are a limit of UDM or of the import. The other 15 are not.
+
+## 19. What to do next
+
+A recommendation. Each step waits for its approval.
+
+| Step | Content | Done when |
+| --- | --- | --- |
+| **1. Test with people and real schemas** | The way from import to export with a screen reader, for example Orca or NVDA, and once in Firefox. Some schemas of real companies, on the computer of their owner | There is a list of problems, and the serious ones are corrected |
+| **2. Phase C, first part** | Show in Properties what only the original says. Nothing can be changed | Every such fact of a field can be found without opening the original |
+| **3. Phase C, second part** | A few values can be changed, chosen by what step 1 shows | Each change is written into the original, or refused with a reason |
+| **4. Phase D** | Changes in the original of OpenAPI. Most of the parts for JSON Schema can be used again | The same tests as for JSON Schema |
+| **5. Phase E** | Changes in the original of XSD, after a design of its own | The same, with `xmllint` |
+
+### Before shared definitions are changed
+
+A short design has to compare three ways, with real examples from the 153 files:
+
+| Way | Good for | Danger |
+| --- | --- | --- |
+| **Change it everywhere** | A correction of the shared definition | Other messages change too. All of them have to be shown before, also the ones that were not imported |
+| **Only for this use** | One message that is different | The original gets a copy, or a rule beside the reference. Not every version of the formats allows this |
+| **Refuse**, as today | Everything where it is not certain what is meant | The architect has to change the original by hand |
+
+It can be made at any time after step 1. It should be decided before phase D, because OpenAPI files share most of their definitions.

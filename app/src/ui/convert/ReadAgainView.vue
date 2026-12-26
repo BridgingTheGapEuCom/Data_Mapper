@@ -69,7 +69,7 @@ const groups = computed(() => {
   const own = (all: typeof r.kept) => all.map(c => ({ id: c.id, at: c.at, text: c.text + (c.before ? `. Before: ${c.before}` : '') + (c.own ? ' (only in UDM)' : '') }));
   return [
     ...news.value.map(g => ({ ...g, title: `New reading: ${g.title.toLowerCase()}`, about: '', warn: false })),
-    { title: 'Removed', about: 'as you decided, or because something else has taken their place', warn: true, list: [...r.difference.gone, ...r.difference.unclear].map(t => ({ id: t.id, at: t.at, text: '' })) },
+    { title: 'Removed', about: 'as you decided, or because something else has taken their place', warn: true, list: [...[...r.difference.gone, ...r.difference.unclear].map(t => ({ id: t.id, at: t.at, text: '' })), ...r.unnamed.map(d => ({ id: d.id, at: d.at, text: 'the definition without a name that was made for it' }))] },
     { title: 'Your changes that stay', about: 'they are still changes since the import', warn: false, list: own(r.kept) },
     { title: 'Changes only from now on', about: 'the new reading says something else than the schema, so "Updated original" would write them', warn: true, list: own(r.fresh) },
     { title: 'No changes any more', about: 'the schema and the original say the same now', warn: false, list: own(r.settled) },

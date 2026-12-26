@@ -345,6 +345,7 @@ The application understands more of a JSON Schema or OpenAPI file, or of an XSD,
 | **To decide** | You changed something, and the new reading says something else about it. Or a mapping uses something whose structure would change. No answer is chosen for you |
 | **Mappings and integrations** | What the checker says about the schema and everything that uses it, only where it is different from before. No mapping is changed |
 | **New reading** | New fields, types, limits, rules between fields, and remarks |
+| **Removed** | Everything whose ID goes away, also definitions without a name |
 | **Your changes that stay** | They are still changes since the import, and the export writes them |
 | **Changes only from now on**, **No changes any more** | Where the schema and the original differ in another way than before |
 | **Decisions about the original** | Which ones stay, and which ones do not count any more, with the reason |
@@ -401,9 +402,11 @@ The application understands more of a JSON Schema or OpenAPI file, or of an XSD,
 
 **Updated original** and **Another format** never take the place of each other. For **Another format**:
 
+- The report compares the new file with UDM. What the import changed or lost is in **Compare with the original**.
 - **Start with** takes one definition and what it uses. Without it, all definitions are written.
 - For XSD, the start becomes an element, and so does every object that no other definition uses. The others become types. **Namespace** is for all elements.
 - Every XSD with fields needs the one confirmation: XSD needs an order of the elements and forbids other fields, and UDM says nothing about either.
+- XSD always checks dates and times. In JSON Schema, `format` can be only a remark. So dates from a JSON Schema need the confirmation too.
 
 ### OpenAPI and interfaces
 

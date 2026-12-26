@@ -243,6 +243,28 @@ export class Reader {
     return all.includes(false) ? false : all.includes(true) ? true : undefined;
   }
 
+  /** If null really fits, with every rule counted. Nothing if that is not certain. Without "exactly", "exactly one of" counts as "at least one of", which is how it is read. */
+  private nullFits(parts: Part[], exactly: boolean, seen: string[] = []): boolean | undefined {
+    const every = (all: (boolean | undefined)[]) => all.includes(false) ? false : all.includes(undefined) ? undefined : true, some = (all: (boolean | undefined)[]) => all.includes(true) ? true : all.includes(undefined) ? undefined : false;
+    return every(parts.map(p => {
+      if (p.mixed) return some(p.mixed.map(o => this.nullFits(o, exactly, seen)));
+      const key = `${p.place}#${p.pointer}`, s = this.rules(p), inner = [...seen, key], fits = (o: Part) => this.nullFits([o], exactly, inner), under = (k: string) => fits({ schema: s[k], place: p.place, pointer: `${p.pointer}/${k}`, way: p.way });
+      if (p.schema === false) return false;
+      if (seen.includes(key)) return undefined;
+      const all: (boolean | undefined)[] = [];
+      if (s.type !== undefined) all.push([s.type].flat().includes('null'));
+      if (Array.isArray(s.enum)) all.push(s.enum.includes(null));
+      if ('const' in s) all.push(s.const === null);
+      for (const k of REFERENCES) if (k in s) { const target = this.follow(p, k); all.push(target && fits(target)); }
+      if (Array.isArray(s.allOf)) all.push(every(this.children(p, 'allOf').map(fits)));
+      if (Array.isArray(s.anyOf)) all.push(some(this.children(p, 'anyOf').map(fits)));
+      if (Array.isArray(s.oneOf)) { const each = this.children(p, 'oneOf').map(fits), yes = each.filter(Boolean).length; all.push(!exactly ? some(each) : yes > 1 ? false : each.includes(undefined) ? undefined : yes === 1); }
+      if ('not' in s) { const no = under('not'); all.push(no === undefined ? undefined : !no); }
+      if ('if' in s) { const is = under('if'), [yes, no] = ['then', 'else'].map(k => k in s ? under(k) : true); all.push(is === undefined ? yes === no ? yes : undefined : is ? yes : no); }
+      return every(all);
+    }));
+  }
+
   /** The kinds of values that are allowed, other than null. Nothing if there is no restriction. "implied" also takes a keyword such as "properties" as a restriction. */
   private kinds(parts: Part[], implied: boolean, seen: string[] = []): Set<Kind> | undefined {
     const any = (list: Part[][], inner: string[]) => { const r = list.filter(o => !this.isNull(o)).map(o => this.kinds(o, implied, inner)); return r.some(x => !x) ? undefined : new Set(r.flatMap(x => [...x!])); };
@@ -322,7 +344,6 @@ export class Reader {
         const all = this.children(p, kind).map(o => [o]), left = all.filter(o => !this.isNull(o)), key = `${p.place}#${p.pointer}/${kind}`, pick = this.picked[key];
         look.take(kind);
         if (!left.length) throw new Blocked('only-null', 'Only null is allowed here');
-        if (kind === 'oneOf' && left.length < all.length && left.some(o => this.allowsNull(o) !== false)) this.report.note({ outcome: 'approximated', code: 'null-twice', text: 'Null fits more than one alternative, which "oneOf" forbids', significant: true, ...place });
         if (left.length === 1) { open.push(...left[0]); from.set(left[0][0], from.get(p)!); }
         else if (pick !== undefined && left[pick]) {
           this.report.note({ outcome: 'approximated', code: 'one-alternative', text: `Only the alternative "${this.title(left[pick])}" was taken over`, significant: true, alternatives: { key, options: left.map(o => this.title(o)), picked: pick }, ...place });
@@ -392,6 +413,11 @@ export class Reader {
     const w = { ...where, among: undefined, field: undefined }, flat = this.flatten(parts, where), nullable = this.allowsNull(parts), { description, remarks } = flat;
     if (own) own.flat = flat;
     this.own(w, flat);
+    // For one of several kinds, this belongs to the whole value, which says it.
+    if (nullable && where.udm?.element !== `opt ${where.path}`) {
+      const [read, exact] = [false, true].map(e => this.nullFits(parts, e));
+      if (read !== false && exact !== read) this.report.note({ outcome: 'approximated', code: 'null-twice', text: `${exact === false ? 'Null fits' : 'It is not certain that null does not fit'} more than one alternative, which "oneOf" forbids. UDM says that it can be null.`, significant: true, ...this.at(parts.find(p => !p.mixed) ?? flat.looks[0]?.part ?? { place: this.sources.main, pointer: '' }, w.label, w.udm) });
+    }
     if (flat.ref) return { type: { ref: { definition: this.definition(flat.ref) } }, limits: new Map(), nullable: nullable ?? !this.kinds(parts, true), any: ((k = this.kinds(parts, true)) => !k || ALL.every(x => k.has(x)))(), description, remarks, default: this.defaultOf(flat) };
     const note = (outcome: 'approximated' | 'lost', code: string, text: string, significant = true) => this.report.note({ outcome, code, text, significant, ...this.at(parts.find(p => !p.mixed) ?? flat.looks[0]?.part ?? { place: this.sources.main, pointer: '' }, w.label, w.udm) });
     let kinds = both(this.kinds(parts, false), w.base);

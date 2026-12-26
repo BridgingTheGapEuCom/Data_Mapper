@@ -207,3 +207,48 @@ describe('the project', () => {
     expect(consequences(p, after, path).added.every(x => x.path === 'm/a.bmdl.json' || x.path === path)).toBe(true);
   });
 });
+
+describe('what was accepted with checkpoint 6 stays as it is', () => {
+  const S = 'https://json-schema.org/draft/2020-12/schema', kind = (is: string, what: string) => ({ allOf: [{ $ref: `#/$defs/${what}` }], properties: { kind: { const: is } }, required: ['kind'] });
+  const COPIED = JSON.stringify({ $schema: S, title: 'Event', oneOf: [kind('a', 'Chunk'), kind('b', 'Chunk'), kind('c', 'Call')], $defs: { Block: { oneOf: [{ type: 'object', properties: { text: { type: 'string', maxLength: 9 } } }] }, Chunk: { properties: { content: { allOf: [{ $ref: '#/$defs/Block' }] } } }, Call: { properties: { content: { type: 'array', items: { type: 'string' } } } } } });
+  // An object that was a copy is a reference now, so the IDs of the copy have no place any more.
+  test.each([4, 5])('IDs that go away (reading %i) are all named, and each one that a mapping uses is asked about', async reading => {
+    const i = await old(reading, { 'e.json': COPIED }), { first } = await done(i), now = new Set(idsOf(first.doc.definitions)), gone = idsOf(i.doc.definitions).filter(x => !now.has(x));
+    expect(gone.length).toBeGreaterThan(1);
+    expect(first.ids.gone).toBe(gone.length);
+    expect(new Set([...first.difference.gone, ...first.difference.unclear, ...first.unnamed].map(t => t.id))).toEqual(new Set(gone));
+    for (const t of first.unnamed) expect(t.at).not.toBe(t.id);
+    for (const id of gone) {
+      const used = new Set([id]), asked = (await done(i, 'mine', used)).first.asks;
+      expect([asked.length > 0, asked.every(a => a.why === 'used')], id).toEqual([true, true]);
+      // With "keep", everything is still there.
+      expect(idsOf((await done(i, 'mine', used)).last.doc.definitions)).toEqual(expect.arrayContaining(gone));
+    }
+  });
+  test('a mapping that uses such an ID is not changed, and the checker says that it leads nowhere', async () => {
+    const i = await old(5, { 'e.json': COPIED }), { first } = await done(i), now = new Set(idsOf(first.doc.definitions)), top = i.doc.definitions.find(d => d.name === 'Event')!, copy = first.unnamed.find(u => i.doc.definitions.find(d => d.id === u.id && 'object' in d.type))!.id;
+    expect(now.has(copy)).toBe(false);
+    const mapping = JSON.stringify({ bmdlVersion: '0.1', id: 'bmdl_m', version: '0.1', name: 'M', mappings: [{ id: 'map_m', name: 'M', schemas: [{ document: i.doc.id, version: '1', path: 'it.udm.json' }], inputs: [{ name: 'in', type: { document: i.doc.id, definition: copy } }], output: { document: i.doc.id, definition: top.id }, operations: [] }] });
+    const project = openProject([{ path: 'it.udm.json', text: JSON.stringify(i.doc) }, { path: 'm.bmdl.json', text: mapping }]), next = withFiles(project, new Map([['it.udm.json', JSON.stringify(first.doc)]]));
+    expect(usedIn(project, 'it.udm.json').has(copy)).toBe(true);
+    expect(consequences(project, next, 'it.udm.json').added.map(c => [c.finding.severity, c.mapping])).toContainEqual(['error', 'map_m']);
+    expect(next.files.get('m.bmdl.json')!.text).toBe(mapping);
+  });
+
+  const refused = async (i: Imported) => {
+    const { last } = await done(i), u = await updateOriginal({ doc: last.doc, companion: last.companion, files: i.files });
+    expect([u.files, u.problem]).toEqual([undefined, undefined]);
+    const rows = u.rows.filter(r => r.state !== 'updated');
+    expect(rows.length).toBeGreaterThan(0);
+    for (const r of rows) expect(r.reasons.length, r.at).toBeGreaterThan(0);
+    return rows.map(r => r.reasons[0].text);
+  };
+  test('refused, and not written in another way: a field goes that a condition of the original names', async () => {
+    const text = JSON.stringify({ $schema: S, title: 'P', type: 'object', properties: { kind: { enum: ['a', 'b'] }, x: { type: 'string' } }, required: ['kind'], if: { properties: { kind: { const: 'a' } } }, then: { required: ['x'] } });
+    expect(await refused(edited(await old(4, { 'p.json': text }), u => { u.drop('P/x'); }))).toEqual([expect.stringMatching(/condition|rule/)]);
+  });
+  test('refused, and not written in another way: null in a field that a rule for all names also stands for', async () => {
+    const text = JSON.stringify({ $schema: S, title: 'P', type: 'object', properties: { x: { type: 'string' } }, patternProperties: { '.+': { type: 'string' } } });
+    expect(await refused(edited(await old(4, { 'p.json': text }), u => { u.field('P/x').nullable = true; }))).toEqual([expect.stringContaining('.+')]);
+  });
+});

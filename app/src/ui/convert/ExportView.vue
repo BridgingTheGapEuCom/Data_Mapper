@@ -201,6 +201,7 @@ function save() {
         <p v-else class="muted none">There is no result to show</p>
         <p v-if="shown.more" class="muted more">{{ shown.more.toLocaleString('en') }} more lines are not shown. The saved file is complete.</p>
       </div>
+      <p v-if="originals.length" class="muted from">This report compares the file with UDM, not with the original. <button class="link" @click="session.openDoc('compare', doc.path)">Compare with the original</button> shows what the import changed or lost.</p>
       <ConversionReport v-model:seen="seen" :conversion="answer" :linked="n => Boolean(n.udm)" @go="session.openDefinition(doc.path, $event.udm!.element ?? $event.udm!.definition)" />
       <div class="foot">
         <button class="bordered" :disabled="Boolean(reason)" :aria-describedby="reason ? 'export-reason' : undefined" @click="save">Save a copy</button>
@@ -235,4 +236,6 @@ h2:focus:not(:focus-visible) { outline: none; }
 .text { flex-direction: column; }
 pre { flex: 1; min-height: 0; margin: 0; padding: 10px 14px; overflow: auto; font: var(--text-small)/1.5 var(--code); }
 .none, .more { padding: var(--edge); }
+.from { flex: none; margin: 0; padding: 8px var(--edge) 0; border-top: 1px solid var(--line); background: var(--panel); }
+.from + * { border-top: 0; }
 </style>

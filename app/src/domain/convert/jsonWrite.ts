@@ -172,6 +172,8 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
   /** The same, and null. */
   function orNull(s: Schema): Schema {
     if ('$ref' in s) return { anyOf: [s, { type: 'null' }] };
+    // The cases of an object only speak about its fields, so null would fit all of them. "oneOf" and "not" would then refuse it.
+    if (s.type === 'object' && ['oneOf', 'allOf', 'not'].some(k => k in s)) return { anyOf: [s, { type: 'null' }] };
     for (const k of ['oneOf', 'anyOf']) if (!('type' in s) && Array.isArray(s[k])) return { ...s, [k]: [...s[k] as unknown[], { type: 'null' }] };
     return { ...s, ...'type' in s && { type: [s.type, 'null'].flat() }, ...Array.isArray(s.enum) && !s.enum.includes(null) && { enum: [...s.enum, null] } };
   }
