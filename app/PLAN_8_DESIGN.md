@@ -1,8 +1,8 @@
 # Phase D: changes in the original of an OpenAPI file
 
-**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has) and [checkpoint D2](#17-what-checkpoint-d2-has) are approved. [Checkpoint D3](#18-what-checkpoint-d3-has) is built and waits for a review.
+**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has), [checkpoint D2](#17-what-checkpoint-d2-has), [checkpoint D3](#18-what-checkpoint-d3-has) and [checkpoint D4](#19-what-checkpoint-d4-has) are approved.
 
-**What works after D3:** changes of the named schemas, and of the schemas inside of requests and responses, are written into one OpenAPI file. Everything else is given out unchanged, or the application says why a change is not written.
+**What works after D4:** changes of the named schemas, of the schemas inside of requests and responses, and of parameters and headers, are written into one OpenAPI file. Everything else is given out unchanged, or the application says why a change is not written.
 
 Today, an OpenAPI file can be imported, and its original can be exported again without changes. A change in UDM cannot be written into it. Phase D adds this, in the way it works for JSON Schema.
 
@@ -24,6 +24,7 @@ Today, an OpenAPI file can be imported, and its original can be exported again w
 16. [What checkpoint D1 has](#16-what-checkpoint-d1-has)
 17. [What checkpoint D2 has](#17-what-checkpoint-d2-has)
 18. [What checkpoint D3 has](#18-what-checkpoint-d3-has)
+19. [What checkpoint D4 has](#19-what-checkpoint-d4-has)
 
 ## 1. The proposal in short
 
@@ -456,7 +457,7 @@ The application says in separate sentences that the references are right, and th
 | Change | Until |
 | --- | --- |
 | The content of a request or a response that has no name of its own | D3 |
-| Parameters and headers | D4. New ones, other names of path parameters and taking one out stay refused |
+| Parameters and headers | Not in D2, see [D4](#19-what-checkpoint-d4-has). New ones, other names of path parameters and taking one out stay refused |
 | Any change in an API with several files | D5 |
 
 ### Results
@@ -546,7 +547,7 @@ The choice is a decision like the others, one for each copy, with the rule `medi
 | --- | --- |
 | Taking the content of a request or a response out | It has to be done in the original |
 | Another name for such a content | The application made the name from the place |
-| Parameters and headers | D4 |
+| Parameters and headers | Not in D3, see [D4](#19-what-checkpoint-d4-has) |
 | Any change in an API with several files | D5 |
 | One type alone, if the other one needs something that would be gone | The report names the reference |
 
@@ -579,3 +580,93 @@ In these 30 files, all changes were written except null in 2.0 (85). No written 
 
 - **D4:** parameters and headers are recognized, and have their place, operation and line. What is missing is the writing for 2.0, where a parameter is its own schema, and for a parameter with `content`.
 - **D5:** the choice of types and the list of operations work inside of one file. For several files, the operations of all files have to be found first, and a copy could be in another file.
+
+## 19. What checkpoint D4 has
+
+Changes of parameters and headers, in one file, for 2.0, 3.0 and 3.1, as JSON and YAML.
+
+### Where
+
+| Place | 2.0 | 3.0 and 3.1 |
+| --- | --- | --- |
+| Path, query and header parameters of an operation | `parameters` of the operation | The same |
+| Parameters for all operations of an address | `parameters` of the address | The same |
+| Shared parameters | `parameters` of the file | `components/parameters` |
+| Headers of a response, for each status and for `default` | `headers` of the response | The same |
+| Shared headers | Not in this version | `components/headers` |
+
+A parameter is known by its name, its kind (path, query or header) and who has it. A query parameter `id` and a header `id` are never mixed up. A header of a response is a place of its own, with its status.
+
+Cookies and form fields are not imported, so they cannot be changed.
+
+### How each version is written
+
+| Change | 2.0 | 3.0 and 3.1 |
+| --- | --- | --- |
+| Name | `name` at the parameter. For a header of a response, the key in this response | The same |
+| Description | At the parameter, or where the import read it. Beside a reference, only this reference changes | The same |
+| Required | At the parameter. A header of a response cannot say it | At the parameter or header |
+| Type, limits, default | At the parameter itself | In its schema |
+| Examples | No place, so refused | At the parameter or in its schema, where the import read them |
+| Deprecated | Cannot be said, so refused | At the parameter |
+
+### How a value is written in the call
+
+`style`, `explode`, `collectionFormat` and `allowReserved` are never changed.
+
+- One simple type for another is written. The default and the examples have to fit the new type. If not, this is a conflict.
+- A single value cannot become a list or an object, and a list cannot become a single value.
+- This is also checked for a named schema that a parameter uses. So a change of a named schema that D2 allowed can be refused now, if a parameter would be written in another way.
+- An object in the query can be spread into one query parameter for each field. Another field name is then another query name. The report says so, and the change is refused if the name is already there.
+
+### Shared parameters and headers
+
+- All operations that use it are shown and confirmed, also the ones that were not imported.
+- If the schema has the parameter once for each operation, all of them change together. The preview lists them.
+- *Only here* is not offered. It would need a copy in the operation.
+- The name of a response header belongs to its response. Its limits can belong to a shared header, and then change for all that use it.
+
+### Names that would collide
+
+A name is refused if the operation has it already, or if an operation has its own parameter in place of the one of the address. Upper and lower case do not count in headers. It is also refused for a name that OpenAPI ignores in headers (such as `Authorization`), and for a name that a security rule uses. Names in links and callbacks change too if this is certain.
+
+### What is still refused
+
+| Change | Reason |
+| --- | --- |
+| Another name for a path parameter, or making it optional | It is a part of the address |
+| Adding, taking out or moving a parameter or a header | It changes how the API is called |
+| To or from a list or an object | UDM does not know how it is written in the call |
+| Exchanging two names in one step | Each change is confirmed alone, and one alone would collide with the other |
+| Null | A parameter has no null, except with `content` |
+| Any change in an API with several files | D5 |
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| Each kind of change, in each place, three versions, JSON and YAML | Written as in a file made by hand, or refused with a reason. All written files are valid OpenAPI |
+| Random APIs, checked by a second program | Only the right places are different |
+| 44 real files, without a change | All come back byte for byte |
+| 933 trial changes of parameters and headers in them | 549 written, 376 refused, 8 conflicts |
+| The trials of D2 and D3, before and after | The same result for each change that was tried both times |
+| 1,497 trial changes in JSON Schema, before and after | The same |
+
+- Of the 549 written files, 494 are valid. The other 55 come from two files that were not valid before (27 parameters in each have a type that OpenAPI 2.0 does not allow there).
+- These two files were checked again with 74 written changes, more than the 55. The messages of the validator are exactly the same before and after. With the 27 old mistakes set aside, in memory only, each result is valid. No changed parameter is one of the 27. Double names, names in the address and references are the same too. So no change brought a new mistake. The old ones are still there.
+- No change was found in a wrong place.
+- The 376 refused ones are mostly lists (117), *deprecated* and examples in 2.0 (148), and path parameters (104).
+- For five large files, the trial stopped at its time limit. The real files have only 17 headers of responses, and only two of the files with parameters are 3.1. The tests made by hand cover these.
+
+### What was found and corrected
+
+- **In 2.0, a new type for a required parameter was a conflict.** `required` was read as the rule of an object with this name. In a parameter it only says that it has to be there.
+
+### Limits
+
+- In one real 3.1 file, a change with its confirmation needed up to 7.5 seconds. This was measured while 14 trials ran at the same time.
+
+### What D5 and D6 need
+
+- **D5:** a shared parameter or header can be in another file. Then its operations have to be found in all files.
+- **D6:** speed for large files, and more real files for 3.1 and for headers of responses.

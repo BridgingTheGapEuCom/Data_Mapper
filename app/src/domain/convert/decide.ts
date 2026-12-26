@@ -5,6 +5,7 @@ import { allParts } from '../project';
 import { isPart } from '../tree';
 import type { Choice } from './jsonUpdate';
 import { JsonText } from './jsonText';
+import type { Twin } from './openapiParts';
 import { isObject, step, steps } from './read';
 import { sha256 } from './sha256';
 import { compareVersions, others, withIds } from './versions';
@@ -113,7 +114,7 @@ export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDoc
 }
 
 /** Fields of other objects that come from the same place of the original get the same change. */
-export function mirrored(doc: UdmDocument, c: Companion, id: string, required: boolean): { doc: UdmDocument; ids: string[] } | undefined {
+export function mirrored(doc: UdmDocument, c: Companion, id: string, required: boolean, /** Parameters and headers: which ones these are, and what they do not get. */ given?: Twin[]): { doc: UdmDocument; ids: string[] } | undefined {
   const from = before(doc, c), was = elementsOf(from), now = elementsOf(doc.definitions), places = placesIn(c), at = new Map([...was.keys()].map(k => [k, places[k]?.[0]] as const)), out = structuredClone(doc.definitions), all = new Map(doc.definitions.map(d => [d.id, d])), taken = new Set([...all.keys(), ...now.keys()]), ids: string[] = [];
   const fresh = (base: string) => { let n = 2; while (taken.has(`${base}_${n}`)) n++; taken.add(`${base}_${n}`); return `${base}_${n}`; };
   /** The same type for another field. What that field has at the same places keeps its IDs, because something can refer to them. */
@@ -128,7 +129,7 @@ export function mirrored(doc: UdmDocument, c: Companion, id: string, required: b
     for (const d of from) { const [next] = withIds([structuredClone(d)], x => made.get(x) ?? kept.get(x) ?? (now.has(x) ? fresh(x) : x)), i = out.findIndex(o => o.id === next.id); if (i < 0) out.push(next); else out[i] = next; }
     return withIds([{ id: '', type: t }], name)[0].type;
   };
-  const a = was.get(id), b = now.get(id), twins = (x: string) => at.get(x) === undefined ? [] : [...at].filter(([k, p]) => k !== x && p === at.get(x) && now.has(k) && was.get(k)?.role !== 'option').map(([k]) => k);
+  const a = was.get(id), b = now.get(id), leaves = (t: string, k: string) => given?.find(g => g.id === t)?.skip.includes(k) === true, twins = (x: string) => given ? given.map(g => g.id).filter(k => k !== x && now.has(k)) : at.get(x) === undefined ? [] : [...at].filter(([k, p]) => k !== x && p === at.get(x) && now.has(k) && was.get(k)?.role !== 'option').map(([k]) => k);
   const holder = (x: string) => out.map(objectOf).find(o => o?.elements.some(e => e.id === x));
   if ([a?.role, b?.role].some(r => r === 'entries' || r === 'option')) return undefined;
   if (a) for (const t of twins(id)) {
@@ -145,11 +146,11 @@ export function mirrored(doc: UdmDocument, c: Companion, id: string, required: b
     ids.push(t);
     if (!b) { o.elements.splice(i, 1); continue; }
     const next: Element = { ...x };
-    if (a.name !== b.name) next.name = b.name;
-    if (a.nullable !== b.nullable) next.nullable = b.nullable;
-    if (required && a.required !== b.required) next.required = b.required;
-    for (const k of ['description', 'default', 'examples', 'deprecated', 'access'] as const) if (JSON.stringify(a[k]) !== JSON.stringify(b[k])) { if (b[k] === undefined) delete next[k]; else (next as unknown as Record<string, unknown>)[k] = b[k]; }
-    if (JSON.stringify([a.type, parts(new Map(from.map(d => [d.id, d])), a.type)]) !== JSON.stringify([b.type, parts(all, b.type)])) next.type = copy(b.type, x.type);
+    if (a.name !== b.name && !leaves(t, 'name')) next.name = b.name;
+    if (a.nullable !== b.nullable && !leaves(t, 'nullable')) next.nullable = b.nullable;
+    if (required && a.required !== b.required && !leaves(t, 'required')) next.required = b.required;
+    for (const k of ['description', 'default', 'examples', 'deprecated', 'access'] as const) if (!leaves(t, k) && JSON.stringify(a[k]) !== JSON.stringify(b[k])) { if (b[k] === undefined) delete next[k]; else (next as unknown as Record<string, unknown>)[k] = b[k]; }
+    if (!leaves(t, 'type') && JSON.stringify([a.type, parts(new Map(from.map(d => [d.id, d])), a.type)]) !== JSON.stringify([b.type, parts(all, b.type)])) next.type = copy(b.type, x.type);
     o.elements[i] = next;
   } else if (b) {
     const list = doc.definitions.map(objectOf).find(o => o?.elements.some(e => e.id === id))!.elements, prior = list.slice(0, list.indexOf(b)).findLast(e => twins(e.id).length);
@@ -184,9 +185,9 @@ export function rewritten(text: string, next: unknown): string {
 }
 /** What the editor does when the architect has decided. It is one step, also if two files change. */
 /** One answer, for one place of the original. */
-export interface Step { choice: Choice; rule: string; about: string; mirror?: 'fields' | 'all' }
+export interface Step { choice: Choice; rule: string; about: string; mirror?: 'fields' | 'all'; twins?: Twin[] }
 export function resolved(doc: UdmDocument, c: Companion, id: string, { then = [], ...how }: Step & { /** What is decided with it. */ then?: Step[] }): { doc: UdmDocument; companion: Companion } | undefined {
-  const m = how.mirror ? mirrored(doc, c, id, how.mirror === 'all') : { doc };
+  const m = how.mirror ? mirrored(doc, c, id, how.mirror === 'all', how.twins) : { doc };
   if (!m) return undefined;
   const decision: Decision = { on: id, about: how.about, rule: how.rule, choice: how.choice, for: stateOf(m.doc, id) };
   const done = { doc: m.doc, companion: withDecision(c, decision) };

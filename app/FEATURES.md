@@ -419,7 +419,7 @@ If there is something of the last kind, or a new error or warning, you confirm i
 
 #### Changes in an OpenAPI file
 
-Changes of the named schemas (`components/schemas`, or `definitions` in 2.0), and of the schemas inside of requests and responses, are written into the file, for 2.0, 3.0 and 3.1, as JSON and YAML. All of the above is true here too. In addition:
+Changes of the named schemas (`components/schemas`, or `definitions` in 2.0), of the schemas inside of requests and responses, and of parameters and headers, are written into the file, for 2.0, 3.0 and 3.1, as JSON and YAML. All of the above is true here too. In addition:
 
 - **To confirm** means that the change can be written, and that operations of the API use what changes. **Look at the operations and confirm** shows all of them: method, address, request or response, status, type of content, and line. No file is made before you have confirmed it.
 - That every reference is right does not mean that callers still work. The application says that this is not known, and lists what can go wrong, for example *Calls without it can fail*. It never says that a change is compatible.
@@ -429,8 +429,11 @@ Changes of the named schemas (`components/schemas`, or `definitions` in 2.0), an
 - Some names are only a text, for example in a discriminator, a link or a callback. They are changed together with the field if this is certain. If not, the change is refused, and the report says in which line the name is.
 - Examples are not changed. The report says which ones show the old state.
 - What a version cannot say is refused, for example null in 2.0.
+- Parameters and headers can get another name, description, limit, default or simple type, and can become required or optional. A shared one changes for all operations that use it, and all of them are shown before.
+- The name of a path parameter is never changed, because it is a part of the address. Parameters and headers cannot be added, taken out or moved to another place.
+- A parameter cannot become a list or an object, or stop being one. The original says how it is written in the call (`style`, `explode`, `collectionFormat`), and UDM does not know this.
 
-**Not built yet:** changes of parameters and of headers, and any change in an API with several files. Paths and operations are never changed.
+**Not built yet:** any change in an API with several files. Paths and operations are never changed.
 
 **What cannot be written into an original JSON Schema**
 

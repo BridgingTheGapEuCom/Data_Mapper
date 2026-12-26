@@ -44,6 +44,8 @@ async function rename(page: Page, from: string, to: string) {
   await page.keyboard.press('Enter');
 }
 const about = (page: Page) => page.getByRole('button', { name: 'About this schema' }).click();
+/** Undo and redo belong to the schema. The report is looked at again after each. */
+async function step(page: Page, tab: RegExp, what: 'Undo' | 'Redo') { await page.getByRole('tab', { name: tab }).first().click(); await page.getByRole('button', { name: new RegExp(`^${what} decision about`) }).press('Enter'); await page.getByRole('tab', { name: /^Export/ }).click(); }
 async function saved(page: Page) { const download = page.waitForEvent('download'); await save(page).click(); const file = await download; return { name: file.suggestedFilename(), bytes: fs.readFileSync(await file.path()), at: await file.path() }; }
 
 test('the changes since the import are listed, lead to their field, and go away when they are taken back', async ({ page }) => {
@@ -159,6 +161,13 @@ test('a content that is there for several types: each one is decided with the ke
   expect(kinds((await saved(page)).bytes.toString('utf8'))).toEqual(['key', 'key', 'id', 'id']);
   await expect(report).toContainText('Change application/xml too');
   await expect(report).toContainText('Leave text/plain as it is');
+  // The choice for each type is taken back, and done again.
+  await step(page, /^typed\b/, 'Undo');
+  await expect(save(page)).toBeDisabled();
+  await expect(report).not.toContainText('Leave text/plain as it is');
+  await step(page, /^typed\b/, 'Redo');
+  await expect(save(page)).toBeEnabled();
+  expect(kinds((await saved(page)).bytes.toString('utf8'))).toEqual(['key', 'key', 'id', 'id']);
   await page.getByRole('button', { name: /^Save \d files$/ }).click();
   await expect(page.locator('footer')).toContainText('Saved');
   await page.reload();
@@ -169,11 +178,61 @@ test('a content that is there for several types: each one is decided with the ke
   expect(kinds((await saved(page)).bytes.toString('utf8'))).toEqual(['key', 'key', 'id', 'id']);
 });
 
-test('a change in an API that is not possible yet is refused with the line, and without it the file comes back byte for byte', async ({ page }) => {
+test('a shared parameter: all of its operations are shown and confirmed with the keyboard, and the decision goes with undo and comes back with redo', async ({ page }) => {
+  const before = `swagger: '2.0'
+info: { title: T, version: '1' }
+parameters:
+  Limit: # for every list
+    name: limit
+    in: query
+    type: integer
+    maximum: 100
+paths:
+  /orders:
+    get:
+      operationId: orders
+      parameters: [{ $ref: '#/parameters/Limit' }]
+      responses: { '200': { description: x } }
+  /lines:
+    get:
+      operationId: lines
+      parameters: [{ $ref: '#/parameters/Limit' }]
+      responses: { '200': { description: x } }
+`;
+  await simple(page, { name: 'lists.yaml', mimeType: 'application/yaml', buffer: Buffer.from(before) });
+  await page.getByRole('treeitem', { name: /^orders query\b/ }).first().press('ArrowRight');
+  await rename(page, 'limit', 'most');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  const report = page.getByRole('region', { name: 'Report' }), would = report.getByRole('region', { name: /^What this means/ }), apply = would.getByRole('button', { name: 'Apply' }), box = would.getByRole('checkbox', { name: /^I have seen that this changes the API for 2 operations/ });
+  await expect(save(page)).toBeDisabled();
+  await report.getByRole('button', { name: /^(Look at the operations|Change .* for everything)/ }).first().press('Enter');
+  await expect(would.getByRole('list', { name: 'In requests: 2' }).getByRole('listitem')).toHaveCount(2);
+  await expect(would).toContainText(/GET \/orders, query parameter limit, over "Limit", line \d+/);
+  await expect(would).toContainText(/GET \/lines, query parameter limit, over "Limit", line \d+/);
+  await expect(would).toContainText('It belongs to the shared part "Limit"');
+  await expect(would).toContainText('Calls with the old name can fail');
+  await expect(would).not.toContainText(/compatible|safe/);
+  await expect(apply).toBeDisabled();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  for (const c of await would.getByRole('checkbox').all()) { await expect(c).toBeEnabled(); await c.press('Space'); }
+  await expect(box).toBeChecked();
+  await apply.press('Enter');
+  await expect(save(page)).toBeEnabled();
+  const want = before.replace('name: limit', 'name: most');
+  expect((await saved(page)).bytes.toString('utf8')).toBe(want);
+  await step(page, /^lists\b/, 'Undo');
+  await expect(save(page)).toBeDisabled();
+  await step(page, /^lists\b/, 'Redo');
+  await expect(save(page)).toBeEnabled();
+  expect((await saved(page)).bytes.toString('utf8')).toBe(want);
+});
+
+test('a change in an API that is never written is refused with the line, and without it the file comes back byte for byte', async ({ page }) => {
   const api = path.resolve(import.meta.dirname, '../fixtures/openapi-2.0/petstore-expanded.yaml');
   await simple(page, api);
-  await page.getByRole('treeitem', { name: /^findPets query\b/ }).first().press('ArrowRight');
-  await rename(page, 'limit', 'most');
+  await page.getByRole('treeitem', { name: /^find pet by id path\b/ }).first().press('ArrowRight');
+  await rename(page, 'id', 'number');
   await about(page);
   await page.getByRole('button', { name: 'Export this schema' }).click();
   const report = page.getByRole('region', { name: 'Report' });

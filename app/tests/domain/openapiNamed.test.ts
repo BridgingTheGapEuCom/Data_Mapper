@@ -64,7 +64,7 @@ describe.each(ALL)('the operations of the API, in %s', v => {
     expect([named.Order.example, a.rows[0].notes]).toEqual([{ id: 'x', n: 1 }, [expect.stringMatching(/^An example in the original shows it as it was \(line \d+\)\. It was not changed/)]]);
   });
   test('beside a change that is not possible, the other one can still be confirmed', async () => {
-    const { answer: a } = await update(await open({ ...shop(), paths: { ...shop().paths, '/x': { get: { parameters: [param(v, 'r', 'query', text)], responses: { 200: { description: 'x' } } } } } }), u => { u.field('Order/id').name = 'key'; u.object(u.named('GET /x query')).elements[0].name = 's'; });
+    const { answer: a } = await update(await open({ ...shop(), paths: { ...shop().paths, '/x': { get: { parameters: [param(v, 'r', 'query', text)], responses: { 200: { description: 'x' } } } } } }), u => { u.field('Order/id').name = 'key'; u.object(u.named('GET /x query')).elements = []; });
     expect(a.rows.map(r => [r.state, r.options!.map(o => o.choice)]).sort()).toEqual([['confirm', ['for-all', 'undo']], ['unsupported', ['undo']]]);
   });
   test('taking a confirmed change back gives the original', async () => {
@@ -135,7 +135,7 @@ describe('what stays as it is', () => {
   });
   test('a change that is possible is not lost beside one that is not', async () => {
     const x = api('3.0', { '/o': { get: { parameters: [param('3.0', 'r', 'query', text)], responses: { 200: { description: 'x' } } } } }, { A: { type: 'object', properties: { a: text } } });
-    const rows = await refused(await open(x), u => { u.field('A/a').name = 'b'; u.object(u.named('GET /o query')).elements[0].name = 's'; });
+    const rows = await refused(await open(x), u => { u.field('A/a').name = 'b'; u.object(u.named('GET /o query')).elements = []; });
     expect(rows.map(r => r.state).sort()).toEqual(['unsupported', 'updated']);
   });
 });

@@ -51,11 +51,8 @@ describe('without a change, the original is given out byte for byte', () => {
 
 describe.each(ALL)('why a change is not written, in %s', v => {
   const group = (u: Udm, kind: string) => u.object(u.named(`${kind === 'post' ? 'POST' : 'GET'} /o/{id} ${kind}`)).elements;
-  const NO = (what: string) => `Changing ${what} in an OpenAPI file is not possible yet`;
   test.each<[string, (u: Udm) => void, string | RegExp]>([
     ['a name that is not in the original', u => { u.named('POST /o/{id} 200 response').name = 'Done'; }, /The application made its name/],
-    ['a query parameter', u => { group(u, 'query')[0].required = true; }, NO('a parameter')],
-    ['a header of a response', u => { group(u, '200 headers')[0].description = 'New'; }, NO('a header')],
     ['the name of a path parameter', u => { group(u, 'path')[0].name = 'key'; }, /^"id" is a part of the address too/],
     ['a path parameter that is not required', u => { group(u, 'path')[0].required = false; }, 'A path parameter is always required'],
     ['a parameter as a list', u => { group(u, 'query')[0].type = { array: { items: { builtin: 'string' } } }; }, /^For a parameter that is a list/],

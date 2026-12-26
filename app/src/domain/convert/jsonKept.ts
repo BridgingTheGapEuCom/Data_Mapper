@@ -21,7 +21,7 @@ export interface Intent {
   /** It got a name. So it is in the definitions now, and a reference is in its place. */ named: (at: At) => boolean;
   /** A rule that was taken out by a decision, or a format that belongs to the old type. */ taken: (at: At, key: string) => boolean;
   /** New names of fields, for the rules that name them. */ names: Map<string, Set<string>>;
-  /** In OpenAPI: the places that are schemas, and the list of the named ones. Everything around them has to stay as it is. */ api?: { schemas: At[]; list: string; maps: string[] };
+  /** In OpenAPI: the places that are schemas, and the list of the named ones. Everything around them has to stay as it is. */ api?: { schemas: At[]; list: string; maps: string[]; /** Parameters and headers that are changed themselves. */ parts: At[] };
 }
 export interface Kept { /** How many facts were compared. */ facts: number; lost: { at: At; key: string }[] }
 
@@ -31,7 +31,7 @@ export function kept(before: Map<string, unknown>, after: Map<string, unknown>, 
   // Definitions can also stand in a group that has a name itself, such as "definitions/fields/id". The group is no schema, so
   // what a reference leads to is compared like any other schema, and everything else in the group as it is.
   const targets = new Map([...before].map(([file, v]) => [file, new Set([...api?.schemas.filter(s => s.file === file).map(s => s.pointer) ?? [], ...references(v, api?.maps ?? SCHEMA_MAPS).filter(r => !api || /^\/(components\/schemas|definitions)\/[^/]+\/./.test(decoded(r.reference))).flatMap(r => { try { return r.reference.startsWith('#/') ? [decodeURIComponent(r.reference.slice(1))] : []; } catch { return []; } })])]));
-  const parts = new Map([...targets].map(([file, all]) => { const up = new Set<string>(); for (const t of all) for (let p = t; !up.has(p); p = p.slice(0, p.lastIndexOf('/'))) { up.add(p); if (!p) break; } return [file, up]; })), within = (at: At) => Boolean(parts.get(at.file)?.has(at.pointer));
+  const parts = new Map([...targets].map(([file, all]) => { const up = new Set<string>(); for (const t of [...all, ...api?.parts.filter(p => p.file === file).map(p => p.pointer) ?? []]) for (let p = t; !up.has(p); p = p.slice(0, p.lastIndexOf('/'))) { up.add(p); if (!p) break; } return [file, up]; })), within = (at: At) => Boolean(parts.get(at.file)?.has(at.pointer));
   function other(x: unknown, y: unknown, at: At, lose: () => void) {
     if (targets.get(at.file)?.has(at.pointer) && isObject(x)) walk(x, y, at);
     else if (api && within(at)) around(x, y, at, lose);
@@ -47,9 +47,10 @@ export function kept(before: Map<string, unknown>, after: Map<string, unknown>, 
       const place: At = { file: at.file, pointer: at.pointer + step(n) }, now = steps(moved(place).pointer).at(-1)!;
       used.add(now);
       if (gone(place)) continue;
+      if (taken(at, n)) { out.facts++; continue; }
       if (own(b, now)) other(a[n], b[now], place, () => out.lost.push({ at, key: n })); else out.lost.push({ at, key: n });
     }
-    if (at.pointer !== api!.list) for (const n of Object.keys(b)) if (!used.has(n) && !(at.pointer + step(n) + '/').startsWith(`${api!.list}/`) && !api!.list.startsWith(`${at.pointer}${step(n)}/`)) out.lost.push({ at, key: n });
+    if (at.pointer !== api!.list) for (const n of Object.keys(b)) if (!used.has(n) && !taken(at, n) && !(at.pointer + step(n) + '/').startsWith(`${api!.list}/`) && !api!.list.startsWith(`${at.pointer}${step(n)}/`)) out.lost.push({ at, key: n });
   }
   function walk(v: unknown, w: unknown, at: At) {
     if (gone(at)) return;

@@ -89,9 +89,11 @@ export class Reach {
   of(value: string): Spot[] { return [...this.spots.get(value)?.values() ?? []]; }
   /** The keywords that count there. */
   rules(s: { file: string; pointer: string }): Record<string, unknown> {
-    const v = this.value(s), draft = this.draft(s);
-    return !isObject(v) ? {} : Object.fromEntries(Object.entries(v).filter(([k]) => means(k, draft) && (draft > 7 || typeof v.$ref !== 'string' || k === '$ref' || !RULES.has(k))));
+    const v = this.value(s), draft = this.draft(s), own = this.itself(s);
+    return !isObject(v) ? {} : Object.fromEntries(Object.entries(v).filter(([k]) => means(k, draft) && !(own && k === 'required') && (draft > 7 || typeof v.$ref !== 'string' || k === '$ref' || !RULES.has(k))));
   }
+  /** In OpenAPI 2.0, a parameter is a schema with some more words. Its "required" is about the parameter, and names no fields. */
+  itself(s: { file: string; pointer: string }) { return this.surround.api?.occurrences.get(spotKey(s))?.itself === true; }
   draft(s: { file: string; pointer: string }) { return this.sources.areaOf(s.file, s.pointer).draft ?? 2020; }
   private target(s: { file: string; pointer: string }, key: string, text: string) { try { const t = key === '$ref' ? this.sources.target(s.file, s.pointer, text) : this.sources.moving(s.file, s.pointer, text); return { file: t.place, pointer: t.pointer }; } catch { return undefined; } }
 

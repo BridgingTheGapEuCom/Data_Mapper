@@ -85,6 +85,12 @@ export interface ApiUse {
   /** In 2.0, one schema is for all types of content. These are the ones of the operation. */ types?: string[];
 }
 type Context = Omit<ApiUse, 'at' | 'line'>;
+/** A parameter as one operation has it. "entry" is its place in the list, and "at" is where it really stands. */
+export interface ApiParameter { where: string; name: string; entry: At; at: At }
+/** An operation with its parameters. "hidden" are the ones of the address that it has in a form of its own. */
+export interface ApiCall { at: At; method: string; address: string; inside?: string; id?: string; parameters: ApiParameter[]; hidden: ApiParameter[] }
+/** How a value is written in a call: a single one, a list or an object. OpenAPI has other rules for each of them. */
+interface Wire { any?: true; empty?: true; simple?: true; list?: Wire; object?: 'flat' | 'nested' }
 const START: Context = { method: '', address: '', part: 'request', taken: false };
 export const useText = (u: ApiUse) => `${u.inside ? `${u.inside}: ` : ''}${u.method} ${u.address}, ${['path', 'query', 'header', 'cookie', 'form'].includes(u.part) ? `${{ path: 'path parameter', query: 'query parameter', header: 'header', cookie: 'cookie', form: 'form field' }[u.part as string]} ${u.name}` : `${u.part === 'request' ? 'request' : `response ${u.status}`}${u.part === 'response header' || u.name !== undefined ? `, header ${u.name}` : ''}`}${u.media ? ` (${u.media})` : ''}`;
 
@@ -108,7 +114,12 @@ export class ApiPlaces {
   readonly version: ApiVersion;
   readonly occurrences = new Map<string, Occurrence>();
   /** Every operation with its parts, in words. After a change, this has to be the same. */
-  readonly outline = new Set<string>();
+  get outline() { return this.outlineWith(new Map()); }
+  private readonly lines: { text: string; end?: string; key?: string; where?: string; name?: string; required?: boolean }[] = [];
+  /** Every operation with its own parameters, also the ones of callbacks and webhooks. */
+  readonly calls: ApiCall[] = [];
+  /** Who uses a parameter or a header: by its place, and by the places of the references that lead to it. */
+  private readonly partUses = new Map<string, ApiUse[]>();
   private readonly uses = new Map<string, ApiUse[]>();
   private readonly containers = new Set<string>();
   /** From a schema to what leads to it. "by": a field decides that a message is of this kind, and no reference says it. */
@@ -178,7 +189,21 @@ export class ApiPlaces {
     if (this.value(at) === undefined) return;
     const all = this.uses.get(keyOf(at)) ?? [], use: ApiUse = { ...c, at };
     if (!all.some(u => useText(u) === useText(use))) this.uses.set(keyOf(at), [...all, use]);
+    return use;
   }
+  /** The place, and everything that it leads to over references. The last one is what is really there. */
+  chain(at: At): At[] {
+    const all: At[] = [];
+    for (let p: At | undefined = at; p && !all.some(a => keyOf(a) === keyOf(p!)); ) { all.push(p); const ref = this.refers(p); p = ref === undefined ? undefined : this.to(p, ref); }
+    return all;
+  }
+  private usePart(entry: At, at: At, c: Context, uses: (ApiUse | undefined)[]) {
+    const found = uses.filter(u => u !== undefined), all = found.length ? found : [{ ...c, at }];
+    for (const p of this.chain(entry)) { const there = this.partUses.get(keyOf(p)) ?? []; this.partUses.set(keyOf(p), [...there, ...all.filter(u => !there.some(t => keyOf(t.at) === keyOf(u.at) && useText(t) === useText(u)))]); }
+  }
+  /** A parameter or a header itself, or a reference to one. */
+  isPart(p: At) { return this.partUses.has(keyOf(p)) || this.containers.has(`parameter ${keyOf(p)}`) || this.containers.has(`header ${keyOf(p)}`); }
+  usesOfPart(p: At): ApiUse[] { return (this.partUses.get(keyOf(p)) ?? []).map(u => ({ ...u, line: this.line(u.at) })); }
   private operations(main: At) {
     const root = object(this.value(main));
     for (const { at, name } of this.inside(under(main, 'paths'), 'paths')) this.item(at, { ...START, address: name, taken: true }, [], `/paths${step(name)}`);
@@ -194,23 +219,35 @@ export class ApiPlaces {
       this.operation(real.at, o, { ...c, method: m.toUpperCase(), ...key !== undefined && { key: key + step(m) } }, [...way, keyOf(o)]);
     }
   }
-  private note(c: Context, text = '') { this.outline.add(`${c.inside ? `${c.inside}: ` : ''}${c.method} ${c.address}${text}`); }
+  private note(c: Context, text = '', more: Omit<ApiPlaces['lines'][number], 'text'> = {}) { this.lines.push({ text: `${c.inside ? `${c.inside}: ` : ''}${c.method} ${c.address}${text}`, ...more }); }
+  /** The same with other names, and with other parameters required. By the place of a parameter, or of a header in its list. */
+  outlineWith(changed: Map<string, { name?: string; required?: boolean }>): Set<string> {
+    return new Set(this.lines.map(l => {
+      if (l.key === undefined) return l.text;
+      const c = changed.get(l.key);
+      return `${l.text}${l.where} ${c?.name ?? l.name}${c?.required ?? l.required ? ', required' : ''}`;
+    }));
+  }
   private operation(item: At, at: At, c: Context, way: string[]) {
     this.note(c);
     const old = this.version.draft === 2, o = object(this.value(at)), root = object(this.value({ file: this.sources.main, pointer: '' }));
     const listed = (k: 'consumes' | 'produces') => [o[k] ?? root[k]].flat().filter((x): x is string => typeof x === 'string'), types = (k: 'consumes' | 'produces') => { const all = listed(k); return !all.length || usable(all).length > 0; }, said = (k: 'consumes' | 'produces') => listed(k).length ? { types: listed(k) } : {};
     // An operation can have its own form of a parameter that its path has. Then the other one says nothing here.
-    const parameters = new Map<string, { at: At; c: Context }>();
+    const parameters = new Map<string, { at: At; c: Context; entry: At }>(), hidden: ApiParameter[] = [];
     for (const from of [item, at]) for (const p of this.inside(from, from === at ? 'operation' : 'item')) if (p.kind === 'parameter') {
       const real = this.real(p.at, c), v = object(real && this.value(real.at));
-      if (real) parameters.set(`${String(v.in)} ${String(v.name)}`, real);
+      if (!real) continue;
+      const id = `${String(v.in)} ${String(v.name)}`, other = parameters.get(id);
+      if (other && keyOf(other.at) !== keyOf(real.at)) hidden.push({ where: String(v.in), name: String(v.name), entry: other.entry, at: other.at });
+      parameters.set(id, { ...real, entry: p.at });
     }
-    for (const [id, { at: p, c: over }] of parameters) {
+    this.calls.push({ at, method: c.method, address: c.address, ...c.inside !== undefined && { inside: c.inside }, ...typeof o.operationId === 'string' && { id: o.operationId }, hidden, parameters: [...parameters.values()].map(({ at: p, entry }) => { const v = object(this.value(p)); return { where: String(v.in), name: String(v.name), entry, at: p }; }) });
+    for (const { at: p, c: over, entry } of parameters.values()) {
       const v = object(this.value(p)), where = String(v.in), name = String(v.name);
-      this.note(c, `, ${id}${v.required === true ? ', required' : ''}`);
+      this.note(c, ', ', { key: keyOf(p), where, name, required: v.required === true });
       if (old && where === 'body') { this.use(under(p, 'schema'), { ...over, part: 'request', taken: c.taken && types('consumes'), ...said('consumes') }); continue; }
       const part = where === 'path' || where === 'query' || where === 'cookie' ? where : where === 'formData' ? 'form' : 'header', next: Context = { ...over, part, name, taken: c.taken && part !== 'cookie' && part !== 'form' && !(!old && part === 'header' && IGNORED_HEADER.test(name)) };
-      if (old) this.use(p, next); else this.described(p, next);
+      this.usePart(entry, p, next, old ? [this.use(p, next)] : this.described(p, next));
     }
     if (!old && own(o, 'requestBody')) { const real = this.real(under(at, 'requestBody'), c); if (real) { this.note(c, `, request${object(this.value(real.at)).required === true ? ', required' : ''}`); this.content(real.at, { ...real.c, part: 'request' }); } }
     for (const { at: r, name: status } of this.inside(under(at, 'responses'), 'responses')) {
@@ -228,15 +265,14 @@ export class ApiPlaces {
   private headers(of: At, c: Context) {
     for (const name of Object.keys(object(object(this.value(of)).headers))) {
       const real = this.real(under(of, 'headers', name), { ...c, name, part: c.part === 'response' ? 'response header' : c.part, taken: c.taken && !/^content-type$/i.test(name) });
-      this.note(c, `, ${c.part} ${c.status ?? ''}, header ${name}`);
-      if (real) if (this.version.draft === 2) this.use(real.at, real.c); else this.described(real.at, real.c);
+      this.note(c, `, ${c.part} ${c.status ?? ''}, `, { key: keyOf(under(of, 'headers', name)), where: 'header', name });
+      if (real) this.usePart(under(of, 'headers', name), real.at, real.c, this.version.draft === 2 ? [this.use(real.at, real.c)] : this.described(real.at, real.c));
     }
   }
   /** A parameter or a header of OpenAPI 3: with a schema, or with a text that contains something. */
   private described(p: At, c: Context) {
-    this.use(under(p, 'schema'), c);
     // The import takes the first one, whatever it is.
-    Object.keys(object(object(this.value(p)).content)).forEach((media, i) => this.use(under(p, 'content', media, 'schema'), { ...c, media, taken: c.taken && i === 0 }));
+    return [this.use(under(p, 'schema'), c), ...Object.keys(object(object(this.value(p)).content)).map((media, i) => this.use(under(p, 'content', media, 'schema'), { ...c, media, taken: c.taken && i === 0 }))];
   }
   private content(of: At, c: Context) {
     const all = object(object(this.value(of)).content), [first] = usable(Object.keys(all));
@@ -315,11 +351,48 @@ export class ApiPlaces {
     return [...found.values()];
   }
 
-  /** Whose schema it is: a named one, one that a shared part of the file has, or one of a single operation. */
-  owner(p: At): { kind: 'schema' | 'part' | 'operation'; name?: string } {
+  // ---- how values are written in a call ----
+
+  /** What a schema allows, as far as the rules for writing it are different. */
+  private wire(p: At, way: string[] = []): Wire {
+    const v = this.value(p), ref = this.refers(p), out: Wire = {};
+    if (!isObject(v) || way.includes(keyOf(p)) || way.length > 30) return { any: true };
+    const inner = (at: At) => this.wire(at, [...way, keyOf(p)]), list = (k: string) => Array.isArray(v[k]) ? (v[k] as unknown[]).map((_, i) => inner(under(p, k, String(i)))) : [];
+    if (ref !== undefined) { const t = this.to(p, ref); return t ? inner(t) : { any: true }; }
+    const types = [v.type].flat().filter((t): t is string => typeof t === 'string'), values = Array.isArray(v.enum) ? v.enum : 'const' in v ? [v.const] : undefined, kinds = types.length ? types : values ? values.map(x => x === null ? 'null' : Array.isArray(x) ? 'array' : typeof x) : isObject(v.properties) || isObject(v.additionalProperties) ? ['object'] : 'items' in v ? ['array'] : [];
+    if (kinds.includes('null') || (this.version.draft === 3 && v.nullable === true)) out.empty = true;
+    if (kinds.some(k => ['string', 'number', 'integer', 'boolean', 'bigint'].includes(k))) out.simple = true;
+    if (kinds.includes('array')) out.list = 'items' in v ? inner(under(p, 'items')) : { any: true };
+    if (kinds.includes('object')) out.object = Object.keys(object(v.properties)).some(n => { const w = inner(under(p, 'properties', n)); return w.list || w.object; }) ? 'nested' : 'flat';
+    const parts = list('allOf'), some = [...list('oneOf'), ...list('anyOf')];
+    // All of them hold, so the first one that says something about the type is enough. An object can be described in several.
+    const said = parts.filter(w => !w.any);
+    if (!kinds.length) Object.assign(out, said[0]);
+    if (said.some(w => w.object === 'nested') && out.object) out.object = 'nested';
+    if (some.length && !kinds.length) for (const w of some) { if (w.any) out.any = true; if (w.empty) out.empty = true; if (w.simple) out.simple = true; if (w.list) out.list ??= w.list; if (w.object && out.object !== 'nested') out.object = w.object; }
+    return Object.keys(out).some(k => k !== 'empty') || kinds.includes('null') ? out : { any: true };
+  }
+  /** Every parameter and header with a type that is written by the rules of OpenAPI, and not as a content. */
+  wires(): Map<string, { at: Occurrence; wire: Wire }> { return new Map([...this.occurrences.values()].filter(o => (o.role === 'parameter' || o.role === 'header') && !o.content).map(o => [keyOf(o), { at: o, wire: this.wire(o) }])); }
+  /** The names in the address of a call. The fields of an object can be parameters of their own there. */
+  spread(call: ApiCall): { name: string; of: ApiParameter; field: boolean }[] {
+    const fields = (p: At, seen: string[] = []): string[] => {
+      if (seen.includes(keyOf(p))) return [];
+      const v = object(this.value(p)), ref = this.refers(p), to = ref === undefined ? undefined : this.to(p, ref), next = [...seen, keyOf(p)];
+      return [...Object.keys(object(v.properties)), ...to ? fields(to, next) : [], ...(['allOf', 'oneOf', 'anyOf'] as const).flatMap(k => Array.isArray(v[k]) ? (v[k] as unknown[]).flatMap((_, i) => fields(under(p, k, String(i)), next)) : [])];
+    };
+    return call.parameters.filter(p => p.where === 'query').flatMap(p => {
+      const v = object(this.value(p.at)), s = under(p.at, 'schema');
+      const all = this.version.draft !== 2 && isObject(v.schema) && (v.style ?? 'form') === 'form' && v.explode !== false && this.wire(s).object ? [...new Set(fields(s))] : undefined;
+      return (all ?? [p.name]).map(name => ({ name, of: p, field: all !== undefined }));
+    });
+  }
+
+  /** Whose schema it is: a named one, one that a shared part of the file has, or one of a single operation. A parameter can also be for a whole address. */
+  owner(p: At): { kind: 'schema' | 'part' | 'operation' | 'address'; name?: string } {
     const way = steps(p.pointer);
     if (this.occurrence(p)?.role === 'named') return { kind: 'schema', name: way[steps(this.version.schemas).length] };
-    return way[0] === 'components' ? { kind: 'part', name: way[2] } : way[0] === 'responses' || way[0] === 'parameters' ? { kind: 'part', name: way[1] } : { kind: 'operation' };
+    return way[0] === 'components' ? { kind: 'part', name: way[2] } : way[0] === 'responses' || way[0] === 'parameters' ? { kind: 'part', name: way[1] } : way[0] === 'paths' && way[2] === 'parameters' ? { kind: 'address', name: way[1] } : { kind: 'operation' };
   }
 
   /** The other types of the content that this place belongs to. */
@@ -334,3 +407,9 @@ export class ApiPlaces {
   }
 }
 
+/** Whether nobody has to say in a new way how a value is written. Less than before is always fine. */
+export function writtenAlike(was: Wire, now: Wire): boolean {
+  if (was.any) return true;
+  return !now.any && (!now.empty || was.empty === true) && (!now.simple || was.simple === true) && (!now.list || (was.list !== undefined && writtenAlike(was.list, now.list))) && (!now.object || now.object === was.object || was.object === 'nested');
+}
+export const wireText = (w: Wire): string => w.any ? 'any kind of value' : [...w.simple ? ['a single value'] : [], ...w.list ? [w.list.list || w.list.object ? 'a list of lists or objects' : w.list.empty ? 'a list with null in it' : 'a list'] : [], ...w.object ? [w.object === 'nested' ? 'an object with lists or objects in it' : 'an object'] : [], ...w.empty ? ['null'] : []].join(' or ');

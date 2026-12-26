@@ -125,6 +125,8 @@ describe('a content that is written once for each type', () => {
       doc.definitions.flatMap(d => 'object' in d.type ? d.type.object.elements : []).find(e => e.name === 'key')!.name = 'code';
       expect([(await updateOriginal({ ...now, doc })).files, (await updateOriginal({ ...now, doc })).rows[0].state]).toEqual([undefined, 'confirm']);
       const back = undone(now.doc, now.companion, new Set([a.rows[0].id]))!;
+      // Done again after that, the same decision counts again.
+      expect((await updateOriginal({ ...now, doc: structuredClone(now.doc) })).files![0].bytes).toEqual(a.files![0].bytes);
       expect((await updateOriginal({ ...now, doc: back })).files![0].bytes).toEqual(i.files[0].bytes);
     }
   });
@@ -174,8 +176,8 @@ describe.each(ALL)('what stays refused, in %s', v => {
   test.each<[string, (u: Udm) => void, RegExp]>([
     ['the content goes', u => { u.doc.definitions = u.all.filter(d => d.name !== 'POST /o/{a} request'); }, /Taking it out has to be done in the original/],
     ['a name that the application made', u => { u.named('POST /o/{a} 200 response').name = 'Done'; }, /The application made its name/],
-    ['a parameter', u => { u.object(u.named('GET /o/{a} query')).elements[0].required = true; }, /a parameter .*is not possible yet/],
-    ['a header', u => { u.object(u.named('POST /o/{a} 200 headers')).elements[0].required = true; }, /a header .*is not possible yet/],
+    ['the name of a path parameter', u => { u.object(u.named('GET /o/{a} path')).elements[0].name = 'b'; }, /part of the address/],
+    ['a header goes', u => { u.object(u.named('POST /o/{a} 200 headers')).elements = []; }, /Taking a header out changes how the API is called/],
   ])('%s', async (_, change, want) => { const { answer: a } = await agreed(await open(x), change); expect([a.files, a.problem]).toEqual([undefined, undefined]); expect(texts(a).join()).toMatch(want); });
 });
 

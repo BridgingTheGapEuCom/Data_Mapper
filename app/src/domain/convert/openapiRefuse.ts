@@ -7,9 +7,8 @@ import { isObject, steps, valueAt } from './read';
 import type { Sources } from './sources';
 import type { Row } from './update';
 
-// Why a change is not written into an OpenAPI file. Only the schemas of one file can be changed: the named ones, and the
-// ones that are written into a request or a response. Some of the other
-// changes never will be, and the architect should know which ones these are, and why. A reason is only given if it is certain.
+// Why a change is not written into an OpenAPI file. Only one file can be changed, and in it the schemas,
+// parameters and headers that are there. Some of the other changes never will be, and the architect should know which ones these are, and why. A reason is only given if it is certain.
 
 interface Known { sources: Sources; /** The places of the import, by the ID. */ links: Record<string, At[]>; was: Definition[]; now: Definition[] }
 type Group = 'path' | 'query' | 'header';
@@ -49,6 +48,7 @@ export function refusals(changes: Change[], known: Known, api: ApiPlaces): Row[]
       if (kind === 'path' && x.e.required && !y.e.required) no('A path parameter is always required');
       if (a.form !== b.form && (b.form === 'list' || b.form === 'object')) no(`For a ${kind === 'header' ? 'header' : 'parameter'} that is ${b.form === 'list' ? 'a list' : 'an object'}, the original also has to say how it is written in the call. UDM does not know this`);
     }
+    else if (kind && !x && !y && before.get(c.id)?.name === after.get(c.id)?.name) no('The application made this object from the single parameters or headers of the original. The original itself has nothing for all of them together');
     // ---- names that are not in the original ----
     const [m, n] = [before.get(c.id), after.get(c.id)];
     if (m?.name && n?.name && m.name !== n.name && at && !(api.occurrence(at)?.role === 'named')) no('The original has no name for this. The application made its name from the place');
@@ -62,12 +62,12 @@ export function refusals(changes: Change[], known: Known, api: ApiPlaces): Row[]
     if (!version.nameRules && names(after) !== '[]' && names(after) !== names(before)) no(`${version.label} has no rule for the names of fields`);
     // ---- parameters and other files could be written, but not yet ----
     if (!reasons.length) {
-      const role = at && api.occurrence(at)?.role, schema = role === 'named' || role === 'request' || role === 'response';
+      const role = at && api.occurrence(at)?.role, schema = role !== undefined || (at !== undefined && api.isPart(at) && (kind !== undefined || !d?.name));
       if (!at && after.get(c.id)?.name && !before.has(c.id)) { if (sources.placed.size > 1) no(SEVERAL); } else if (!at) no('It is not known where this belongs in the original, so nothing can be written there');
       else if (at.file !== sources.main) no(`It is in "${at.file}". Changing another file of an API is not possible yet`);
       else if (schema && sources.placed.size > 1) no(SEVERAL);
       else if (schema) return { ...c, state: 'updated', reasons: [], notes: [] };
-      else no(`Changing ${kind ? kind === 'header' ? 'a header' : 'a parameter' : role === 'parameter' ? 'a parameter' : role === 'header' ? 'a header' : 'this part'} in an OpenAPI file is not possible yet`);
+      else no('This part of an OpenAPI file cannot be changed');
     }
     return { ...c, state: 'unsupported', reasons: reasons.map(({ text, at: p }) => ({ text, ...p && { file: p.file, line: line(p) } })), notes: [] };
   }).filter(r => r.reasons.length);

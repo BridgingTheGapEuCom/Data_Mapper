@@ -4,7 +4,7 @@ import { decode, encode } from './bytes';
 import type { FormatId } from './adapter';
 import { changesSince, companionOf, elementsOf, idsOf, importedState, placesIn, UNMARKED, type Change, type Companion, type Decision } from './companion';
 import { readSchema } from './convert';
-import { around, mediaOf, mirrored, placeIn, resolved, undone, validDecisions, type Step } from './decide';
+import { around, mediaOf, mirrored, placeIn, resolved, stateOf as stateNow, undone, validDecisions, type Step } from './decide';
 import { references, SCHEMA_MAPS, visit } from './jsonDrafts';
 import { effects } from './jsonEffects';
 import { copyable, kept, plain as same } from './jsonKept';
@@ -15,8 +15,9 @@ import { tighter } from './limits';
 import { isObject, step, steps, valueAt } from './read';
 import { refusals } from './openapiRefuse';
 import { ApiNames, callers, type Callers, type Side } from './openapiNames';
-import { ApiPlaces, type ApiUse } from './openapiPlaces';
+import { ApiPlaces, useText, wireText, writtenAlike, type ApiUse } from './openapiPlaces';
 import type { Sources } from './sources';
+import { spreads, type Twin } from './openapiParts';
 import { aroundApi, JSON_SCHEMA, WRITES } from './surround';
 import { compareVersions, withIds } from './versions';
 
@@ -33,7 +34,7 @@ export interface UpdateRequest {
 }
 /** What can be decided. It was tried, and its result has passed all checks. */
 export interface Option {
-  choice: Choice | 'undo'; rule: string; about: string; mirror?: 'fields' | 'all';
+  choice: Choice | 'undo'; rule: string; about: string; mirror?: 'fields' | 'all'; twins?: Twin[];
   /** For "for-all": what changes in the original, and what else gets it. */ impact?: Impact;
   /** "for-all" can need more than one place of the original. These are decided with it. */ then?: Step[];
   /** What it brings with it, in words. */ notes: string[]; /** What changes in UDM too. */ follow: { id: string; at: string; text: string }[]; /** What is different in the original, with only this change. */ pieces: ({ path: string } & Hunk)[]; more: number;
@@ -47,7 +48,7 @@ export interface Impact {
   /** They come from the same part too, but UDM says nothing else about them afterwards. */ stay: { id: string; at: string }[];
   /** What UDM does not show, and that changes too. It has to be acknowledged. */ usages: Usage[];
   /** The operations of the API that get the change, and what is certain for their callers. Never that they are compatible. */ api?: { uses: Used[]; unsure: string[]; callers: Callers };
-  /** Whose schema it is. */ owner?: { kind: 'schema' | 'part' | 'operation'; name?: string };
+  /** Whose schema it is. */ owner?: { kind: 'schema' | 'part' | 'operation' | 'address'; name?: string };
   /** The content is written once for each of its types. The first one is the one that UDM has. For the others, it has to be said. */ media?: { of: Occurs; others: (Occurs & { about: string; choice: 'for-all' | 'only-here' })[] };
 }
 export interface Occurs { media: string; file: string; line?: number; uses: Used[] }
@@ -105,16 +106,17 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
       /** One answer, tried. It works, or it leads to the next question, or it is nothing. */
       const answered = async (way: Way, now: { alone: UdmDocument; doc: UdmDocument; companion: Companion }): Promise<Answered | undefined> => {
         const about = aboutOf(way);
-        for (const mirror of way.choice === 'for-all' && way.rule !== 'media' ? [undefined, 'fields', 'all'] as const : [undefined]) {
-          const done = resolved(now.alone, now.companion, row.id, { ...way, about, mirror });
+        for (const mirror of way.choice === 'for-all' && way.rule !== 'media' ? way.shared?.twins ? [undefined, 'all'] as const : [undefined, 'fields', 'all'] as const : [undefined]) {
+          const twins = mirror && way.shared?.twins;
+          const done = resolved(now.alone, now.companion, row.id, { choice: way.choice, rule: way.rule, about, mirror, twins });
           // Both states have to be possible: the one with all other changes gets the same ones.
-          const whole = mirror && mirrored(now.doc, companion, row.id, mirror === 'all');
-          if (!done || (mirror && (!whole || whole.ids.some(id => changed.has(id))))) continue;
+          const whole = mirror && mirrored(now.doc, companion, row.id, mirror === 'all', twins);
+          if (!done || (mirror && (!whole || whole.ids.some(id => changed.has(id) && !(twins && stateNow(whole.doc, id) === stateNow(now.doc, id)))))) continue;
           const got = await attempt({ ...request, doc: done.doc, companion: done.companion }, done.companion.decisions as Decision[]), next = got.rows.filter(r => r.state !== 'updated'), open = got.reasons.get(row.id);
           // There can be another question behind this one.
           const further = !got.files && next.length === 1 && next[0].id === row.id && !got.problem && open?.length && open.every(r => r.ways?.length && !r.ways.some(w => w.rule === way.rule && equal(w.place, way.place))) ? { text: next[0].reasons[0].text, ways: open.flatMap(r => r.ways!) } : undefined;
           failed = next[0]?.reasons.at(-1)?.text ?? '';
-          if (got.files || further) return { got, further, step: { choice: way.choice, rule: way.rule, about, ...mirror && { mirror } }, now: { alone: done.doc, doc: whole ? whole.doc : now.doc, companion: done.companion } };
+          if (got.files || further) return { got, further, step: { choice: way.choice, rule: way.rule, about, ...mirror && { mirror }, ...twins && { twins } }, now: { alone: done.doc, doc: whole ? whole.doc : now.doc, companion: done.companion } };
         }
         return undefined;
       };
@@ -242,7 +244,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   // ---- the plan ----
   const plan = planned(now), line = (p?: At) => p && sources.placed.get(p.file)?.parsed.line(p.pointer);
   for (const c of copies) plan.notes.set(c.ids, [...plan.notes.get(c.ids) ?? [], c.text]);
-  const rowsNow = () => rowsOf(changes, plan, old, x => back.get(x) ?? x, line).map(r => { const uses = plan.uses.get(old(r.id)) ?? plan.uses.get(`new ${r.id}`); return uses?.length ? { ...r, uses: used(uses, companion) } : r; }), reasons = () => new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v.map(r => r.ways ? { ...r, ways: r.ways.map(w => w.shared ? { ...w, shared: { ...w.shared, values: w.shared.values.map(x => back.get(x) ?? x) } } : w) } : r)]));
+  const rowsNow = () => rowsOf(changes, plan, old, x => back.get(x) ?? x, line).map(r => { const uses = plan.uses.get(old(r.id)) ?? plan.uses.get(`new ${r.id}`); return uses?.length ? { ...r, uses: used(uses, companion) } : r; }), reasons = () => new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v.map(r => r.ways ? { ...r, ways: r.ways.map(w => w.shared ? { ...w, shared: { ...w.shared, values: w.shared.values.map(x => back.get(x) ?? x), ...w.shared.twins && { twins: w.shared.twins.map(t => ({ ...t, id: back.get(t.id) ?? t.id })) } } } : w) } : r)]));
   let rows = rowsNow();
   const answer = (more: Partial<Outcome> = {}): Outcome & { names: string[] } => ({ rows, reasons: reasons(), names, ...more });
   if (rows.some(r => r.state !== 'updated')) return answer();
@@ -287,10 +289,10 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   if (api) {
     const at = (s: Sources, p: At) => same(valueAt(s.placed.get(p.file)?.parsed.value, p.pointer)), names = new Set(plan.touched.map(t => api.occurrence(t.at)).map(o => o && `${o.file}#${o.pointer}`)), free = !rows.some(r => 'gone' in r && r.gone) && !now.some(n => n.name && was.some(w => w.id === n.id && w.name !== n.name));
     for (const m of plan.media) if (m.how === 'too' ? at(again.sources, m.to) !== at(again.sources, m.from) : m.how === 'not' && free && at(again.sources, m.to) !== at(sources, m.to)) return wrong('a type of content is not as it was decided');
-    if (free) for (const o of api.occurrences.values()) if (o.role !== 'named' && !names.has(`${o.file}#${o.pointer}`) && at(again.sources, o) !== at(sources, o)) return wrong('a part of an operation is different that nobody wanted to change');
+    if (free) for (const o of api.occurrences.values()) if (o.role !== 'named' && !names.has(`${o.file}#${o.pointer}`) && at(again.sources, plan.moved(o)) !== at(sources, o)) return wrong('a part of an operation is different that nobody wanted to change');
   }
   // The operations, their parameters and their types of content are the same.
-  if (api && !equal([...api.outline], [...nextApi!.outline])) return wrong('an operation is different');
+  if (api && !equal([...api.outlineWith(plan.calls)], [...nextApi!.outline])) return wrong('an operation is different');
   if (facts.lost.length) { const { at, key } = facts.lost[0]; return wrong(`"${key}" of ${at.file}${line(at) ? `, line ${line(at)}` : ''} is not there any more, or is different`); }
   // A form that this version of OpenAPI does not have can still be read here, but not by everybody.
   if (api) {
@@ -299,7 +301,16 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
       const who = nearest(plan.touched.map(t => ({ ...t, at: plan.moved(t.at) })), f.at);
       for (const x of who.length ? who : plan.touched.flatMap(t => t.ids)) if (!plan.reasons.get(x)?.some(r => r.text === f.text)) plan.reasons.set(x, [...plan.reasons.get(x) ?? [], { kind: 'unsupported', text: f.text }]);
     }
+    // For a list or an object, a call is written in another way than for a single value. Only the original can say how.
+    const old = api.wires(), next = nextApi!.wires(), blame = (at: At, kind: Reason['kind'], text: string) => { const near = plan.touched.filter(t => api.reached(t.at).occurrences.some(o => o.file === at.file && o.pointer === at.pointer)), who = (near.length ? near : plan.touched).flatMap(t => t.ids); for (const x of who) if (!plan.reasons.get(x)?.some(r => r.text === text)) plan.reasons.set(x, [...plan.reasons.get(x) ?? [], { kind, text }]); };
+    for (const { at, wire } of old.values()) {
+      const m = plan.moved(at), now = next.get(`${m.file}#${m.pointer}`)?.wire, [use] = api.reached(at).uses;
+      if (now && !writtenAlike(wire, now)) blame(at, 'unsupported', `${use ? `In "${useText(use)}"` : 'In a shared parameter or header'}, the original says how ${wireText(wire)} is written in the call. ${wireText(now)[0].toUpperCase()}${wireText(now).slice(1)} would need another decision about this, and UDM does not know it`);
+    }
+    const all = spreads(api, nextApi!);
+    for (const c of all.clash) blame({ file: c.at.file, pointer: `${c.at.pointer}/schema` }, 'conflict', c.text);
     if (plan.reasons.size) { rows = rowsNow(); return answer(); }
+    if (all.notes.length) rows = rows.map((r, i) => i ? r : { ...r, notes: [...r.notes, ...all.notes.slice(0, 5)] });
   }
   // Alternatives and conditions around the change still mean the same for everything else.
   const files0 = await renamedOnly(base, was, now, new Set(plan.cut), planned, written, keys, readSchema, request);
@@ -374,7 +385,7 @@ function keptIn(base: Stage, after: Sources, plan: Plan, was: Definition[], now:
   // A file that nothing refers to any more is not read again. It is given out as it was.
   const before = values(base.sources), left = values(after);
   for (const f of files) if (!after.placed.has(f) && !plan.texts.has(f)) left.set(f, before.get(f));
-  return kept(before, left, { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names, ...api && { api: { schemas: [...api.occurrences.values()].filter(o => !o.itself), list: api.version.schemas, maps: aroundApi(api).maps } } });
+  return kept(before, left, { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names, ...api && { api: { schemas: [...api.occurrences.values()].filter(o => !o.itself || plan.touched.some(t => t.at.file === o.file && (t.at.pointer === o.pointer || t.at.pointer.startsWith(`${o.pointer}/`)))), parts: [...plan.touched.map(t => t.at), ...plan.taken.map(t => t.at)].filter(p => !api.occurrence(p)), list: api.version.schemas, maps: aroundApi(api).maps } } });
 }
 
 /** A reference with a copy of what it refers to in its place. Only if the copy means the same there. */

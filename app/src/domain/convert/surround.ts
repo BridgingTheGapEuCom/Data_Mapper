@@ -31,5 +31,5 @@ export function aroundApi(api: ApiPlaces, names?: ApiNames): Surround {
   };
 }
 
-/** The formats whose originals can be changed. In OpenAPI, only the named schemas of one file: the rest is refused with its reason, see "openapiRefuse.ts". */
+/** The formats whose originals can be changed. In OpenAPI, the schemas, parameters and headers of one file: the rest is refused with its reason, see "openapiRefuse.ts". */
 export const WRITES = new Set<FormatId>(['json-schema', 'openapi']);
