@@ -17,6 +17,8 @@ import { fileName, folderOf, linksOf, originalsOf } from '../../domain/project';
 import type { Row, UpdateAnswer } from '../../domain/convert/update';
 import { docId, useSession, type Doc } from '../session';
 import Icon from '../Icon.vue';
+import { operationsOf } from '../../domain/convert/openapiPlaces';
+import ApiUses from './ApiUses.vue';
 import ChangeForAll from './ChangeForAll.vue';
 import ConversionReport from './ConversionReport.vue';
 import DecisionList from './DecisionList.vue';
@@ -72,7 +74,7 @@ const results = computed((): NonNullable<UpdateAnswer['files']> => link.value.st
 const ready = computed(() => results.value.length > 0), changed = computed(() => results.value.filter(f => f.hunks));
 const unchecked = computed(() => update.answer.value?.unchecked);
 const pieces = computed(() => changed.value.flatMap(f => f.hunks!.map(h => ({ path: f.path, ...h }))));
-const groups = computed(() => { const rows = update.busy.value ? [] : update.answer.value?.rows ?? []; return ([['conflict', 'Conflict', 'a rule of the original stands against it'], ['unsupported', 'Not possible', 'it cannot be written into the original'], ['updated', ready.value ? 'Updated' : unchecked.value ? 'Not certain yet' : 'No problem', ready.value ? 'written into the original' : unchecked.value ? 'nothing stands against it so far, but not everything could be checked' : 'it could be written, but only together with the others']] as const).map(([state, title, about]) => ({ state, title, about, rows: rows.filter(r => r.state === state) })).filter(g => g.rows.length); });
+const groups = computed(() => { const rows = update.busy.value ? [] : update.answer.value?.rows ?? []; return ([['conflict', 'Conflict', 'a rule of the original stands against it'], ['unsupported', 'Not possible', 'it cannot be written into the original'], ['confirm', 'To confirm', 'it can be written, and operations of the API use it'], ['updated', ready.value ? 'Updated' : unchecked.value ? 'Not certain yet' : 'No problem', ready.value ? 'written into the original' : unchecked.value ? 'nothing stands against it so far, but not everything could be checked' : 'it could be written, but only together with the others']] as const).map(([state, title, about]) => ({ state, title, about, rows: rows.filter(r => r.state === state) })).filter(g => g.rows.length); });
 const linesOf = (r: Row['reasons'][number]) => r.file ? ` (${[r.file, ...r.line ? [`line ${r.line}`] : []].join(', ')})` : '';
 const file = computed(() => { const f = results.value[Math.max(0, shownFile.value)] ?? results.value[0], all = f ? readable(f.bytes).split('\n') : []; return f && { text: all.slice(0, LINES).join('\n'), more: Math.max(0, all.length - LINES) }; });
 const why = computed(() => link.value.state === 'reading' ? 'Not ready yet' : link.value.state === 'apart' ? 'It is not connected with its original' : !waiting.value.length ? '' : update.busy.value ? 'Not ready yet' : ready.value ? '' : 'It cannot be exported: see the report');
@@ -87,6 +89,8 @@ function saveOriginal() {
 // ---- deciding a conflict ----
 /** Where an original is in the project. The report has only its place relative to the others. */
 const inProject = (file: string) => link.value.state === 'connected' ? link.value.files[files.value.findIndex(f => f.path === file)]?.path : undefined;
+const showLine = (file: string, line?: number) => { const at = inProject(file); if (at !== undefined) session.showLine(at, line); };
+const labelOf = (c: Row, o: Option) => c.state === 'confirm' && o.choice === 'for-all' ? 'Look at the operations and confirm' : optionText(o);
 /** The one whose consequences are shown. Nothing happens before "Apply". */
 const open = ref<string>(), heading = useTemplateRef('heading');
 let tried = '';
@@ -164,13 +168,14 @@ function save() {
           <p v-if="!waiting.length">{{ files.length === 1 ? 'The file is the original' : 'The files are the originals' }}, byte for byte.</p>
           <template v-else>
             <p v-if="!update.busy.value && update.answer.value?.problem" class="warn">{{ update.answer.value.problem }} <button class="bordered" @click="session.openDoc('connect', doc.path)">Connect with the original</button></p>
-            <p v-if="!update.busy.value && update.answer.value && !ready">No file is made while one of the changes cannot be written. Take it back or change it in the schema, or choose "Another format".{{ update.answer.value.unfinished ? ' There was no time to try out what could be done about all of them.' : '' }}</p>
+            <p v-if="!update.busy.value && update.answer.value && !ready">{{ groups.some(g => g.state === 'conflict' || g.state === 'unsupported') ? 'No file is made while one of the changes cannot be written. Take it back or change it in the schema, or choose "Another format".' : 'No file is made before each change of the API is confirmed.' }}{{ update.answer.value.unfinished ? ' There was no time to try out what could be done about all of them.' : '' }}</p>
             <p v-if="ready" class="muted">The result was read again, and it gives this schema. What only the original says was compared too: {{ (update.answer.value?.facts ?? 0).toLocaleString('en') }} rules, remarks and extensions are as they were, except for what is listed here.</p>
             <details v-for="g in groups" :key="g.state" :open="g.state !== 'updated' || g.rows.length <= 20 || undefined"><summary><Icon name="chevron" /><strong :class="{ [g.state]: true }">{{ g.title }}: {{ g.rows.length.toLocaleString('en') }}</strong><span class="muted">{{ g.about }}</span></summary>
               <ul><li v-for="(c, i) in g.rows.slice(0, 200)" :key="i"><button v-if="!c.gone && c.id" class="link" @click="session.openDefinition(doc.path, c.id)">{{ c.at }}</button><template v-else>{{ c.at }}</template>: {{ c.text }}
                 <ul v-if="c.reasons.length && !update.answer.value?.problem || c.notes.length"><template v-if="!update.answer.value?.problem"><li v-for="(r, k) in c.reasons" :key="k">{{ r.text }}{{ linesOf(r) }}<template v-if="r.also">: {{ r.also.slice(0, 5).join(', ') }}{{ r.also.length > 5 ? ` and ${(r.also.length - 5).toLocaleString('en')} more` : '' }}</template></li></template><li v-for="n in c.notes" :key="n" class="muted">{{ n }}</li></ul>
+                <details v-if="c.uses?.length && c.state === 'updated'"><summary><Icon name="chevron" />Used by {{ operationsOf(c.uses).toLocaleString('en') }} {{ operationsOf(c.uses) === 1 ? 'operation' : 'operations' }} of the API</summary><ApiUses :uses="c.uses" :place="inProject" @show="showLine" /></details>
                 <div v-if="c.options && !update.answer.value?.problem" class="options-of" role="group" :aria-label="`What can be done about ${c.at}`">
-                  <button v-for="(o, k) in c.options" :key="k" class="bordered" :aria-expanded="open === `${g.state} ${i} ${k}`" @click="open = open === `${g.state} ${i} ${k}` ? undefined : `${g.state} ${i} ${k}`">{{ optionText(o) }}…</button>
+                  <button v-for="(o, k) in c.options" :key="k" class="bordered" :aria-expanded="open === `${g.state} ${i} ${k}`" @click="open = open === `${g.state} ${i} ${k}` ? undefined : `${g.state} ${i} ${k}`">{{ labelOf(c, o) }}…</button>
                 </div>
                 <template v-for="(o, k) in c.options" :key="k"><ChangeForAll v-if="o.impact && open === `${g.state} ${i} ${k}`" :path="doc.path" :companion="link.companion" :row="c" :option="o" :place="inProject" @apply="apply(c, o)" @cancel="open = undefined; back()" /><section v-else-if="open === `${g.state} ${i} ${k}`" class="would" :aria-label="`What this means: ${optionText(o)}`">
                   <p v-if="o.choice === 'undo'">{{ c.at }} becomes what it was in the import. Other changes stay.</p>

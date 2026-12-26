@@ -78,6 +78,12 @@ export function kept(before: Map<string, unknown>, after: Map<string, unknown>, 
         m.forEach(({ o, i }, j) => { if (n[j] === undefined) lose(k); else walk(o, n[j], { file: at.file, pointer: `${inner.pointer}/${i}` }); });
       } else if (ONE.includes(k)) { out.facts++; if (y !== undefined && taken(at, k)) continue; if (y === undefined) { if (!gone(inner)) lose(k); } else walk(x, y, inner); } else if (k === 'dependentRequired' && isObject(x)) {
         for (const [n, value] of Object.entries(x)) { out.facts++; const found = [...names.get(n) ?? [], n].find(z => isObject(y) && own(y, z) && renamed(value, y[z])); if (found === undefined) lose(k); }
+      } else if (api && k === 'discriminator') {
+        // It can only get other names: of its field, and of the schemas behind its values.
+        out.facts++;
+        const list = [...names].flatMap(([a, all]) => [...all].map(b => [a, b])), leads = (a: unknown, b: unknown) => a === b || (typeof a === 'string' && typeof b === 'string' && list.some(([x, y]) => (a === x && b === y) || (a.endsWith(step(x)) && b === a.slice(0, -step(x).length) + step(y)) || (a.endsWith(`/${encodeURI(step(x).slice(1))}`) && b === `${a.slice(0, -encodeURI(step(x).slice(1)).length)}${encodeURI(step(y).slice(1))}`)));
+        const [a, b] = [x, y].map(d => isObject(d) ? d : { propertyName: d }), [m, n] = [a.mapping, b.mapping];
+        if (isObject(x) !== isObject(y) || !renamed(a.propertyName, b.propertyName) || plain({ ...a, propertyName: 0, mapping: 0 }) !== plain({ ...b, propertyName: 0, mapping: 0 }) || (isObject(m) ? !isObject(n) || Object.keys(m).join('\n') !== Object.keys(n).join('\n') || Object.entries(m).some(([v, t]) => !leads(t, n[v])) : plain(m) !== plain(n))) lose(k);
       } else if (k === 'format' || k === 'contentEncoding' || k === 'title') { out.facts++; if (!renamed(x, y)) lose(k); } else if (!SAID.has(k)) other(x, y, inner, () => lose(k));
     }
   }

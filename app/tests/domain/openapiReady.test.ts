@@ -3,17 +3,16 @@ import { parse } from 'yaml';
 import { readSchema } from '../../src/domain/convert/convert';
 import { kept } from '../../src/domain/convert/jsonKept';
 import { ApiPlaces } from '../../src/domain/convert/openapiPlaces';
-import { aroundApi, WRITES } from '../../src/domain/convert/surround';
+import { aroundApi } from '../../src/domain/convert/surround';
 import { byPlace } from '../../src/domain/convert/update';
 import type { Definition } from '../../src/domain/formats';
 import { ALL, answer, api, asText, fixture, listOf, param, ref, send, valid, type Json, type V } from './apis';
 import { judge } from './random';
-import { bytes, imported, textOf, Udm, update } from './updating';
+import { agreed, bytes, imported, textOf, type Udm, update } from './updating';
 
-// Is the foundation enough for the next step? Only here, writing is switched on. The application does not do it. So these
-// tests say what the one planner can do with an OpenAPI file, and that the checks stop everything that would be wrong.
+// Each change of a named schema, in each version, as JSON and as YAML: it is written so that the official description of the
+// version finds nothing wrong and an independent validator accepts the right messages, or it is refused with a reason.
 
-WRITES.add('openapi');
 const text = { type: 'string' };
 const shop = (v: V) => ({ ...api(v, {
   '/o': { get: { responses: { 200: answer(v, ref(v, 'Order')), default: answer(v, { type: 'object', properties: { why: text } }) } }, post: { ...send(v, ref(v, 'Order')), responses: { 200: { description: 'x' } } } },
@@ -28,8 +27,10 @@ const WRITTEN: [string, (u: Udm) => void, V[], unknown?, unknown?][] = [
   ['new schema', u => { u.all.push({ id: 'def_x', name: 'Extra', type: { object: { elements: [] } } }); u.add('Order', 'extra', u.ref('Extra')); }, ALL, { extra: 1 }, { extra: {} }], ['schema that goes', u => { u.drop('Order/line'); u.doc.definitions = u.all.filter(d => d.name !== 'Line'); }, ALL, undefined, { line: 1 }],
   ['free names', u => { u.object(u.named('Free')).entries = { id: 'e1', key: { id: 'e2', type: { builtin: 'string' } }, value: { id: 'e3', type: { builtin: 'integer' }, nullable: false } }; }, ALL], ['only in responses', u => { u.field('Order/id').access = 'readOnly'; }, ALL],
   ['several kinds', u => { u.field('Order/id').type = kinds(u); }, ['3.0', '3.1'], { id: true }, { id: 1 }], ['deprecated', u => { u.field('Order/id').deprecated = true; }, ['3.0', '3.1']],
-  ['null', u => { u.field('Order/id').nullable = true; }, ['3.1'], { id: 1 }, { id: null }], ['null of a reference', u => { u.field('Order/line').nullable = true; }, ['3.1'], { line: 1 }, { line: null }], ['null in a list', u => { u.field('Order/list').type = { array: { items: { builtin: 'string' }, nullableItems: true } }; }, ['3.1'], { list: [1] }, { list: [null] }],
-  ['any type', u => { u.field('Order/id').type = { builtin: 'any' }; }, ['3.1'], undefined, { id: 1 }], ['description beside a reference', u => { u.field('Order/line').description = 'New'; }, ['3.1']], ['examples', u => { u.field('Order/id').examples = ['a', 'b']; }, ['3.1']],
+  ['null', u => { u.field('Order/id').nullable = true; }, ['3.0', '3.1'], { id: 1 }, { id: null }], ['null of a reference', u => { u.field('Order/line').nullable = true; }, ['3.0', '3.1'], { line: 1 }, { line: null }], ['null in a list', u => { u.field('Order/list').type = { array: { items: { builtin: 'string' }, nullableItems: true } }; }, ['3.0', '3.1'], { list: [1] }, { list: [null] }],
+  ['null beside values', u => { u.limit('Order/id', 'enum', ['a']); u.field('Order/id').nullable = true; }, ['3.0', '3.1'], { id: 'b' }, { id: null }], ['null of several kinds', u => { u.field('Order/id').type = kinds(u); u.field('Order/id').nullable = true; }, ['3.0', '3.1'], { id: true }, { id: null }],
+  ['one example', u => { u.field('Order/id').examples = ['a']; }, ALL], ['binary', u => { u.field('Order/amount').type = { builtin: 'binary' }; }, ALL, { amount: 1 }, { amount: 'YQ==' }], ['float', u => { u.field('Order/id').type = { builtin: 'float' }; }, ALL, { id: 'x' }, { id: 1.5 }], ['anything, and null', u => { u.field('Order/id').type = { builtin: 'any' }; u.field('Order/id').nullable = true; }, ALL, undefined, { id: null }],
+  ['any type', u => { u.field('Order/id').type = { builtin: 'any' }; }, ['3.1'], undefined, { id: 1 }], ['description beside a reference', u => { u.field('Order/line').description = 'New'; }, ALL, { line: 1 }, { line: { a: 'x' } }], ['examples', u => { u.field('Order/id').examples = ['a', 'b']; }, ['3.1']],
 ];
 const read = (t: string, yaml: boolean) => (yaml ? parse(t) : JSON.parse(t)) as Json;
 /** With an independent validator. Schemas of 2.0 are read as draft 4, on which they are built. */
@@ -38,7 +39,7 @@ const check = (v: V, x: Json, m: unknown[]) => v === '2.0' ? judge({ $schema: 'h
 describe.each(ALL.flatMap(v => [[v, 'json'], [v, 'yaml']] as const))('%s as %s', (v, end) => {
   const yaml = end === 'yaml', file = `api.${end}`, original = asText(shop(v), yaml), start = () => imported([{ path: file, bytes: bytes(original) }]);
   test.each(WRITTEN)('%s', async (_, change, versions, bad, good) => {
-    const { answer: a } = await update((await start())!, change);
+    const { answer: a } = await agreed((await start())!, change);
     if (!versions.includes(v)) { expect([a.files, a.problem, a.rows.every(r => r.state !== 'updated' && r.reasons[0].text)]).toEqual([undefined, undefined, true]); return; }
     expect([a.problem, a.rows.flatMap(r => r.reasons)]).toEqual([undefined, []]);
     const x = read(textOf(a.files![0].bytes), yaml), was = shop(v), around = (y: Json) => { const { definitions: _d, components: _c, ...rest } = y; return rest; };
@@ -46,9 +47,9 @@ describe.each(ALL.flatMap(v => [[v, 'json'], [v, 'yaml']] as const))('%s as %s',
     if (bad !== undefined) expect(await check(v, x, [bad])).toEqual([false]);
     if (good !== undefined) expect(await check(v, x, [good])).toEqual([true]);
   });
-  test('a response that is called "default" is looked at like any other', async () => {
+  test('a response that is called "default" is not possible yet, like any other', async () => {
     const { answer: a } = await update((await start())!, u => { u.object(u.named('GET /o default response')).elements[0].name = 'reason'; });
-    expect(read(textOf(a.files![0].bytes), yaml).paths['/o'].get.responses.default).toEqual(answer(v, { type: 'object', properties: { reason: text } }));
+    expect([a.files, a.rows.map(r => r.reasons[0].text)]).toEqual([undefined, ['Changing the content of a response in an OpenAPI file is not possible yet']]);
   });
 });
 
@@ -56,7 +57,7 @@ test.each(['petstore-expanded.json', 'petstore-expanded.yaml'])('the official de
   const i = (await imported([{ path: name, bytes: fixture(name) }]))!, shared = await update(i, u => { u.field('NewPet/tag').name = 'label'; });
   // A pet is built on this schema, so it would change too. That is asked, and not done.
   expect([shared.answer.files, shared.answer.rows.map(r => r.state), shared.answer.rows[0].options!.map(o => o.choice)]).toEqual([undefined, ['conflict'], expect.arrayContaining(['for-all', 'undo'])]);
-  const { answer: a } = await update(i, u => { u.field('Error/message').name = 'words'; u.field('Error/code').description = 'A number'; }); expect(a.rows.flatMap(r => r.reasons)).toEqual([]); const before = textOf(fixture(name)), after = textOf(a.files![0].bytes), lines = [before, after].map(t => t.split('\n'));
+  const { answer: a } = await agreed(i, u => { u.field('Error/message').name = 'words'; u.field('Error/code').description = 'A number'; }); expect(a.rows.flatMap(r => r.reasons)).toEqual([]); const before = textOf(fixture(name)), after = textOf(a.files![0].bytes), lines = [before, after].map(t => t.split('\n'));
   expect([await valid(read(before, name.endsWith('yaml'))), await valid(read(after, name.endsWith('yaml')))]).toEqual([true, true]);
   // Nothing but these lines is different.
   expect(lines[1].filter(l => !lines[0].includes(l)).length).toBeLessThanOrEqual(4);

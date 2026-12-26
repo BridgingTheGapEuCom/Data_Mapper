@@ -8,13 +8,14 @@ import { around, mirrored, placeIn, resolved, undone, validDecisions, type Step 
 import { references, SCHEMA_MAPS, visit } from './jsonDrafts';
 import { effects } from './jsonEffects';
 import { copyable, kept, plain as same } from './jsonKept';
-import type { Usage } from './jsonReach';
+import { shapeOf, type Usage } from './jsonReach';
 import { hunks, JsonText, type Hunk, type Text } from './jsonText';
 import { nearest, Planner, type At, type Choice, type Plan, type Reason, type Way } from './jsonUpdate';
 import { tighter } from './limits';
 import { isObject, step, steps, valueAt } from './read';
 import { refusals } from './openapiRefuse';
-import { ApiPlaces } from './openapiPlaces';
+import { ApiNames, callers, type Callers, type Side } from './openapiNames';
+import { ApiPlaces, type ApiUse } from './openapiPlaces';
 import type { Sources } from './sources';
 import { aroundApi, JSON_SCHEMA, WRITES } from './surround';
 import { compareVersions, withIds } from './versions';
@@ -42,9 +43,12 @@ export interface Impact {
   /** The parts of the original that change, for everything that uses them. */ source: { file: string; line?: number }[];
   /** They come from the same part too, but UDM says nothing else about them afterwards. */ stay: { id: string; at: string }[];
   /** What UDM does not show, and that changes too. It has to be acknowledged. */ usages: Usage[];
+  /** The operations of the API that get the change, and what is certain for their callers. Never that they are compatible. */ api?: { uses: Used[]; unsure: string[]; callers: Callers };
 }
+/** "chosen": the import took this operation. */
+export type Used = ApiUse & { chosen: boolean };
 interface Why { text: string; file?: string; line?: number; also?: string[] }
-export interface Row extends Change { state: 'updated' | 'conflict' | 'unsupported'; /** Why it is not written. */ reasons: Why[]; /** What it brings with it. */ notes: string[]; options?: Option[] }
+export interface Row extends Change { state: 'updated' | /** It can be written after somebody has agreed to what it does to the API. */ 'confirm' | 'conflict' | 'unsupported'; /** The operations that use it. */ uses?: Used[]; /** Why it is not written. */ reasons: Why[]; /** What it brings with it. */ notes: string[]; options?: Option[] }
 export interface UpdateAnswer {
   rows: Row[];
   /** Only if everything can be written. */ files?: (File & { /** Missing if it stays as it is. */ hunks?: Hunk[] })[];
@@ -79,7 +83,12 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
   for (const row of refused()) {
     if (late()) { answer.unfinished = true; break; }
     if (!changed.has(row.id)) continue;
-    const options: Option[] = [], rest = new Set([...all].filter(id => id !== row.id && changed.has(id))), alone = rest.size ? undone(doc, companion, rest) : doc;
+    const options: Option[] = [], rest = new Set([...all].filter(id => id !== row.id && changed.has(id))), without = (ids: Set<string>) => ids.size ? undone(doc, companion, ids) : doc;
+    // What this change refers to can be new itself. Then it stays, because one is nothing without the other.
+    let alone = without(rest);
+    if (!alone) { for (const r of answer.rows) if (r.text === 'was added' && doc.definitions.some(d => d.id === r.id)) rest.delete(r.id); alone = without(rest); }
+    const said = row.reasons.length;
+    let last = '';
     for (const way of reasons.get(row.id)?.flatMap(r => r.ways ?? []) ?? []) {
       if (!alone || late()) continue;
       // Without knowing everything that changes, nobody could agree to it.
@@ -103,7 +112,7 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
         return undefined;
       };
       let at = await answered(way, { alone, doc, companion: { ...companion, decisions: own } });
-      if (!at) continue;
+      if (!at) { last = failed; continue; }
       const { step } = at, then: Step[] = [], parts = [way], further = at.further?.text;
       // "For everything" is one answer, also when several places of the original have to change for it. All of them are
       // followed to the end, because nobody could agree to consequences that are not known yet.
@@ -126,9 +135,15 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
       const shared = parts.flatMap(p => p.shared ? [{ ...p.shared, file: p.place.file }] : []), moved = new Set([row.id, ...follow.map(f => f.id)]), holds = around(doc, moved);
       const impact: Impact | undefined = way.choice !== 'for-all' ? undefined : {
         source: shared.map(({ file, line }) => ({ file, line })), usages: [...new Map(shared.flatMap(x => x.usages).map(u => [`${u.file}#${u.pointer}`, u])).values()],
+        ...shared.some(x => x.api) && { api: { uses: used(shared.flatMap(x => x.api?.uses ?? []), companion), unsure: [...new Set(shared.flatMap(x => x.api?.unsure ?? []))], callers: callersOf(doc, companion, [row.id, ...follow.map(f => f.id)]) } },
         stay: [...new Set(shared.flatMap(x => x.values))].filter(id => !moved.has(id) && !holds.has(id)).flatMap(id => { const at = placeIn(doc, id); return at === undefined ? [] : [{ id, at }]; }),
       };
       options.push({ ...step, ...then.length && { then }, ...impact && { impact }, follow, pieces: pieces.slice(0, 20), more: Math.max(0, pieces.length - 20), notes: [...got.rows.find(r => r.id === row.id)?.notes ?? [], ...!then.length && further !== undefined ? [`Another decision is needed after this one: ${further}`] : []] });
+    }
+    // Only what can really be written is asked. Otherwise somebody would agree to it for nothing.
+    if (row.state === 'confirm' && !options.some(o => o.choice === 'for-all')) {
+      if (late()) answer.unfinished = true;
+      else { row.state = 'unsupported'; if (row.reasons.length === said) row.reasons = [...row.reasons, { text: alone ? `Even if this is confirmed, it cannot be written${last ? `: ${last}` : ''}` : 'It cannot be tried without the other changes of this schema. Decide about them first, or take them back' }]; }
     }
     if (undone(doc, companion, new Set([row.id]))) options.push({ choice: 'undo', rule: '', about: '', notes: [], follow: [], pieces: [], more: 0 });
     if (options.length) row.options = options;
@@ -172,11 +187,15 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
     return 'problem' in as ? { rows: [], problem: as.problem, reasons: none } : { rows: [], files, reasons: none };
   }
   const format = doc.source?.format as FormatId, isApi = format === 'openapi';
-  if (!WRITES.has(format) && !isApi) return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
+  if (!WRITES.has(format)) return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
   const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), as = await asImported({ doc, companion, files });
   if ('problem' in as) return stop(as.problem);
   const { request, start, read, a, b, id, imported, was } = as;
-  if (!WRITES.has(format)) return { rows: refusals(changes, { sources: start.sources, links: Object.fromEntries(a.map((x, i) => [b[i], (start.answer.links[x] ?? []).map(l => placeOf(l, [...start.sources.placed.keys()]))])), was, now: doc.definitions }), reasons: none };
+  if (isApi) {
+    // What cannot be planned for certain is said first. The other changes are then tried without it.
+    const no = refusals(changes, { sources: start.sources, links: Object.fromEntries(a.map((x, i) => [b[i], (start.answer.links[x] ?? []).map(l => placeOf(l, [...start.sources.placed.keys()]))])), was, now: doc.definitions }, new ApiPlaces(start.sources)), by = new Map(no.map(r => [r.id, r]));
+    if (no.length) return { rows: changes.map(c => by.get(c.id) ?? { ...c, state: 'updated', reasons: [], notes: [] }), reasons: none, names: [...start.sources.placed.keys()] };
+  }
   const YamlText = files.some(f => yaml(f.path)) ? (await import('./yamlText')).YamlText : undefined;
   const names = [...start.sources.placed.keys()];
   const editor = (s: Stage) => (file: string, text?: string, value?: unknown): Text => new (yaml(file) ? YamlText! : JsonText)(text ?? decode(s.files[names.indexOf(file)].bytes), value ?? s.sources.placed.get(file)!.parsed.value);
@@ -200,14 +219,14 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
     copies.push({ ids: old(d.on), text: `"${copy.from}" is copied to this use of it. Later changes of "${copy.from}" do not come here any more` });
     base = next;
   }
-  const { sources } = base, api = isApi ? new ApiPlaces(sources) : undefined, surround = api && aroundApi(api), maps = surround?.maps ?? SCHEMA_MAPS, links = Object.fromEntries(a.map(x => base.answer.links[x] ?? []).map((all, i) => [b[i], all.map(l => placeOf(l, names))]));
+  const { sources } = base, api = isApi ? new ApiPlaces(sources) : undefined, surround = api && aroundApi(api, new ApiNames(sources, api)), maps = surround?.maps ?? SCHEMA_MAPS, links = Object.fromEntries(a.map(x => base.answer.links[x] ?? []).map((all, i) => [b[i], all.map(l => placeOf(l, names))]));
   const owners = new Map([...base.owners].map(([k, v]) => { const [, own, items] = /^([^]*?)((?: item)*)$/.exec(k)!; return [id(own) + items, v]; }));
   const decided = new Map(decisions.map(d => [`${old(d.on)} ${d.about} ${d.rule}`, d.choice as Choice])), planned = (now: Definition[]) => new Planner({ sources, surround, owners, links, was, now, picked: request.picked, reading: request.reading, open: editor(base), decided: (on, p, rule) => decided.get(`${on} ${names.indexOf(p.file)}#${p.pointer} ${rule}`) }).run();
 
   // ---- the plan ----
   const plan = planned(now), line = (p?: At) => p && sources.placed.get(p.file)?.parsed.line(p.pointer);
   for (const c of copies) plan.notes.set(c.ids, [...plan.notes.get(c.ids) ?? [], c.text]);
-  const rowsNow = () => rowsOf(changes, plan, old, x => back.get(x) ?? x, line), reasons = () => new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v.map(r => r.ways ? { ...r, ways: r.ways.map(w => w.shared ? { ...w, shared: { ...w.shared, values: w.shared.values.map(x => back.get(x) ?? x) } } : w) } : r)]));
+  const rowsNow = () => rowsOf(changes, plan, old, x => back.get(x) ?? x, line).map(r => { const uses = plan.uses.get(old(r.id)) ?? plan.uses.get(`new ${r.id}`); return uses?.length ? { ...r, uses: used(uses, companion) } : r; }), reasons = () => new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v.map(r => r.ways ? { ...r, ways: r.ways.map(w => w.shared ? { ...w, shared: { ...w.shared, values: w.shared.values.map(x => back.get(x) ?? x) } } : w) } : r)]));
   let rows = rowsNow();
   const answer = (more: Partial<Outcome> = {}): Outcome & { names: string[] } => ({ rows, reasons: reasons(), names, ...more });
   if (rows.some(r => r.state !== 'updated')) return answer();
@@ -282,6 +301,17 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   const said = (n: typeof again.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [first, next] = [base.answer, again.answer].map(x => said(x.conversion.notes));
   for (const [code, list] of next) if (list.length > (first.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type' && !(plan.closes && code === 'closed')) { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
   return answer({ facts: facts.facts, files: made.map(({ path, bytes }, i) => { const w = plan.texts.get(names[i]), copy = base.files[i] !== files[i]; return { path, bytes, ...(w || copy) && { hunks: hunks(decode(files[i].bytes), { text: decode(bytes), edits: copy ? undefined : w?.edits }) } }; }) });
+}
+
+const used = (uses: ApiUse[], c: Companion): Used[] => { const chosen = new Set(c.import.chosen), all = new Map(uses.map(u => [JSON.stringify([u.at, u.inside, u.method, u.address, u.part, u.status, u.media, u.name]), u])); return [...all.values()].map(u => ({ ...u, chosen: u.taken && u.key !== undefined && chosen.has(u.key) })); };
+/** What the change of these fields and definitions means for who calls the API. */
+function callersOf(doc: UdmDocument, c: Companion, ids: string[]): Callers {
+  const was = importedState(c, elementsOf(doc.definitions), doc.definitions), side = (all: Definition[]) => {
+    const byId = new Map(all.map(d => [d.id, d])), fields = elementsOf(all);
+    return (id: string): Side | undefined => { const element = fields.get(id), d = byId.get(id); if (!element && !d) return undefined; const s = shapeOf(byId, element?.type, element ? undefined : d); return { element, kind: JSON.stringify([s.form, s.builtin, s.ref, s.items && shapeOf(byId, s.items).builtin]), limits: s.limits }; };
+  }, [before, now] = [side(was), side(doc.definitions)], out: Callers = { request: [], response: [] };
+  for (const id of ids) { const x = callers(before(id), now(id)); for (const k of ['request', 'response'] as const) for (const t of x[k]) if (!out[k].includes(t)) out[k].push(t); }
+  return out;
 }
 
 /** Finds a definition by its place. The parameters of the path, of the query and the headers all come from one operation, so
@@ -382,13 +412,14 @@ function check(rows: Row[], rest: Change[]): Row[] {
   return rows.map(r => { const mine = rest.filter(c => c.id === r.id || !hit); return mine.length ? { ...r, state: 'unsupported', reasons: mine.slice(0, 3).map(c => ({ text: text(c) })) } : r; });
 }
 
+const stateOf = (all: Reason[]): Row['state'] => all.some(r => r.kind === 'conflict') ? 'conflict' : all.some(r => r.kind === 'unsupported') ? 'unsupported' : all.length ? 'confirm' : 'updated';
 function rowsOf(changes: Change[], plan: Plan, old: (id: string) => string, now: (id: string) => string, line: (p?: At) => number | undefined): Row[] {
   const left = new Map(plan.reasons), why = (all: Reason[]): Why[] => all.map(r => ({ text: r.text, ...r.place && { file: r.place.file, line: line(r.place) }, ...r.also && { also: r.also } })), rows = changes.map((c): Row => {
     const id = old(c.id), reasons = left.get(id) ?? left.get(c.id) ?? left.get(`new ${c.id}`) ?? [];
     for (const k of [id, c.id, `new ${c.id}`]) left.delete(k);
-    return { ...c, state: reasons.some(r => r.kind === 'conflict') ? 'conflict' : reasons.length ? 'unsupported' : 'updated', reasons: why(reasons), notes: plan.notes.get(id) ?? plan.notes.get(c.id) ?? [] };
+    return { ...c, state: stateOf(reasons), reasons: why(reasons), notes: plan.notes.get(id) ?? plan.notes.get(c.id) ?? [] };
   });
   // A reason can also belong to something that a change leads to.
-  for (const [id, reasons] of left) rows.push({ id: now(id), at: steps(reasons[0].place?.pointer ?? '').filter(s => s !== 'properties').slice(-2).join(' / ') || 'The schema', text: 'has to be changed too', state: reasons.some(r => r.kind === 'conflict') ? 'conflict' : 'unsupported', reasons: why(reasons), notes: [] });
+  for (const [id, reasons] of left) rows.push({ id: now(id), at: steps(reasons[0].place?.pointer ?? '').filter(s => s !== 'properties').slice(-2).join(' / ') || 'The schema', text: 'has to be changed too', state: stateOf(reasons), reasons: why(reasons), notes: [] });
   return rows;
 }

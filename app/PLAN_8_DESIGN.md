@@ -1,8 +1,8 @@
 # Phase D: changes in the original of an OpenAPI file
 
-**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has) is built and waits for its review. D2 is not started.
+**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has) and [checkpoint D2](#17-what-checkpoint-d2-has) are approved. D3 is next.
 
-**Still true after D1:** no change is written into an OpenAPI file. The application gives the file out unchanged, or says why a change is not written.
+**What works after D2:** changes of the named schemas of one OpenAPI file are written into it. Everything else is given out unchanged, or the application says why a change is not written.
 
 Today, an OpenAPI file can be imported, and its original can be exported again without changes. A change in UDM cannot be written into it. Phase D adds this, in the way it works for JSON Schema.
 
@@ -22,6 +22,7 @@ Today, an OpenAPI file can be imported, and its original can be exported again w
 14. [Risks](#14-risks)
 15. [Decisions](#15-decisions)
 16. [What checkpoint D1 has](#16-what-checkpoint-d1-has)
+17. [What checkpoint D2 has](#17-what-checkpoint-d2-has)
 
 ## 1. The proposal in short
 
@@ -380,7 +381,9 @@ The planner, the text changes, the decisions, taking back, and reading the resul
 - **Forms that a version does not have.** The planner wrote null as a list of types into 3.0, which is not valid. In 2.0, the official description even accepts it, but the text of 2.0 does not have it. The checks did not notice, because the import is patient. They do now: such a result is not given out.
 - **A field that is called "default", "examples", "enum" or "const".** The check for alternatives did not look into it, also in JSON Schema. It could miss that a change concerns other alternatives. It looks now.
 
-### What D2 has to decide or build
+### What D2 had to decide or build
+
+All of this is done, see [section 17](#17-what-checkpoint-d2-has).
 
 | | |
 | --- | --- |
@@ -393,3 +396,108 @@ The planner, the text changes, the decisions, taking back, and reading the resul
 Also open, for later checkpoints: the question for a content that is written twice (D3; it is recognized and refused today), parameters and headers (D4), and changes in another file (D5).
 
 No reason was found to change UDM, BMDL, the file with the links, or the way older imports are read.
+
+## 17. What checkpoint D2 has
+
+Changes in `components/schemas` (3.0, 3.1) and `definitions` (2.0), in one file, as JSON and as YAML.
+
+### What is new
+
+| Part | What it does |
+| --- | --- |
+| [jsonUpdate.ts](./src/domain/convert/jsonUpdate.ts) | The same planner as for JSON Schema. It now writes in the way of each version |
+| [openapiNames.ts](./src/domain/convert/openapiNames.ts) | Names that are only a text, examples that show the old state, and what can go wrong for callers |
+| [ApiUses.vue](./src/ui/convert/ApiUses.vue) | The list of operations |
+| [ChangeForAll.vue](./src/ui/convert/ChangeForAll.vue) | The part that shows and confirms "change for all uses" also confirms a change of the API |
+| A new state in the export: **To confirm** | The change can be written, but somebody has to agree to what it does to the API |
+
+The confirmation is a decision like the others. The format of the file with the links did not change.
+
+### How each version is written
+
+| What | 2.0 | 3.0 | 3.1 |
+| --- | --- | --- | --- |
+| Null | Refused | `nullable: true`, and null in a list of values | `type` with "null" |
+| Null of a reference or of several kinds | Refused | One more alternative that allows only null | One more alternative |
+| Something new beside a reference | The reference goes into `allOf` | The reference goes into `allOf` | Beside it |
+| Examples | One, as `example` | One, as `example` | Several, as `examples` |
+| Binary | `format: byte` | `format: byte` | `contentEncoding` |
+| Float | `format: double` | `format: double` | `format: double` |
+| Anything but null | Refused | Refused | A list of types |
+| Several kinds | Refused | `oneOf`, `anyOf`; no list of types | All |
+| A rule for the names of fields | Refused | Refused | Yes |
+
+### What is asked, and what is only shown
+
+| Change | What happens |
+| --- | --- |
+| A description, an example, the name of a schema | Written. The operations are listed |
+| Any other change of a schema that an operation uses, also over other schemas | **To confirm.** The operations are shown with method, address, request or response, status, type of content and line. An operation that was not imported is marked |
+| A change of a schema that no operation uses | Written |
+| It is not certain which operations use it | Refused, with the reason |
+
+The application says in separate sentences that the references are right, and that it is **not known** whether callers still work. It lists what can go wrong, for example *Calls without it can fail*. It never says that a change is compatible.
+
+### Names without a reference
+
+| Name | What happens |
+| --- | --- |
+| The field of a discriminator gets another name | Both are written, if the change is for all of its schemas. Otherwise it is refused |
+| This field goes, is optional, or gets other values | Refused |
+| A schema whose name is a value in the messages gets another name | Refused, because messages would change |
+| The same, but a mapping of the discriminator has a value for it | The mapping leads to the new name. The value stays |
+| Alternatives beside a discriminator | Refused |
+| A field that a link, a callback or the encoding of a form names | Refused, with the line |
+| Examples that show a changed field | Not changed. The report says in which lines they are |
+
+### What is still refused
+
+| Change | Until |
+| --- | --- |
+| The content of a request or a response that has no name of its own | D3 |
+| Parameters and headers | D4. New ones, other names of path parameters and taking one out stay refused |
+| Any change in an API with several files | D5 |
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| 44 real OpenAPI files, without a change | All come back byte for byte |
+| 1,258 trial changes of named schemas in these files, each question answered with "for all" | 1,104 written, 12 stay a conflict, 140 are null in 2.0 and refused, 2 refused for another reason |
+| Written files, checked with the official description of their version | None became invalid |
+| 80 random APIs for each version, each with a random change | Written correctly, or refused with a reason |
+| 1,506 trial changes in JSON Schema, before and after D2 | The same |
+| The largest file here, 1.5 MB | About 2 seconds until the question, about 1 second after it |
+
+In five very large files, the trial stopped at its time limit, so not all of their changes were tried. Three of the 44 files are not valid by the official description before any change.
+
+### Null of a reference, checked with messages
+
+3.0 has no null of its own. So a reference that can be null gets one more alternative: `anyOf: [{$ref}, {type: string, nullable: true, enum: [null]}]`. In 3.1, this alternative is `{type: "null"}`. The check compares messages before and after: exactly the same ones have to be accepted, and null.
+
+| Checked with | 3.0 | 3.1 |
+| --- | --- | --- |
+| `@hyperjump/json-schema`, which is a part of the tests | 135 of 135 as intended | 119 of 119 |
+| `kin-openapi` for Go | 135 of 135 | 119 of 119 |
+| `openapi-schema-to-json-schema` with Ajv (3.1: only Ajv) | 135 of 135 | 119 of 119 |
+
+- Each case is a kind of schema (19 or 18) at one of the places where a reference can stand, with 31 messages. The two others are not a part of the project. They were on the computer already, and nothing was downloaded.
+- Refused, with a reason: null would fit two alternatives of `oneOf`; rules beside the reference that 3.0 ignores, and that would begin to count.
+- Another form is often seen: `nullable: true` beside `allOf`. It is not used, because the tools do not agree about it: `kin-openapi` accepts null there, and `@hyperjump/json-schema` does not, as 3.0.3 wants it.
+
+### What was found and corrected
+
+- **A question without an answer.** A change could be shown as *To confirm* although it was not possible after that. There was no button and no reason. It now says that it is not possible, and why.
+- **A question that got lost.** Beside a change that is never possible, another change could not be confirmed.
+- **A new schema and the field that uses it.** They were tried one without the other, so no question was offered.
+- **A heading of the wrong level** in the list of operations, for screen readers.
+
+### Limits
+
+- A name inside of an example, a description or an extension is not changed. For examples and extensions near to the change, the report says so.
+- "What can go wrong" knows names, types, required, null and simple limits. For a pattern, for example, it says nothing. The sentence that it is not known is always there.
+- In 3.0, null of a reference is written as an alternative that allows only null, see below. A generator of TypeScript types shows it as `B | ("" | null)`: null is there, and an empty text that the schema does not allow.
+
+### What D3 needs
+
+The list of operations and the confirmation are there. D3 has to build the question for a content that is written for several types: change one, or all of them. Today this is recognized and refused.

@@ -9,6 +9,8 @@ import { findingText } from '../../domain/describe';
 import { projectImpact, type Affected, type Effect } from '../../domain/impact';
 import type { Consequence } from '../../domain/schemaUse';
 import { SchemaModel } from '../../domain/schema';
+import { operationsOf } from '../../domain/convert/openapiPlaces';
+import ApiUses from './ApiUses.vue';
 import Icon from '../Icon.vue';
 import { useSession } from '../session';
 
@@ -34,20 +36,25 @@ const usages = computed(() => impact.value.usages), WHY = { apart: 'was not impo
 const lines = (file: string, line?: number) => line === undefined ? file : `${file}, line ${line}`;
 
 // ---- what has to be seen ----
-const seen = ref(false), sure = ref(false);
+const seen = ref(false), sure = ref(false), agreed = ref(false);
+const api = computed(() => impact.value.api), reaches = computed(() => api.value ? operationsOf(api.value.uses) : 0), asks = computed(() => reaches.value > 0 || Boolean(api.value?.unsure.length));
+/** What can go wrong, for the kinds of messages that use it. Never that nothing can. */
+const certain = computed(() => { const inResponse = (u: { part: string }) => u.part.startsWith('response'), a = api.value; return !a ? [] : [...a.uses.some(u => !inResponse(u)) ? a.callers.request.map(x => `In a request: ${x}`) : [], ...a.uses.some(inResponse) ? a.callers.response.map(x => `In a response: ${x}`) : []]; });
+/** Without another part of the schema, this is only about the API. */
+const only = computed(() => row.state === 'confirm');
 // What was confirmed was this list. With another one, both are asked again.
-watch(() => JSON.stringify([impact.value, parts.value, worse.value.map(say)]), () => { seen.value = sure.value = false; });
-const reason = computed(() => !effects.value ? 'It is not certain what would change' : effects.value.lost.length ? 'Parts of the schema would lose their identity' : usages.value.length && !seen.value ? `Confirm the ${usages.value.length === 1 ? 'use' : 'uses'} that this schema does not show first` : worse.value.length && !sure.value ? 'Confirm what the checker says first' : '');
+watch(() => JSON.stringify([impact.value, parts.value, worse.value.map(say)]), () => { seen.value = sure.value = agreed.value = false; });
+const reason = computed(() => !effects.value ? 'It is not certain what would change' : effects.value.lost.length ? 'Parts of the schema would lose their identity' : asks.value && !agreed.value ? 'Confirm the change of the API first' : usages.value.length && !seen.value ? `Confirm the ${usages.value.length === 1 ? 'use' : 'uses'} that this schema does not show first` : worse.value.length && !sure.value ? 'Confirm what the checker says first' : '');
 function apply() { if (!reason.value) emit('apply'); }
 const show = (file: string, line?: number) => { const at = place(file); if (at !== undefined) session.showLine(at, line); };
 const mark = (x: Effect) => x.yours ? ' (already there, since your change)' : '';
 </script>
 <template>
-  <section class="would" aria-label="What this means: change for all uses">
-    <p>One part of the original is used in several places. This changes it for all of them. Nothing happens before you choose "Apply".</p>
+  <section class="would" :aria-label="only ? 'What this means: change of the API' : 'What this means: change for all uses'">
+    <p>{{ only ? 'This part of the original describes messages of an API.' : 'One part of the original is used in several places. This changes it for all of them.' }} Nothing happens before you choose "Apply".</p>
     <section :aria-labelledby="`${id}-source`">
       <h3 :id="`${id}-source`">In the original</h3>
-      <p>The shared part: <template v-for="(s, i) in impact.source" :key="i">{{ i ? '; ' : '' }}<button class="link" @click="show(s.file, s.line)">{{ lines(s.file, s.line) }}</button></template></p>
+      <p>{{ only ? 'The part' : 'The shared part' }}: <template v-for="(s, i) in impact.source" :key="i">{{ i ? '; ' : '' }}<button class="link" @click="show(s.file, s.line)">{{ lines(s.file, s.line) }}</button></template></p>
       <div v-for="(h, n) in option.pieces" :key="n" class="lines" tabindex="0" role="group" :aria-label="`${h.path}, line ${h.line}`"><p class="muted">{{ h.path }}, line {{ h.line }}</p><p v-for="(x, m) in h.old" :key="`o${m}`" class="old"><span class="hidden">Before: </span><span aria-hidden="true">− </span>{{ x }}</p><p v-for="(x, m) in h.now" :key="`n${m}`"><span class="hidden">Now: </span><span aria-hidden="true">+ </span>{{ x }}</p></div>
       <p v-if="option.more" class="muted">and {{ option.more.toLocaleString('en') }} more places</p>
       <p v-for="n in option.notes" :key="n" class="muted">{{ n }}<template v-if="!/[.…]$/.test(n)">.</template></p>
@@ -81,6 +88,18 @@ const mark = (x: Effect) => x.yours ? ' (already there, since your change)' : ''
       <label v-if="worse.length" class="sure"><input v-model="sure" type="checkbox" /> I have seen what the checker says: {{ count(worse.length, 'new problem') }}</label>
       <p class="muted">Only the project that is open was looked at. Mappings and integrations in other folders are not known.</p>
       <template v-if="effects.unsure.length"><p class="warning">Not known:</p><ul aria-label="Not known"><li v-for="x in effects.unsure" :key="x">{{ x }}.</li></ul></template>
+    </section>
+    <section v-if="api" :aria-labelledby="`${id}-api`">
+      <h3 :id="`${id}-api`">Operations of the API that use it: {{ reaches.toLocaleString('en') }}</h3>
+      <p v-if="!api.uses.length">No operation in the files uses it.</p>
+      <template v-else>
+        <ApiUses :uses="api.uses" :place="place" @show="show" />
+        <p>References: all of them still lead to their schemas. That says nothing about the callers.</p>
+        <p>Callers: whether they still work with the API is not known.{{ certain.length ? ' What can go wrong:' : '' }}</p>
+        <ul v-if="certain.length" aria-label="What can go wrong for callers"><li v-for="x in certain" :key="x">{{ x }}.</li></ul>
+      </template>
+      <template v-if="api.unsure.length"><p class="warning">The list may not be complete:</p><ul aria-label="What may be missing in the list"><li v-for="x in api.unsure" :key="x">{{ x }}.</li></ul></template>
+      <label v-if="asks" class="sure"><input v-model="agreed" type="checkbox" /> I have seen that this changes the API{{ reaches ? ` for ${count(reaches, 'operation')}` : '' }}{{ api.unsure.length ? ', and that there can be more' : '' }}</label>
     </section>
     <section v-if="usages.length" :aria-labelledby="`${id}-usages`">
       <h3 :id="`${id}-usages`">Used in the original, but not in this schema: {{ usages.length.toLocaleString('en') }}</h3>

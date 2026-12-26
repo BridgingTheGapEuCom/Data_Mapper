@@ -7,14 +7,15 @@ import { isObject, steps, valueAt } from './read';
 import type { Sources } from './sources';
 import type { Row } from './update';
 
-// Why a change is not written into an OpenAPI file. Nothing is written yet (see "WRITES"). But some changes never will be,
-// and the architect should know now which ones these are, and why. A reason is only given if it is certain.
+// Why a change is not written into an OpenAPI file. Only the named schemas of one file can be changed. Some of the other
+// changes never will be, and the architect should know which ones these are, and why. A reason is only given if it is certain.
 
 interface Known { sources: Sources; /** The places of the import, by the ID. */ links: Record<string, At[]>; was: Definition[]; now: Definition[] }
 type Group = 'path' | 'query' | 'header';
 
-export function refusals(changes: Change[], known: Known): Row[] {
-  const { sources, links, was, now } = known, api = new ApiPlaces(sources), { version } = api, before = new Map(was.map(d => [d.id, d])), after = new Map(now.map(d => [d.id, d]));
+/** The changes that cannot be planned. The others are left out. */
+export function refusals(changes: Change[], known: Known, api: ApiPlaces): Row[] {
+  const { sources, links, was, now } = known, { version } = api, before = new Map(was.map(d => [d.id, d])), after = new Map(now.map(d => [d.id, d]));
   const value = (p: At) => valueAt(sources.placed.get(p.file)?.parsed.value, p.pointer), line = (p: At) => sources.placed.get(p.file)?.parsed.line(p.pointer), partsOf = (all: Definition[]) => new Map(all.flatMap(d => allParts(d.type).map(e => [e.id, { e, d }] as const))), [old, next] = [partsOf(was), partsOf(now)];
   /** What kind of parameters this definition has. Nothing if it is a schema. */
   const group = (d: Definition): Group | undefined => {
@@ -27,8 +28,17 @@ export function refusals(changes: Change[], known: Known): Row[] {
     const [kind] = kinds;
     return kinds.size === 1 && (kind === 'path' || kind === 'query' || kind === 'header') ? kind : undefined;
   };
+  /** The place of the nearest thing around it that the original has. Something new has none of its own. */
+  const home = (id: string): At | undefined => {
+    for (const all of [now, was]) for (let at: string | undefined = id, n = 0; at !== undefined && n < 100; n++) {
+      if (links[at]?.[0]) return links[at][0];
+      const here: string = at, d = all.find(d => allParts(d.type).some(e => e.id === here)), self = all.find(d => d.id === here);
+      at = d?.id ?? (self && !self.name ? all.flatMap(d => allParts(d.type)).find(e => JSON.stringify(e.type).includes(`"definition":${JSON.stringify(here)}`))?.id : undefined);
+    }
+    return undefined;
+  };
   return changes.map((c): Row => {
-    const [x, y] = [old.get(c.id), next.get(c.id)], d = (y ?? x)?.d ?? after.get(c.id) ?? before.get(c.id), [at] = links[c.id] ?? (d && links[d.id]) ?? [], reasons: { text: string; at?: At }[] = [], no = (text: string, place = at) => reasons.push({ text, at: place });
+    const [x, y] = [old.get(c.id), next.get(c.id)], d = (y ?? x)?.d ?? after.get(c.id) ?? before.get(c.id), at = links[c.id]?.[0] ?? home(c.id), reasons: { text: string; at?: At }[] = [], no = (text: string, place = at) => reasons.push({ text, at: place });
     const [a, b] = [shapeOf(before, x?.e.type, x ? undefined : before.get(c.id)), shapeOf(after, y?.e.type, y ? undefined : after.get(c.id))], kind = d && group(d);
     // ---- parameters ----
     if (kind && x === undefined && y) no(`Adding a ${kind === 'header' ? 'header' : 'parameter'} changes how the API is called. This has to be done in the original`);
@@ -42,20 +52,23 @@ export function refusals(changes: Change[], known: Known): Row[] {
     const [m, n] = [before.get(c.id), after.get(c.id)];
     if (m?.name && n?.name && m.name !== n.name && at && !(api.occurrence(at)?.role === 'named')) no('The original has no name for this. The application made its name from the place');
     // ---- what the version cannot say ----
-    if (version.nulls === 'no' && ((y?.e.nullable && !x?.e.nullable) || (b.nulls && !a.nulls))) no(`${version.label} cannot say that a value can be null`);
+    if (version.nulls === 'no' && ((y?.e.nullable && !x?.e.nullable && b.builtin !== 'any') || (b.nulls && !a.nulls))) no(`${version.label} cannot say that a value can be null`);
     if (!version.kinds && b.form === 'union' && a.form !== 'union') no(`${version.label} cannot say that a value can be of several kinds`);
     if (!version.deprecated && y?.e.deprecated && !x?.e.deprecated) no(`${version.label} cannot say that a field is deprecated`);
     if (!version.examples && !kind && (y?.e.examples?.length ?? 0) > 1 && JSON.stringify(x?.e.examples) !== JSON.stringify(y?.e.examples)) no(`${version.label} has a place for only one example`);
     const names = (all: Map<string, Definition>) => { const o = d && all.get(d.id)?.type; return o && 'object' in o && o.object.entries ? JSON.stringify([...shapeOf(all, o.object.entries.key.type).limits]) : '[]'; };
     if (!version.nameRules && names(after) !== '[]' && names(after) !== names(before)) no(`${version.label} has no rule for the names of fields`);
-    // ---- everything else could be written, but not yet ----
+    // ---- everything but a named schema could be written, but not yet ----
     if (!reasons.length) {
       const role = at && api.occurrence(at)?.role, twice = at ? api.beside(at).filter(o => o.how === 'copy') : [];
-      if (!at) no('It is not known where this belongs in the original, so nothing can be written there');
+      if (!at && after.get(c.id)?.name && !before.has(c.id)) { if (sources.placed.size > 1) no(SEVERAL); } else if (!at) no('It is not known where this belongs in the original, so nothing can be written there');
       else if (at.file !== sources.main) no(`It is in "${at.file}". Changing another file of an API is not possible yet`);
+      else if (role === 'named' && sources.placed.size > 1) no(SEVERAL);
+      else if (role === 'named') return { ...c, state: 'updated', reasons: [], notes: [] };
       else if (twice.length) no(`The original describes this content twice, for ${api.occurrence(at)!.media} and for ${twice.map(o => o.media).join(', ')}. It has to be decided which of them changes, and this is not possible yet`);
-      else no(`Changing ${kind ? kind === 'header' ? 'a header' : 'a parameter' : role === 'parameter' ? 'a parameter' : role === 'header' ? 'a header' : role === 'request' ? 'the content of a request' : role === 'response' ? 'the content of a response' : 'a named schema'} in an OpenAPI file is not possible yet`);
+      else no(`Changing ${kind ? kind === 'header' ? 'a header' : 'a parameter' : role === 'parameter' ? 'a parameter' : role === 'header' ? 'a header' : role === 'request' ? 'the content of a request' : role === 'response' ? 'the content of a response' : 'this part'} in an OpenAPI file is not possible yet`);
     }
     return { ...c, state: 'unsupported', reasons: reasons.map(({ text, at: p }) => ({ text, ...p && { file: p.file, line: line(p) } })), notes: [] };
-  });
+  }).filter(r => r.reasons.length);
 }
+const SEVERAL = 'This API has several files, and a change could concern all of them. This is not possible yet';

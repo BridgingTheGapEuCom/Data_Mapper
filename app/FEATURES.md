@@ -377,7 +377,7 @@ The application understands more of a JSON Schema or OpenAPI file, or of an XSD,
 
 | Way | Result |
 | --- | --- |
-| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI and XSD, this works only while the schema is not changed. For OpenAPI, the report says for each change why it is not written, and in which line it is |
+| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI, this works for the named schemas of one file, see [below](#changes-in-an-openapi-file). For XSD, it works only while the schema is not changed |
 | **Another format** | A new file, made only from UDM, with the same kind of report as an import |
 
 **Updated original with changes** (JSON Schema, as JSON or YAML):
@@ -416,6 +416,19 @@ If there is something of the last kind, or a new error or warning, you confirm i
 - **About this schema** and the report list the decisions. **Take back** removes one. Undo in the schema works too.
 - If only **Undo this change** is there, nothing else is safe.
 - **No problem** means that a change was tried without the refused ones, and can be written. **Not certain yet** means that this could not be tried.
+
+#### Changes in an OpenAPI file
+
+Changes of the named schemas (`components/schemas`, or `definitions` in 2.0) are written into the file, for 2.0, 3.0 and 3.1, as JSON and YAML. All of the above is true here too. In addition:
+
+- **To confirm** means that the change can be written, and that operations of the API use what changes. **Look at the operations and confirm** shows all of them: method, address, request or response, status, type of content, and line. No file is made before you have confirmed it.
+- That every reference is right does not mean that callers still work. The application says that this is not known, and lists what can go wrong, for example *Calls without it can fail*. It never says that a change is compatible.
+- A description, an example or the name of a schema needs no confirmation. The report lists the operations.
+- Some names are only a text, for example in a discriminator, a link or a callback. They are changed together with the field if this is certain. If not, the change is refused, and the report says in which line the name is.
+- Examples are not changed. The report says which ones show the old state.
+- What a version cannot say is refused, for example null in 2.0.
+
+**Not built yet:** changes of a request or a response without a named schema, of parameters and of headers, and any change in an API with several files. Paths and operations are never changed.
 
 **What cannot be written into an original JSON Schema**
 
@@ -495,6 +508,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original OpenAPI or XSD file, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
+- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original XSD file, and into the parts of an OpenAPI file that are not a named schema, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

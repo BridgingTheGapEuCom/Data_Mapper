@@ -2,7 +2,8 @@ import { leftOf } from '../../src/domain/rules';
 import { importSchema } from '../../src/domain/convert/convert';
 import { companionOf, type Companion } from '../../src/domain/convert/companion';
 import { sha256 } from '../../src/domain/convert/sha256';
-import { updateOriginal } from '../../src/domain/convert/update';
+import { resolved } from '../../src/domain/convert/decide';
+import { updateOriginal, type UpdateAnswer } from '../../src/domain/convert/update';
 import type { SourceFile } from '../../src/domain/convert/sources';
 import type { Definition, Element, Entries, Type, UdmDocument } from '../../src/domain/formats';
 
@@ -75,4 +76,18 @@ export async function update(i: Imported, change: (u: Udm) => void) {
   const u = new Udm(i.doc);
   change(u);
   return { answer: await updateOriginal({ ...i, doc: u.doc }), udm: u };
+}
+
+/** The same, and everything that has to be confirmed because an API uses it is confirmed, one after the other. What was asked is kept. */
+export async function agreed(i: Imported, change: (u: Udm) => void, /** Shared parts change too. */ shared = false) {
+  const first = await update(i, change), asked: UpdateAnswer['rows'] = [];
+  let { answer } = first, now = { ...i, doc: first.udm.doc };
+  for (let n = 0; n < 50; n++) {
+    const row = answer.rows.find(r => r.state === 'confirm' || (shared && r.options?.some(o => o.choice === 'for-all'))), option = row?.options?.find(o => o.choice === 'for-all'), next = row && option && resolved(now.doc, now.companion, row.id, option as Parameters<typeof resolved>[3]);
+    if (!row || !next) break;
+    asked.push(row);
+    now = { ...now, ...next };
+    answer = await updateOriginal(now);
+  }
+  return { answer, asked, udm: first.udm, now };
 }

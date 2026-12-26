@@ -10,7 +10,7 @@ import type { UdmDocument } from '../../src/domain/formats';
 import { ALL, answer, api, asText, fixture, param, ref, send, type Json, type V } from './apis';
 import { bytes, imported, textOf, update, type Imported, type Udm } from './updating';
 
-// What the application does with an OpenAPI file today: it gives it out unchanged, or says why a change is not written.
+// An OpenAPI file is given out unchanged, or the application says why a change is not written. What is written: see "openapiReady" and "openapiNamed".
 
 const text = { type: 'string' };
 const shop = (v: V) => api(v, { '/o/{id}': {
@@ -21,7 +21,7 @@ const shop = (v: V) => api(v, { '/o/{id}': {
 const open = async (v: Json | string, name = 'api.json') => (await imported([{ path: name, bytes: bytes(typeof v === 'string' ? v : JSON.stringify(v, null, 2)) }]))!;
 const why = async (i: Imported, change: (u: Udm) => void) => { const { answer } = await update(i, change); expect([answer.files, answer.problem]).toEqual([undefined, undefined]); return answer.rows.flatMap(r => r.reasons.map(x => x.text)); };
 
-test('only JSON Schema is written', () => expect([...WRITES]).toEqual(['json-schema']));
+test('these formats are written', () => expect([...WRITES]).toEqual(['json-schema', 'openapi']));
 
 describe('without a change, the original is given out byte for byte', () => {
   const same = async (i: Imported) => { const a = await updateOriginal(i); expect([a.problem, a.rows, a.files?.map(f => f.bytes)]).toEqual([undefined, [], i.files.map(f => f.bytes)]); };
@@ -42,7 +42,7 @@ describe('without a change, the original is given out byte for byte', () => {
       const files = [{ path: 'api.json', bytes: bytes(asText(shop(v), false)) }], a = await importSchema({ files, main: 'api.json', used: [], reading }), definitions = a.conversion.result!, doc: UdmDocument = { udmVersion: '0.2', id: 'udm_it', version: '1', source: { format: 'openapi', main: 'api.json', links: 'x' }, definitions };
       const companion = companionOf(doc, [{ path: 'api.json', sha256: sha256(files[0].bytes) }], { links: a.links, definitions, import: { chosen: a.choices.map(c => c.key), ...marked && { reading } } }), before = [JSON.stringify(doc), companionText(companion)];
       await same({ doc, companion, files });
-      expect(await why({ doc, companion, files }, u => { u.field('Order/id').name = 'key'; })).toEqual(['Changing a named schema in an OpenAPI file is not possible yet']);
+      expect(await why({ doc, companion, files }, u => { u.field('Order/id').name = 'key'; })).toEqual(['1 operation of the API uses it, so this changes what is sent there']);
       // Neither the schema nor the links are touched by this.
       expect([JSON.stringify(doc), companionText(companion)]).toEqual(before);
     }
@@ -53,8 +53,6 @@ describe.each(ALL)('why a change is not written, in %s', v => {
   const group = (u: Udm, kind: string) => u.object(u.named(`${kind === 'post' ? 'POST' : 'GET'} /o/{id} ${kind}`)).elements;
   const NO = (what: string) => `Changing ${what} in an OpenAPI file is not possible yet`;
   test.each<[string, (u: Udm) => void, string | RegExp]>([
-    ['a named schema', u => { u.field('Order/id').description = 'New'; }, NO('a named schema')],
-    ['another name for a named schema', u => { u.named('Order').name = 'Purchase'; }, NO('a named schema')],
     ['the content of a request', u => { u.object(u.named('POST /o/{id} request')).elements[0].required = true; }, NO('the content of a request')],
     ['the content of a response', u => { u.object(u.named('POST /o/{id} 200 response')).elements[0].required = true; }, NO('the content of a response')],
     ['a name that is not in the original', u => { u.named('POST /o/{id} 200 response').name = 'Done'; }, /The application made its name/],
@@ -72,18 +70,17 @@ describe.each(ALL)('why a change is not written, in %s', v => {
     expect(all[0]).toEqual(typeof want === 'string' ? want : expect.stringMatching(want));
   });
   test('what this version cannot say is said', async () => {
-    const i = await open(shop(v)), says = async (c: (u: Udm) => void) => (await why(i, c))[0], yet = NO('a named schema'), has = (from: V, text: string) => ALL.indexOf(v) >= ALL.indexOf(from) ? yet : `OpenAPI ${v} ${text}`;
+    const i = await open(shop(v)), says = async (c: (u: Udm) => void) => (await why(i, c))[0], yet = '1 operation of the API uses it, so this changes what is sent there', has = (from: V, text: string) => ALL.indexOf(v) >= ALL.indexOf(from) ? yet : `OpenAPI ${v} ${text}`;
     expect(await says(u => { u.field('Order/id').nullable = true; })).toBe(has('3.0', 'cannot say that a value can be null'));
     expect(await says(u => { u.field('Order/list').type = { array: { items: { builtin: 'string' }, nullableItems: true } }; })).toBe(has('3.0', 'cannot say that a value can be null'));
     expect(await says(u => { u.field('Order/id').deprecated = true; })).toBe(has('3.0', 'cannot say that a field is deprecated'));
-    expect(await says(u => { u.field('Order/id').examples = ['a', 'b']; })).toBe(has('3.1', 'has a place for only one example'));
-    expect(await says(u => { u.field('Order/id').examples = ['a']; })).toBe(yet);
+    if (v !== '3.1') expect(await says(u => { u.field('Order/id').examples = ['a', 'b']; })).toBe(`OpenAPI ${v} has a place for only one example`);
     expect(await says(u => { u.field('Order/id').type = u.define({ type: { union: { kind: 'oneOf', options: [{ id: 'o1', name: 'string', type: { builtin: 'string' } }, { id: 'o2', name: 'integer', type: { builtin: 'integer' } }] } } }); })).toBe(has('3.0', 'cannot say that a value can be of several kinds'));
     expect(await says(u => { u.object(u.named('Order')).entries = { id: 'e1', key: { id: 'e2', type: u.define({ type: { builtin: 'string' }, constraints: [{ kind: 'pattern', value: '^a' }] }) }, value: { id: 'e3', type: { builtin: 'integer' }, nullable: false } }; })).toBe(has('3.1', 'has no rule for the names of fields'));
   });
   test('several changes each get their own reason, with the line of the original', async () => {
     const { answer: a } = await update(await open(shop(v)), u => { u.field('Order/id').name = 'key'; group(u, 'path')[0].name = 'key'; });
-    expect(a.rows.map(r => [r.state, r.reasons.length, r.reasons[0].file, r.reasons[0].line! > 1])).toEqual([['unsupported', 1, 'api.json', true], ['unsupported', 1, 'api.json', true]]);
+    expect(a.rows.map(r => [r.state, r.reasons.length, r.reasons[0].file, r.reasons[0].line! > 1]).sort()).toEqual([['confirm', 1, 'api.json', true], ['unsupported', 1, 'api.json', true]]);
     expect(new Set(a.rows.map(r => r.reasons[0].text)).size).toBe(2);
   });
 });

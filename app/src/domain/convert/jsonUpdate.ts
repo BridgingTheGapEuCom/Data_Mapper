@@ -8,6 +8,7 @@ import { digitsOfStep, stepOfDigits } from './limits';
 import { toJson } from './pattern';
 import { isObject, step, steps, valueAt } from './read';
 import type { Owners } from './adapter';
+import { COMPONENT, operationsOf, type ApiUse } from './openapiPlaces';
 import type { Sources } from './sources';
 import { JSON_SCHEMA, type Surround } from './surround';
 
@@ -16,12 +17,12 @@ import { JSON_SCHEMA, type Surround } from './surround';
 
 export interface At { file: string; pointer: string }
 /** Why a change is not written. "conflict": a rule of the original stands against it. "unsupported": nobody can write it, or not yet. */
-export interface Reason { kind: 'conflict' | 'unsupported'; text: string; place?: At; /** What else would change. */ also?: string[]; /** What the architect could decide. If it works is only known when it was tried. */ ways?: Way[] }
+export interface Reason { kind: 'conflict' | 'unsupported' | /** It can be written, but somebody has to agree to what it does to an API. */ 'confirm'; text: string; place?: At; /** What else would change. */ also?: string[]; /** What the architect could decide. If it works is only known when it was tried. */ ways?: Way[] }
 /** "take-out": the rule goes. "for-all": the shared place changes for everything that uses it. "only-here": this use gets a copy of its own. */
 export type Choice = 'take-out' | 'for-all' | 'only-here';
 export interface Way { choice: Choice; rule: string; place: At; /** For "for-all": what else gets what the place says. */ shared?: Shared }
 /** "values" are the things of UDM that come from the same place. */
-export interface Shared { values: string[]; line?: number; usages: Usage[]; unsure: string[] }
+export interface Shared { values: string[]; line?: number; usages: Usage[]; unsure: string[]; /** The operations that it reaches, and why the list may not be complete. */ api?: { uses: ApiUse[]; unsure: string[] } }
 class Refuse extends Error { constructor(readonly reason: Reason) { super(reason.text); } }
 const conflict = (text: string, place?: At, also?: string[], ways?: Way[]): never => { throw new Refuse({ kind: 'conflict', text, place, also, ways }); };
 const unsupported = (text: string, place?: At): never => { throw new Refuse({ kind: 'unsupported', text, place }); };
@@ -29,7 +30,17 @@ const unsupported = (text: string, place?: At): never => { throw new Refuse({ ki
 const TYPES: Record<string, Record<string, unknown>> = {
   string: { type: 'string' }, integer: { type: 'integer' }, decimal: { type: 'number' }, boolean: { type: 'boolean' }, any: {}, binary: { type: 'string', contentEncoding: 'base64' },
   date: { type: 'string', format: 'date' }, time: { type: 'string', format: 'time' }, dateTime: { type: 'string', format: 'date-time' },
+  // Only OpenAPI has it. Everywhere else, it is refused before this is asked.
+  float: { type: 'number', format: 'double' },
 };
+/** How one type is written. OpenAPI has formats for what JSON Schema says in another way, or not at all. */
+const written = (type: string, draft: Draft): Record<string, unknown> | undefined => type === 'binary' && draft < 4 ? { type: 'string', format: 'byte' } : TYPES[type];
+/** This format is the type itself, and no limit. */
+const isType = (type: string | undefined, format: unknown, api: boolean) => format !== undefined && (format === TYPES[type ?? '']?.format || (api && ((type === 'float' && format === 'float') || (type === 'binary' && (format === 'byte' || format === 'binary')))));
+/** Only null. OpenAPI 3.0 has no type for it: "nullable" needs another type beside it, and the list of values leaves nothing else. */
+const nothing = (draft: Draft): Record<string, unknown> => draft === 3 ? { type: 'string', nullable: true, enum: [null] } : { type: 'null' };
+/** Beside a reference, OpenAPI 2.0 and 3.0 ignore everything. So the reference goes into "allOf". */
+const beside = (s: Record<string, unknown>, draft: Draft): Record<string, unknown> => draft < 4 && '$ref' in s && Object.keys(s).length > 1 ? Object.fromEntries(Object.entries(s).map(([k, v]) => k === '$ref' ? ['allOf', [{ $ref: v }]] : [k, v])) : s;
 const NOT_NULL = ['string', 'number', 'boolean', 'object', 'array'];
 /** The keywords behind a limit of UDM, and those that go with one form of a type. */
 const EXCLUSIVE: Record<string, string> = { minimum: 'exclusiveMinimum', maximum: 'exclusiveMaximum' }, SIZES = ['minLength', 'maxLength', 'minimum', 'maximum', 'minItems', 'maxItems'], LIMIT_KEYS = [...SIZES, ...Object.values(EXCLUSIVE), 'pattern', 'enum', 'const'];
@@ -51,6 +62,7 @@ const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 /** The same values, in any order. */
 const same2 = (a: unknown[], b: unknown[]) => a.length === b.length && a.every(v => b.includes(v));
 
+const useKey = (u: ApiUse) => [u.inside, u.method, u.address, u.part, u.status, u.media, u.name].join(' ');
 /** One schema of the original with the changes that one value wants there. */
 interface Entry { key: string; value: unknown; was?: string }
 interface MapEdit { rename: Map<string, string>; drop: Set<string>; add: { key: string; value: unknown; after?: string }[]; lists: Map<string, unknown[]> }
@@ -77,12 +89,17 @@ class Work {
   said() { return JSON.stringify([this.entries, [...this.maps].filter(([, m]) => m.rename.size || m.drop.size || m.add.length || m.lists.size).map(([k, m]) => [k, [...m.rename], [...m.drop], m.add.map(a => [a.key, a.value]), [...m.lists]])]); }
 }
 
+/** Only for a reader. No message is another one because of it. */
+function onlyRemarks(w: Work): boolean {
+  const said = (all: [string, unknown][]) => JSON.stringify(all.filter(([k]) => !['title', 'description', 'example', 'examples'].includes(k)).map(([k, v]) => k === 'allOf' && Array.isArray(v) && v.length === 1 && isObject(v[0]) && Object.keys(v[0]).join() === '$ref' ? ['$ref', v[0].$ref] : [k, v]).sort(([a], [b]) => a as string < (b as string) ? -1 : 1));
+  return isObject(w.was) && said(Object.entries(w.was)) === said(w.entries.map(e => [e.key, e.value])) && ![...w.maps.values()].some(m => m.rename.size || m.drop.size || m.add.length || m.lists.size);
+}
 /** Who changes something at this place or in it. If nobody does, who changes the smallest part around it. */
 export function nearest(touched: { at: At; ids: string[] }[], { file, pointer }: At): string[] {
   const all = touched.filter(t => t.at.file === file), inside = all.filter(t => t.at.pointer === pointer || t.at.pointer.startsWith(`${pointer}/`)), around = all.filter(t => pointer.startsWith(`${t.at.pointer}/`)), deepest = Math.max(...around.map(t => t.at.pointer.length));
   return [...new Set((inside.length ? inside : around.filter(t => t.at.pointer.length === deepest)).flatMap(t => t.ids))];
 }
-export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[] }
+export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[]; /** The operations of an API that use what was changed. */ uses: Map<string, ApiUse[]> }
 interface Input { sources: Sources; /** What is around the schemas. Without it, it is a JSON Schema. */ surround?: Surround; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** How the original was read. */ reading: number; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
 
 const AMOUNTS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'], TOTAL = 'JSON Schema cannot say how many digits a number has in all', TOO_SMALL = 'A step for so many digits after the point is too small for a number here';
@@ -93,6 +110,7 @@ export class Planner {
   private readonly notes = new Map<string, Set<string>>();
   private readonly reach: Reach;
   private readonly surround: Surround;
+  private get isApi() { return this.surround.api !== undefined; }
   private readonly works = new Map<string, Map<string, Work>>();
   private readonly before: Map<string, Definition>;
   private readonly after: Map<string, Definition>;
@@ -160,6 +178,8 @@ export class Planner {
       if (!at || !this.surround.defines(way)) return unsupported('The original has no name for this. The application made its name from the place.', at);
       const around = at.pointer.slice(0, at.pointer.lastIndexOf('/')), there = around + step(now.name!);
       if (this.reach.value({ file: at.file, pointer: there }) !== undefined && !this.input.now.some(d => d !== now && this.input.links[d.id]?.some(l => l.file === at.file && l.pointer === there) && d.name !== this.before.get(d.id)?.name)) conflict(`The original has another definition called "${now.name}"`, { file: at.file, pointer: there });
+      this.goodName(now.name!, at);
+      this.byName(at, was.name!, now.name!, now.id);
       this.renamed.push({ ...at, name: now.name! });
     });
     if (was.description !== now.description) this.attempt(now.id, () => { this.since('descriptions of definitions'); this.remark(now.id, 'description', now.description); });
@@ -167,10 +187,35 @@ export class Planner {
   }
   /** A schema is always read in the way that made it. So what that way does not know would not come back. */
   private since(what: string) { if (this.input.reading < 5) unsupported(`This schema was imported before ${what} were known, so its original is still read in the old way. They cannot be written into it`); }
+  private goodName(name: string, at?: At) { if (this.isApi && this.surround.api!.version.draft !== 2 && !COMPONENT.test(name)) unsupported(`${this.surround.language} allows only letters without accents, digits, ".", "-" and "_" in the name of a schema`, at); }
+  /** The name of a schema can be a value in the messages, and no reference says it. */
+  private byName(at: At, from: string, to: string, id: string) {
+    for (const d of this.surround.names?.discriminators ?? []) {
+      if (d.implied.has(spotKey(at))) unsupported(`"${from}" is a value in the messages too, because "${d.field}" decides by the name of the schema. So messages would change`, d.text);
+      for (const m of d.mapping) if (m.target && spotKey(m.target) === spotKey(at)) { this.texts.push({ at: m.at, id, value: () => m.text === from ? to : this.readdress({ file: m.at.file, at: '', text: m.text, target: m.target }) }); this.note(id, `The value "${m.value}" of "${d.field}" leads to the new name. The value itself stays`); }
+    }
+  }
+  /** Texts that are no reference and have to be written again. */
+  private readonly texts: { at: At; id: string; value: () => string | undefined }[] = [];
+  /** Nothing but a text says that this field is meant. */
+  private byText(e: Element, spots: At[], to?: string) {
+    const names = this.surround.names;
+    if (!names) return;
+    for (const d of names.deciding(e.name, spots)) {
+      if (to === undefined) conflict(`"${e.name}" decides which schema a message has (discriminator)`, d.text);
+      if (!spots.some(s => spotKey(s) === spotKey(d.at))) conflict(`"${e.name}" decides which schema a message has (discriminator), and this change is not for all of these schemas`, d.text);
+      if (!this.texts.some(t => spotKey(t.at) === spotKey(d.text))) this.texts.push({ at: d.text, id: e.id, value: () => to });
+      this.note(e.id, 'The discriminator of the original has the new name too');
+    }
+    for (const n of names.naming(e.name, spots)) conflict(`${n.what} in the original names it, and this is only a text`, n.at);
+  }
+  /** A discriminator goes with its alternatives, and nobody can say here what becomes of its values. */
+  private free0(s: At) { const v = this.reach.value(s); if (this.isApi && own(v, 'discriminator')) unsupported('The original has a discriminator here. Which value belongs to which schema would have to be decided too', { file: s.file, pointer: `${s.pointer}/discriminator` }); }
   private add(d: Definition) {
+    this.goodName(d.name!);
     const { main } = this.input.sources, root = this.reach.value({ file: main, pointer: '' });
     for (const k of this.surround.lists(root, 2020)) if (own(valueAt(root, k), d.name!)) conflict(`The original has another definition called "${d.name}", which was not imported`, { file: main, pointer: k + step(d.name!) });
-    this.fresh.push({ definition: d, value: { ...this.make(shapeOf(this.after, undefined, d), { file: main, pointer: this.list() }, false), ...d.description !== undefined && (this.since('descriptions of definitions'), { description: d.description }) } });
+    this.fresh.push({ definition: d, value: beside({ ...this.make(shapeOf(this.after, undefined, d), { file: main, pointer: this.list() }, false), ...d.description !== undefined && (this.since('descriptions of definitions'), { description: d.description }) }, this.reach.draft({ file: main, pointer: '' })) });
   }
   /** Where the main file has its definitions. */
   private list() { const root = this.reach.value({ file: this.input.sources.main, pointer: '' }); return this.surround.lists(root, this.reach.draft({ file: this.input.sources.main, pointer: '' }))[0]; }
@@ -186,6 +231,7 @@ export class Planner {
     if (!way.length) unsupported('It is the file itself, so it cannot be taken out of it', at);
     // It is only a part of something else, which says itself what becomes of it.
     if (!this.surround.defines(way)) return;
+    for (const x of this.surround.names?.discriminators ?? []) if (x.implied.has(spotKey(at)) && spotKey(x.at) !== spotKey(at) || x.mapping.some(m => m.target && spotKey(m.target) === spotKey(at))) conflict(`Messages can be of this kind: "${x.field}" decides it (discriminator)`, x.text);
     this.free(at, d.id);
     this.gone.push(at);
   }
@@ -283,7 +329,7 @@ export class Planner {
       });
       this.value(o.id, shapeOf(this.before, x.type), shapeOf(this.after, o.type), o.id);
     }
-    if (gone.length || added.length) for (const [i, o] of [...gone, ...added].entries()) this.attempt(o.id, () => { const at = this.choice(value); if (i < gone.length) this.dropKind(value, o, at); else this.addKind(value, o, now, at); });
+    if (gone.length || added.length) for (const [i, o] of [...gone, ...added].entries()) this.attempt(o.id, () => { const at = this.choice(value); this.free0(at.spot); if (i < gone.length) this.dropKind(value, o, at); else this.addKind(value, o, now, at); });
   }
   private dropKind(value: string, o: Union['options'][number], { spot, key }: { spot: Spot; key: 'oneOf' | 'anyOf' | 'type' }) {
     const was = shapeOf(this.before, o.type), looks = this.looks(o.id);
@@ -331,7 +377,7 @@ export class Planner {
       if (clash) conflict(`Exactly one alternative of the original has to fit. A message could fit this one and "${clash.name}", and would not be allowed any more`, spot);
     }
     const made = this.make(s, { file: spot.file, pointer: `${spot.pointer}/${key}/0` }, false), called = this.called(s, this.after);
-    w.entries.find(e => e.was === key)!.value = [...list(w.entries.find(e => e.was === key)!.value), { ...o.name !== called && { title: o.name }, ...made }];
+    w.entries.find(e => e.was === key)!.value = [...list(w.entries.find(e => e.was === key)!.value), beside({ ...o.name !== called && { title: o.name }, ...made }, this.reach.draft(spot))];
   }
 
   /** Conditions that would go on to say something about the old type. */
@@ -356,12 +402,13 @@ export class Planner {
   }
 
   private type(value: string, was: Shape, now: Shape, id: string, isNow: boolean) {
-    if (now.builtin === 'float') unsupported('JSON Schema does not tell "float" from other numbers. Use "decimal".');
+    if (now.builtin === 'float' && !this.surround.api) unsupported('JSON Schema does not tell "float" from other numbers. Use "decimal".');
     const looks = was.form === 'union' ? this.choices(value) : this.decided(value), draft = this.reach.draft(looks[0]), choice = was.form === 'union' ? this.choice(value) : undefined;
     if (choice?.key === 'type' && was.union!.options.some(o => shapeOf(this.before, o.type).form !== 'builtin')) unsupported('The original describes all kinds in one part. Writing this into it is not possible yet', choice.spot);
-    if (now.builtin === 'binary' && draft < 7) unsupported('This draft of JSON Schema has nothing for "binary"', looks[0]);
+    if (now.builtin === 'binary' && draft < 7 && draft > 3) unsupported(`${this.surround.draft} has nothing for "binary"`, looks[0]);
     // The Schema Editor keeps the limits when the type changes.
     if (now.form === 'builtin') for (const k of now.limits.keys()) if (k === 'format' ? !['string', 'decimal'].includes(KIND[now.builtin!]) || TYPES[now.builtin!]?.format !== undefined : DIGITS.includes(k) ? now.builtin !== 'decimal' : Object.hasOwn(ABOUT, k) && ABOUT[k] !== KIND[now.builtin!]) conflict(`The limit "${k}" in the schema does not fit the type "${now.builtin}". Take it out there`);
+    if (was.form !== 'ref' && was.form !== 'builtin') looks.forEach(s => this.free0(s));
     this.conditions(value, was.form === 'union');
     const says = looks.filter(s => { const r = this.reach.rules(s); return ['type', '$ref', 'enum', 'const', ...choice && choice.key !== 'type' ? [choice.key] : [], ...Object.keys(ABOUT)].some(k => k in r); });
     if (was.form === 'ref' && now.form === 'ref') {
@@ -372,10 +419,10 @@ export class Planner {
     }
     const kind = now.form === 'builtin' ? KIND[now.builtin!] : now.form === 'list' ? 'array' : now.form === 'object' ? 'object' : undefined, simple = was.form === 'builtin' && now.form === 'builtin';
     if (!simple && says.length > 1) unsupported('The original combines several schemas here', says[0]);
-    const want: Record<string, unknown> = now.form === 'builtin' ? TYPES[now.builtin!] ?? unsupported(`The type "${now.builtin}" is not known`) : {}, target = says.length ? says : [looks[0]];
+    const want: Record<string, unknown> = now.form === 'builtin' ? written(now.builtin!, draft) ?? unsupported(`The type "${now.builtin}" is not known`) : {}, target = says.length ? says : [looks[0]];
     let typed = false;
     for (const s of target) {
-      const w = this.work(value, s, id), types = [w.get('type')].flat().filter(t => t !== undefined), hasNull = types.includes('null');
+      const w = this.work(value, s, id), types = [w.get('type')].flat().filter(t => t !== undefined), hasNull = types.includes('null') || (draft === 3 && w.get('nullable') === true);
       if (types.filter(t => t !== 'null').length > 1 && this.reach.together(value, s)) {
         const before = this.word(was);
         if (!simple || !want.type || !before || !types.includes(before) || ['enum', 'const'].some(k => w.has(k))) return unsupported('The original describes this kind and the others in one part. Writing this into it is not possible yet', s);
@@ -383,27 +430,28 @@ export class Planner {
         if (was.builtin === 'binary' || want.contentEncoding) unsupported('The original describes this kind and the others in one part. Writing this into it is not possible yet', s);
         w.set('type', types.map(t => t === before ? want.type : t));
         const format = w.get('format');
-        if (format !== undefined && format === TYPES[was.builtin!]?.format && format !== want.format) { w.drop('format'); this.taken.push({ at: s, key: 'format' }); }
+        if (isType(was.builtin, format, this.isApi) && format !== want.format) { w.drop('format'); this.taken.push({ at: s, key: 'format' }); }
         if (want.format) { if (w.has('format') && w.get('format') !== want.format && w.get('format') !== was.limits.get('format')) conflict(`The original says that it is a text in the format "${w.get('format')}"`, s); w.set('format', want.format, ['type']); }
         if (KIND[was.builtin!] !== kind) for (const { key } of [...w.entries]) if (RULES.has(key) && Object.hasOwn(ABOUT, key) && ABOUT[key] === KIND[was.builtin!] && !this.known(was, key, w.get(key))) this.takeOut(id, w, s, key, `The original has the rule "${key}", which only makes sense for the old type`);
         typed = true;
         continue;
       }
       if (simple) {
-        const format = w.get('format'), mapped = format !== undefined && format === TYPES[was.builtin!]?.format;
+        const format = w.get('format'), mapped = isType(was.builtin, format, this.isApi);
         if (mapped) { if (want.format) w.set('format', want.format); else w.drop('format'); this.taken.push({ at: s, key: 'format' }); } else if (format !== undefined && format === was.limits.get('format')) { if (want.format) { w.set('format', want.format); this.taken.push({ at: s, key: 'format' }); } } else if (format !== undefined && (want.format || kind !== 'string')) this.takeOut(id, w, s, 'format', `The original says that it is a text in the format "${format}"`);
         if (w.get('contentEncoding') === 'base64' && was.builtin === 'binary' && !want.contentEncoding) { w.drop('contentEncoding'); this.taken.push({ at: s, key: 'contentEncoding' }); }
         if (types.length || !typed) this.setType(w, want.type as string | undefined, types, hasNull, isNow);
         // What said nothing about its type could also be null.
-        if (!types.length && !typed && isNow && was.builtin === 'any' && want.type) w.set('type', [want.type, 'null']);
+        if (!types.length && !typed && isNow && was.builtin === 'any' && want.type) this.orNull(w);
         if (!typed) for (const k of ['format', 'contentEncoding']) if (want[k] !== undefined) w.set(k, want[k], ['type']);
         typed = true;
       } else {
         // Its parts go with the old type. What UDM does not know about them is said.
-        const dynamic = was.object && 'object' in was.object.type && was.object.type.object.entries, parts = choice && choice.key !== 'type' ? [choice.key] : was.form === 'ref' ? ['$ref'] : was.form === 'list' ? ['type', 'items', 'minItems', 'maxItems', ...was.unique ? ['uniqueItems'] : []] : was.form === 'object' ? ['type', 'properties', 'required', ...dynamic ? [...ANY_NAME, 'propertyNames'] : typeof w.get('additionalProperties') === 'boolean' ? ['additionalProperties'] : []] : ['type', ...LIMIT_KEYS, ...['format', 'multipleOf'].filter(k => this.known(was, k, w.get(k))), ...w.get('format') !== undefined && w.get('format') === TYPES[was.builtin!]?.format ? ['format'] : [], ...was.builtin === 'binary' ? ['contentEncoding'] : []];
+        const dynamic = was.object && 'object' in was.object.type && was.object.type.object.entries, parts = choice && choice.key !== 'type' ? [choice.key] : was.form === 'ref' ? ['$ref'] : was.form === 'list' ? ['type', 'items', 'minItems', 'maxItems', ...was.unique ? ['uniqueItems'] : []] : was.form === 'object' ? ['type', 'properties', 'required', ...dynamic ? [...ANY_NAME, 'propertyNames'] : typeof w.get('additionalProperties') === 'boolean' ? ['additionalProperties'] : []] : ['type', ...LIMIT_KEYS, ...['format', 'multipleOf'].filter(k => this.known(was, k, w.get(k))), ...isType(was.builtin, w.get('format'), this.isApi) ? ['format'] : [], ...was.builtin === 'binary' ? ['contentEncoding'] : []];
         if (choice && choice.key !== 'type') { const at = { file: s.file, pointer: `${s.pointer}/${choice.key}` }; this.free(at, id, true); this.emptied.push(at); this.note(id, 'All alternatives of the original go with it, and everything else that is said there'); }
         if (was.form === 'list' || was.form === 'object') { this.free({ file: s.file, pointer: `${s.pointer}/${was.form === 'list' ? 'items' : 'properties'}` }, id); for (const k of dynamic ? [...ANY_NAME, 'propertyNames'] : []) if (typeof w.get(k) === 'object') { this.free({ file: s.file, pointer: `${s.pointer}/${k}` }, id, true); this.emptied.push({ file: s.file, pointer: `${s.pointer}/${k}` }); } this.note(id, `Everything that the original says about ${was.form === 'list' ? 'its entries' : 'its fields'} goes with it`); }
         if (this.beside(now)) this.note(id, BESIDE);
+        if (hasNull && draft === 3) parts.push('nullable');
         const made = Object.entries(this.make(now, s, hasNull || Boolean(choice && list(w.get(choice.key)).some(isNull))) as object), at = w.entries.findIndex(e => parts.includes(e.key)), before = at > 0 ? [w.entries[at - 1].key] : at < 0 ? [...ADDRESS, 'title', 'description'] : [];
         w.drop(...parts);
         for (const key of parts) this.taken.push({ at: s, key });
@@ -425,15 +473,19 @@ export class Planner {
     this.taken.push({ at: s, key });
     this.note(id, `"${key}": ${short(v)} is taken out of the original`);
   }
+  /** "Anything" allows null in OpenAPI, and nothing takes it away. */
+  private anything(at?: At): never { return unsupported(`${this.surround.language} cannot say "anything but null". Say in the schema that it can be null too`, at); }
+  private orNull(w: Work) { if (this.reach.draft(w.spot) === 3) w.set('nullable', true, ['type']); else w.set('type', [w.get('type'), 'null']); }
   private setType(w: Work, type: string | undefined, types: unknown[], hasNull: boolean, isNow: boolean) {
     const others = types.filter(t => t !== 'null');
+    if (type === undefined && this.reach.draft(w.spot) < 4) { if (!isNow) this.anything(w.spot); w.drop('type', 'nullable'); this.taken.push({ at: w.spot, key: 'nullable' }); return; }
     if (type === undefined) { if (isNow && !/\/oneOf\/\d+$/.test(w.spot.pointer)) w.drop('type'); else w.set('type', NOT_NULL, [...ADDRESS, 'title', 'description']); return; }
     if (!types.length) { const first = w.entries.findIndex(e => ![...ADDRESS, 'title', 'description'].includes(e.key)); w.entries.splice(first < 0 ? w.entries.length : first, 0, { key: 'type', value: type }); return; }
-    w.set('type', !hasNull ? type : others.length ? types.flatMap(t => t === 'null' ? [t] : t === others[0] ? [type] : []) : [type, 'null']);
+    w.set('type', !hasNull || !types.includes('null') ? type : others.length ? types.flatMap(t => t === 'null' ? [t] : t === others[0] ? [type] : []) : [type, 'null']);
   }
 
   private limits(value: string, was: Map<string, unknown>, now: Map<string, unknown>, id: string, shape: Shape, isNow: boolean, before: Shape, places?: Spot[]) {
-    const base = this.baseOf(shape, this.after), exact = this.input.reading > 4 && base !== 'integer', turned = this.input.reading > 4 && base === 'decimal' && this.baseOf(before, this.before) === 'integer', done = new Set<boolean>();
+    const base = this.baseOf(shape, this.after), exact = this.input.reading > 4 && base !== 'integer', turned = this.input.reading > 4 && KIND[base ?? ''] === 'decimal' && base !== 'integer' && this.baseOf(before, this.before) === 'integer', done = new Set<boolean>();
     for (const kind of new Set([...was.keys(), ...now.keys()])) {
       const v = now.get(kind);
       if (same(was.get(kind), v) && !(turned && AMOUNTS.includes(kind))) continue;
@@ -455,7 +507,7 @@ export class Planner {
         if (looks.some(s => this.reach.together(value, s))) unsupported('In the original, a list of values is for all kinds', looks[0]);
         const s = have[0] ?? this.first(looks), w = this.work(value, s, id), next = v as unknown[] | undefined, old = 'const' in this.reach.rules(s) ? [w.get('const')] : list(w.get('enum')), known = old.filter(o => o === null || next?.some(n => same(n, o)));
         if (next && (!Array.isArray(next) || !next.length)) unsupported('The list of allowed values is empty');
-        if (!next) { w.drop('enum', 'const'); if (!looks.some(l => 'type' in this.reach.rules(l)) && !w.has('type')) this.setType(w, TYPES[shape.builtin ?? '']?.type as string | undefined, [], false, isNow); if (isNow && w.has('type') && typeof w.get('type') === 'string') w.set('type', [w.get('type'), 'null']); } else {
+        if (!next) { w.drop('enum', 'const'); if (!looks.some(l => 'type' in this.reach.rules(l)) && !w.has('type')) this.setType(w, TYPES[shape.builtin ?? '']?.type as string | undefined, [], false, isNow); if (isNow && w.has('type') && typeof w.get('type') === 'string') this.orNull(w); } else {
           const all = [...known.filter(o => o !== null), ...next.filter(n => !old.some(o => same(o, n))), ...old.includes(null) || (isNow && !have.length) ? [null] : []];
           if (w.has('const')) { if (all.length === 1) w.set('const', all[0]); else w.rekey('const', 'enum', all); } else this.put1(w, 'enum', all, ['type', 'format']);
         }
@@ -493,7 +545,7 @@ export class Planner {
       if (same(is, then)) continue;
       const w = this.work(value, s, id), gone = kinds.filter(k => is[k] !== undefined && then[k] === undefined), more = kinds.filter(k => then[k] !== undefined && then[k] !== is[k]), after = ['type', 'format', 'multipleOf', ...low ? [] : ['minimum', 'exclusiveMinimum']];
       if (one) {
-        if (kinds.every(k => then[k] !== undefined)) unsupported(`This version of JSON Schema has only one number for "${plain}" and "${open}"`, s);
+        if (kinds.every(k => then[k] !== undefined)) unsupported(`${this.surround.api ? this.surround.language : 'This version of JSON Schema'} has only one number for "${plain}" and "${open}"`, s);
         const v = then[plain] ?? then[open];
         if (v === undefined) { w.drop(plain, open); continue; }
         this.put1(w, plain, v, after);
@@ -527,8 +579,9 @@ export class Planner {
   private goodFormat(v: unknown, base: string | undefined) {
     if (v === undefined) return;
     if (typeof v !== 'string' || !v.trim()) unsupported('The format is not a text');
-    if (!['string', 'decimal'].includes(KIND[base!]) || TYPES[base!]?.format !== undefined) conflict(`A format has no place beside the type "${base}". Take the limit out there`);
-    if (KIND[base!] === 'string' && Object.hasOwn(AS_TYPE, v as string)) conflict(`The format "${v as string}" is a type in the schema. Use the type "${AS_TYPE[v as string]}"`);
+    if (!['string', 'decimal'].includes(KIND[base!]) || TYPES[base!]?.format !== undefined || (this.isApi && base === 'binary')) conflict(`A format has no place beside the type "${base}". Take the limit out there`);
+    const as = KIND[base!] === 'string' && Object.hasOwn(AS_TYPE, v as string) ? AS_TYPE[v as string] : !this.isApi ? undefined : KIND[base!] === 'string' && (v === 'byte' || v === 'binary') ? 'binary' : base === 'decimal' && (v === 'float' || v === 'double') ? 'float' : undefined;
+    if (as) conflict(`The format "${v as string}" is a type in the schema. Use the type "${as}"`);
   }
   /** A limit as keywords, for something new. */
   private words1(k: string, v: unknown, base: string | undefined, draft: Draft, all: Map<string, unknown>): Record<string, unknown> {
@@ -541,7 +594,7 @@ export class Planner {
     if (KIND[base!] !== 'decimal') unsupported(`The limit "${k}" does not fit the type`);
     const plain = k.replace('exclusiveM', 'm');
     if (draft > 4) return { [k]: v };
-    if (all.has(plain)) unsupported(`This version of JSON Schema has only one number for "${plain}" and "${k}"`);
+    if (all.has(plain)) unsupported(`${this.surround.api ? this.surround.language : 'This version of JSON Schema'} has only one number for "${plain}" and "${k}"`);
     return { [plain]: v, [k]: true };
   }
   /** In the older drafts, nothing beside a reference counts. So both stand in "allOf". */
@@ -578,13 +631,14 @@ export class Planner {
           if (has('anyOf') || looks.length > 1 + Number(looks.some(l => l.pointer.startsWith(`${s.pointer}/`)))) unsupported('The original combines several schemas here', s);
           const old = this.reach.value(s) as Record<string, unknown>;
           if (this.reach.draft(s) <= 7 && Object.keys(old).some(k => k !== '$ref' && RULES.has(k))) unsupported('Rules beside "$ref" have no effect in this draft. They would have one afterwards.', s);
-          put().rekey('$ref', 'anyOf', [{ $ref: get('$ref') }, { type: 'null' }]); done = true; continue;
+          put().rekey('$ref', 'anyOf', [{ $ref: get('$ref') }, nothing(this.reach.draft(s))]); done = true; continue;
         }
         const several = !has('type') && !has('enum') && shape.form === 'union' ? (['oneOf', 'anyOf'] as const).find(has) : undefined;
-        if (several) { if (!list(get(several)).some(isNull)) put().set(several, [...list(get(several)), { type: 'null' }]); done = true; continue; }
-        if (has('type')) { const t = [get('type')].flat(); if (!t.includes('null')) put().set('type', [...t, 'null']); done = true; }
+        if (several) { if (!list(get(several)).some(isNull)) put().set(several, [...list(get(several)), nothing(this.reach.draft(s))]); done = true; continue; }
+        if (has('type')) { const t = [get('type')].flat(); if (this.reach.draft(s) === 3) { if (get('nullable') !== true) this.orNull(put()); } else if (!t.includes('null')) put().set('type', [...t, 'null']); done = true; }
         if (has('enum') && !list(get('enum')).includes(null)) { put().set('enum', [...list(get('enum')), null]); done = true; } else if (has('enum')) done = true;
       } else {
+        if (this.reach.draft(s) === 3 && has('type') && get('nullable') === true) { put().drop('nullable'); this.taken.push({ at: s, key: 'nullable' }); done = true; }
         if (has('type') && [get('type')].flat().includes('null')) { const t = [get('type')].flat().filter(t => t !== 'null'); put().set('type', t.length === 1 ? t[0] : t); done = true; }
         if (list(get('enum')).includes(null)) { put().set('enum', list(get('enum')).filter(v => v !== null)); done = true; }
         for (const k of ['anyOf', 'oneOf']) { const all = list(get(k)), left = all.filter(o => !isNull(o)); if (left.length && left.length < all.length) { this.withoutNull(id, s, k); put().set(k, left); done = true; } }
@@ -593,10 +647,13 @@ export class Planner {
     if (done) return;
     if (looks.length > 1) unsupported('The original combines several schemas here', looks[0]);
     const w = this.work(value, looks[0], id);
+    // Without a type and a list of values, it is anything, and also null.
+    if (on && shape.builtin === 'any' && !w.has('type') && !w.has('enum') && w.said() !== new Work(w.spot, w.was).said()) return;
+    if (!on && shape.builtin === 'any' && this.reach.draft(looks[0]) < 4) this.anything(looks[0]);
     if (!on && shape.builtin === 'any') { w.set('type', NOT_NULL, [...ADDRESS, 'title', 'description']); return; }
     const type = shape.form === 'object' ? 'object' : shape.form === 'list' ? 'array' : TYPES[shape.builtin ?? '']?.type;
     if (on && type) this.setType(w, type as string, [], false, true); else unsupported('The original says in another way that it can be null', looks[0]);
-    if (on) w.set('type', [w.get('type'), 'null']);
+    if (on) this.orNull(w);
   }
 
   /** An alternative that is only there for null goes. What else it says goes with it, and that is said. */
@@ -621,21 +678,23 @@ export class Planner {
     const owned = new Set((this.input.owners.get(value) ?? []).map(spotKey)), mine = (s: Spot) => owned.has(spotKey(s)), rename = new Map<string, string>(), gone = new Map<string, string>();
     for (const e of a.elements) {
       const n = next.get(e.id);
-      if (!n) this.attempt(e.id, () => { if (this.fieldsNow.has(e.id)) unsupported('It was moved into another object. Writing this into the original is not possible yet.'); this.removable(e, spots, mine, grouped); gone.set(e.name, e.id); });
-      else if (n.name !== e.name) this.attempt(e.id, () => { this.renamable(e.name, n.name, spots, a.elements, next); rename.set(e.name, n.name); });
+      if (!n) this.attempt(e.id, () => { if (this.fieldsNow.has(e.id)) unsupported('It was moved into another object. Writing this into the original is not possible yet.'); this.byText(e, spots); this.removable(e, spots, mine, grouped); gone.set(e.name, e.id); });
+      else if (n.name !== e.name) this.attempt(e.id, () => { this.renamable(e.name, n.name, spots, a.elements, next); this.byText(e, spots, n.name); rename.set(e.name, n.name); });
     }
     for (const s of spots) this.rewrite(value, s, rename, gone, a.elements);
     for (const [i, e] of b.elements.entries()) {
       const x = old.get(e.id);
       if (!x) { if (!this.fieldsBefore.has(e.id)) this.attempt(e.id, () => this.addField(value, e, b.elements.slice(0, i), old, spots, grouped, inCase.get(e.id))); continue; }
-      if (x.role !== e.role) this.attempt(e.id, () => unsupported(`JSON Schema has no ${e.role}`));
+      if (x.role !== e.role) this.attempt(e.id, () => unsupported(`${this.surround.language} has no ${e.role}`));
       // "At least one of" with only one option left: the original says with this option that its fields are required.
       const last = e.required && choicesOf(a).some(c => c.kind === 'anyOf' && c.required && (o => o.length === 1 && o[0].includes(e.id))(c.options.map(o => o.filter(i => next.has(i))).filter(o => o.length)));
       if (x.required !== e.required && !last) this.attempt(e.id, () => {
+        if (!e.required) for (const d of this.surround.names?.deciding(x.name, spots) ?? []) conflict(`"${x.name}" decides which schema a message has (discriminator), so it is always required`, d.text);
         if (grouped.has(e.id)) { this.requireInside(value, e, x, b, spots); return; }
         this.require(value, e.name, e.required, e.id, x.name);
       });
       this.value(e.id, shapeOf(this.before, x.type), shapeOf(this.after, e.type), e.id, e.nullable, x.nullable);
+      if (this.surround.names?.deciding(x.name, spots).length && JSON.stringify([...shapeOf(this.before, x.type).limits, shapeOf(this.before, x.type).builtin]) !== JSON.stringify([...shapeOf(this.after, e.type).limits, shapeOf(this.after, e.type).builtin])) this.attempt(e.id, () => unsupported(`"${x.name}" decides which schema a message has (discriminator). Its type and its values cannot be changed here, because they belong to the schemas`, this.surround.names!.deciding(x.name, spots)[0].text));
       if (e.default !== undefined && (!same(x.default, e.default) || !same(x.type, e.type))) this.attempt(e.id, () => {
         const s = shapeOf(this.after, e.type), v = e.default, is = v === null ? 'null' : typeof v === 'number' ? 'decimal' : typeof v, kind = KIND[s.builtin ?? ''];
         if (s.form === 'builtin' && kind && is !== 'null' && (is !== kind || (s.builtin === 'integer' && !Number.isInteger(v)))) conflict(`The default ${JSON.stringify(v)} does not fit the type "${s.builtin}"`);
@@ -745,9 +804,9 @@ export class Planner {
     }
   }
   private limitNames(s: Spot, y: Entries, value: string, now: Shape, elements: Element[]) {
-    if (this.reach.draft(s) < 6) unsupported('This draft of JSON Schema has no rule for names', s);
+    if (this.reach.draft(s) < 6) unsupported(`${this.surround.draft} has no rule for names`, s);
     const wrong = this.misfit(elements.map(e => e.name), now.limits);
-    if (wrong !== undefined) conflict(`In JSON Schema, a rule for names is for all of them, and the field "${wrong}" would not fit it`, s);
+    if (wrong !== undefined) conflict(`In ${this.surround.language}, a rule for names is for all of them, and the field "${wrong}" would not fit it`, s);
     const { type: _, ...limits } = this.make(now, { file: s.file, pointer: `${s.pointer}/propertyNames` }, false);
     this.work(value, s, y.key.id).set('propertyNames', { ...limits, ...y.key.description !== undefined && { description: y.key.description } }, ['type', 'properties', 'required', ...ANY_NAME]);
     this.closes = true;
@@ -765,10 +824,10 @@ export class Planner {
     const known = this.reach.rules(s).properties, strange = elements.find(e => !own(known, e.name) && !this.works.get(value)?.get(spotKey(s))?.map('properties').add.some(a => a.key === e.name) && ![...this.works.get(value)?.get(spotKey(s))?.map('properties').rename.values() ?? []].includes(e.name));
     if (strange) unsupported(`The original describes "${strange.name}" in another part, and a rule here would hold for it too`, s);
     const w = this.work(value, s, id), pattern = key.limits.size === 1 && y.key.description === undefined ? key.limits.get('pattern') : undefined, closed = w.get('additionalProperties') === false;
-    const content = { ...this.make(shapeOf(this.after, y.value.type), { file: s.file, pointer: `${s.pointer}/additionalProperties` }, y.value.nullable, true), ...y.value.description !== undefined && { description: y.value.description } }, after = ['type', 'properties', 'required', 'additionalProperties'];
+    const content = beside({ ...this.make(shapeOf(this.after, y.value.type), { file: s.file, pointer: `${s.pointer}/additionalProperties` }, y.value.nullable, true), ...y.value.description !== undefined && { description: y.value.description } }, this.reach.draft(s)), after = ['type', 'properties', 'required', 'additionalProperties'];
     if (pattern !== undefined) {
       const p = toJson(String(pattern), 'json') ?? unsupported(`The pattern "${pattern}" is not valid`), hit = elements.find(e => matches(p.text, e.name));
-      if (this.reach.draft(s) < 4) unsupported('This version has no patterns for names', s);
+      if (this.reach.draft(s) < 4) unsupported(`${this.surround.api ? this.surround.language : 'This version'} has no patterns for names`, s);
       if (hit) conflict(`The rule would also hold for the field "${hit.name}", because its name fits the pattern`, s);
       w.set('patternProperties', { [p.text]: content }, after);
       return;
@@ -776,9 +835,9 @@ export class Planner {
     if (closed) this.takeOut(id, w, s, 'additionalProperties', 'The original allows no other fields');
     w.set('additionalProperties', content, after.slice(0, 3));
     if (key.limits.size || y.key.description !== undefined) {
-      if (this.reach.draft(s) < 6) unsupported('This draft of JSON Schema has no rule for names', s);
+      if (this.reach.draft(s) < 6) unsupported(`${this.surround.draft} has no rule for names`, s);
       const wrong = this.misfit(elements.map(e => e.name), key.limits);
-      if (wrong !== undefined) conflict(`In JSON Schema, a rule for names is for all of them, and the field "${wrong}" would not fit it`, s);
+      if (wrong !== undefined) conflict(`In ${this.surround.language}, a rule for names is for all of them, and the field "${wrong}" would not fit it`, s);
       const { type: _, ...limits } = this.make(key, { file: s.file, pointer: `${s.pointer}/propertyNames` }, false);
       w.set('propertyNames', { ...limits, ...y.key.description !== undefined && { description: y.key.description } }, after);
     }
@@ -851,6 +910,7 @@ export class Planner {
       if (!cut.length) continue;
       const ids = cut.flatMap(x => [...x.names].flatMap(n => gone.get(n) ?? [])), id = ids[0];
       this.attempt(id, () => {
+        this.free0(s);
         for (const x of cut) this.free(x.at, id, true);
         const w = this.work(value, s, id), left = list(w.get(k)).filter((_, i) => !cut.some(x => x.index === i));
         for (const x of ids) w.why.add(x);
@@ -902,7 +962,7 @@ export class Planner {
 
   private addField(value: string, e: Element, before: Element[], old: Map<string, Element>, spots: Spot[], grouped: Set<string>, into?: InCase) {
     if (grouped.has(e.id)) unsupported('Which of its fields belong together ("one of several") cannot be changed in the original yet');
-    if (e.role !== 'property') unsupported(`JSON Schema has no ${e.role}`);
+    if (e.role !== 'property') unsupported(`${this.surround.language} has no ${e.role}`);
     const looks = into ? [into.spot] : this.looks(value).filter(s => { const r = this.reach.rules(s); return isObject(r.properties) || r.type !== undefined; });
     if (!looks.length) unsupported('The original describes this object only with alternatives', spots[0]);
     // It comes after the field that it follows in UDM.
@@ -917,7 +977,7 @@ export class Planner {
     }
     const edit = w.map('properties'), previous = edit.add.findLast(x => before.some(p => p.name === x.key)), near = before.at(-1);
     if (this.beside(shapeOf(this.after, e.type))) this.note(e.id, BESIDE);
-    const made = this.make(shapeOf(this.after, e.type), { file: s.file, pointer: `${s.pointer}/properties/x` }, e.nullable, true) as Record<string, unknown>, content = { ...made, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...this.facts(e, this.reach.draft(s)) };
+    const made = this.make(shapeOf(this.after, e.type), { file: s.file, pointer: `${s.pointer}/properties/x` }, e.nullable, true) as Record<string, unknown>, content = beside({ ...made, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...this.facts(e, this.reach.draft(s)) }, this.reach.draft(s));
     if (isObject(this.reach.rules(s).properties)) edit.add.push({ key: e.name, value: content, after: previous && near?.name === previous.key ? previous.key : prior?.was });
     else w.set('properties', { ...w.get('properties') as object, [e.name]: content }, [...ADDRESS, 'title', 'description', 'type']);
     if (e.required || into?.required) this.require2(w, e.name);
@@ -932,16 +992,18 @@ export class Planner {
 
   /** Examples, and what else is said about a field, as keywords. */
   private facts(e: Element, draft: Draft): Record<string, unknown> {
-    const out = { ...e.examples?.length && { examples: e.examples }, ...e.deprecated === true && { deprecated: true }, ...e.access !== undefined && { [e.access]: true } };
-    for (const k of Object.keys(out)) { this.since('examples and "deprecated"'); if (!['examples', 'deprecated', 'readOnly', 'writeOnly'].includes(k)) unsupported(`"${k}" is not known`); if (!means(k, draft)) unsupported(`This draft of JSON Schema has no "${k}"`); }
+    if (draft < 4 && (e.examples?.length ?? 0) > 1) unsupported(`${this.surround.language} has a place for only one example`);
+    const out = { ...e.examples?.length && (draft < 4 ? { example: e.examples[0] } : { examples: e.examples }), ...e.deprecated === true && { deprecated: true }, ...e.access !== undefined && { [e.access]: true } };
+    for (const k of Object.keys(out)) { this.since('examples and "deprecated"'); if (!['examples', 'example', 'deprecated', 'readOnly', 'writeOnly'].includes(k)) unsupported(`"${k}" is not known`); if (!means(k, draft)) unsupported(`${this.surround.draft} has no "${k}"`); }
     return out;
   }
   private fact(value: string, key: 'examples' | 'deprecated' | 'access', e: Element) {
-    const keys = key === 'access' ? ['readOnly', 'writeOnly'] : [key], places = this.input.links[value] ?? [], mine = this.looks(value).filter(l => places.some(p => spotKey(p) === spotKey(l))), have = mine.filter(s => keys.some(k => k in this.reach.rules(s))), s = have[0] ?? mine[0] ?? places[0] ?? unsupported('It is not known where the original describes it');
+    const keys = key === 'access' ? ['readOnly', 'writeOnly'] : key === 'examples' && this.isApi ? ['examples', 'example'] : [key], places = this.input.links[value] ?? [], mine = this.looks(value).filter(l => places.some(p => spotKey(p) === spotKey(l))), have = mine.filter(s => keys.some(k => k in this.reach.rules(s))), s = have[0] ?? mine[0] ?? places[0] ?? unsupported('It is not known where the original describes it');
     this.since('examples and "deprecated"');
     const all = this.facts({ ...e, examples: undefined, deprecated: undefined, access: undefined, [key]: e[key] }, this.reach.draft(s));
     for (const p of [s, ...have.slice(1)]) {
-      const w = this.work(value, p, value), [[k, v] = []] = p === s ? Object.entries(all) : [], old = keys.find(x => w.has(x));
+      const w = this.work(value, p, value), [[k0, v0] = []] = p === s ? Object.entries(all) : [], old = keys.find(x => w.has(x)), one = k0 === 'examples' && old === 'example' && !w.has('examples') && (v0 as unknown[]).length === 1, k = one ? 'example' : k0, v = one ? (v0 as unknown[])[0] : v0;
+      for (const x of keys) if (x !== old && x !== k) w.drop(x);
       if (k === undefined) w.drop(...keys); else if (old !== undefined && old !== k) w.rekey(old, k, v); else w.set(k, v, [...w.entries.map(e => e.key)]);
       for (const key of keys) this.taken.push({ at: p, key });
     }
@@ -978,45 +1040,51 @@ export class Planner {
   /** A schema for something that the original does not have yet. */
   private make(s: Shape, from: At, orNull: boolean, field = false, depth = 0): Record<string, unknown> {
     if (depth > 50) unsupported('It contains itself, and has no name');
-    const draft: Draft = this.reach.draft(from), done = (o: Record<string, unknown>) => orNull ? { ...o, ...'type' in o && { type: [o.type, 'null'].flat() }, ...Array.isArray(o.enum) && !o.enum.includes(null) && { enum: [...o.enum, null] } } : o;
+    const draft: Draft = this.reach.draft(from), done = (o: Record<string, unknown>) => orNull ? { ...o, ...'type' in o && (draft === 3 ? { nullable: true } : { type: [o.type, 'null'].flat() }), ...Array.isArray(o.enum) && !o.enum.includes(null) && { enum: [...o.enum, null] } } : o;
     if (s.form === 'ref') {
+      if (orNull && draft === 2) unsupported(`${this.surround.language} cannot say that a value can be null`);
       const $ref = this.address(from, s.ref!), all = Object.fromEntries([...s.limits].flatMap(([k, v]) => k === 'enum' && orNull ? [[k, [...list(v).filter(x => x !== null), null]]] : Object.entries(this.words1(k, v, this.baseOf(s, this.after), draft, s.limits))));
-      return { ...orNull ? { anyOf: [{ $ref }, { type: 'null' }] } : s.limits.size && draft <= 7 ? { allOf: [{ $ref }, all] } : { $ref }, ...(orNull || draft > 7) && all };
+      return { ...orNull ? { anyOf: [{ $ref }, nothing(draft)] } : s.limits.size && draft <= 7 ? { allOf: [{ $ref }, all] } : { $ref }, ...(orNull || draft > 7) && all };
     }
+    if (orNull && draft === 2 && s.builtin !== 'any') unsupported(`${this.surround.language} cannot say that a value can be null`);
     if (s.form === 'none') unsupported('It has no type');
     if (s.form === 'union') return this.makeUnion(s.union!, from, orNull, depth);
-    if (s.builtin === 'float') unsupported('JSON Schema does not tell "float" from other numbers. Use "decimal".');
-    if (s.builtin === 'binary' && draft < 7) unsupported('This draft of JSON Schema has nothing for "binary"', from);
+    if (s.builtin === 'float' && !this.surround.api) unsupported('JSON Schema does not tell "float" from other numbers. Use "decimal".');
+    if (s.builtin === 'binary' && draft < 7 && draft > 3) unsupported(`${this.surround.draft} has nothing for "binary"`, from);
     const limits: Record<string, unknown> = {};
     for (const [k, v] of s.limits) {
       const fits = k === 'enum' ? Array.isArray(v) && v.length > 0 : k === 'pattern' ? KIND[s.builtin ?? ''] === 'string' : ['minItems', 'maxItems'].includes(k) ? s.form === 'list' : NEW_LIMITS.includes(k) ? s.form === 'builtin' : SIZES.includes(k) && ABOUT[k] === KIND[s.builtin ?? ''];
       if (!fits) unsupported(`The limit "${k}" does not fit the type`);
       Object.assign(limits, this.words1(k, v, s.builtin, draft, s.limits));
     }
-    if (s.form === 'builtin') { const t = TYPES[s.builtin!] ?? unsupported(`The type "${s.builtin}" is not known`); return done({ ...t, ...s.builtin === 'any' && field && !orNull && !('enum' in limits) && { type: NOT_NULL }, ...limits }); }
-    if (s.form === 'list') { const inner = shapeOf(this.after, s.items); if (s.unique) this.since('lists without the same entry twice'); return done({ type: 'array', items: { ...this.make(inner, from, Boolean(s.nulls), false, depth + 1), ...this.described(inner) }, ...limits, ...s.unique && { uniqueItems: true } }); }
+    if (s.form === 'builtin') { const t = written(s.builtin!, draft) ?? unsupported(`The type "${s.builtin}" is not known`); if (s.builtin === 'any' && field && !orNull && !('enum' in limits) && draft < 4) this.anything(from); return done({ ...t, ...s.builtin === 'any' && field && !orNull && !('enum' in limits) && { type: NOT_NULL }, ...limits }); }
+    if (s.form === 'list') { const inner = shapeOf(this.after, s.items); if (s.unique) this.since('lists without the same entry twice'); return done({ type: 'array', items: beside({ ...this.make(inner, from, Boolean(s.nulls), false, depth + 1), ...this.described(inner) }, draft), ...limits, ...s.unique && { uniqueItems: true } }); }
     const o = (s.object!.type as { object: { elements: Element[]; composition?: unknown[]; entries?: Entries } }).object, names = o.elements.map(e => e.name);
     if (o.composition?.length) unsupported('Rules about which fields belong together, or depend on a value, cannot be written into the original for a new object yet');
     if (new Set(names).size < names.length) unsupported('Two of its fields have the same name');
     const free = o.entries, key = free && shapeOf(this.after, free.key.type), any = !free ? {} : ((): Record<string, unknown> => {
-      const content = { ...this.make(shapeOf(this.after, free.value.type), from, free.value.nullable, true, depth + 1), ...free.value.description !== undefined && { description: free.value.description } }, { type: _, ...limits } = this.make(key!, from, false, false, depth + 1);
+      const content = beside({ ...this.make(shapeOf(this.after, free.value.type), from, free.value.nullable, true, depth + 1), ...free.value.description !== undefined && { description: free.value.description } }, draft), { type: _, ...limits } = this.make(key!, from, false, false, depth + 1);
       if (key!.form !== 'builtin' || key!.builtin !== 'string') unsupported('A reusable definition for the names cannot be written into the original yet');
       if (key!.limits.size === 1 && 'pattern' in limits && free.key.description === undefined && names.some(n => matches(limits.pattern as string, n))) unsupported('The pattern for the names also fits a field that has a name of its own');
+      if (key!.limits.size === 1 && 'pattern' in limits && draft < 4) unsupported(`${this.surround.language} has no patterns for names`);
       if (key!.limits.size === 1 && 'pattern' in limits && free.key.description === undefined) return { patternProperties: { [limits.pattern as string]: content } };
       const said = { ...limits, ...free.key.description !== undefined && { description: free.key.description } };
-      if (Object.keys(said).length && (draft < 6 || this.misfit(names, key!.limits) !== undefined)) unsupported('A rule for the names cannot be written here, because JSON Schema has it only for all names');
+      if (Object.keys(said).length && (draft < 6 || this.misfit(names, key!.limits) !== undefined)) unsupported('A rule for the names cannot be written here, because it is only possible for all names');
       return { additionalProperties: content, ...Object.keys(said).length && { propertyNames: said } };
     })();
     return done({ type: 'object', properties: Object.fromEntries(o.elements.map(e => {
-      if (e.role !== 'property') unsupported(`JSON Schema has no ${e.role}`);
-      return [e.name, { ...this.make(shapeOf(this.after, e.type), from, e.nullable, true, depth + 1), ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...this.facts(e, draft) }];
+      if (e.role !== 'property') unsupported(`${this.surround.language} has no ${e.role}`);
+      return [e.name, beside({ ...this.make(shapeOf(this.after, e.type), from, e.nullable, true, depth + 1), ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...this.facts(e, draft) }, draft)];
     })), ...o.elements.some(e => e.required) && { required: o.elements.filter(e => e.required).map(e => e.name) }, ...any });
   }
 
   private described(s: Shape) { if (s.words) this.since('descriptions of definitions'); return s.words && { description: s.words.text }; }
   private makeUnion({ kind, options }: Union, from: At, orNull: boolean, depth: number): Record<string, unknown> {
-    const all = options.map(o => { const s = shapeOf(this.after, o.type), made = this.make(s, from, false, true, depth + 1), called = this.called(s, this.after); return { ...o.name !== called && { title: o.name }, ...made, ...this.described(s) }; });
-    if (kind === 'oneOf' || kind === 'anyOf') return { [kind]: [...all, ...orNull ? [{ type: 'null' }] : []] };
+    const draft = this.reach.draft(from);
+    if (draft === 2) unsupported(`${this.surround.language} cannot say that a value can be of several kinds`);
+    if (draft === 3 && kind === 'types') unsupported(`${this.surround.language} has no list of types. Use "exactly one" or "at least one"`);
+    const all = options.map(o => { const s = shapeOf(this.after, o.type), made = this.make(s, from, false, true, depth + 1), called = this.called(s, this.after); return beside({ ...o.name !== called && { title: o.name }, ...made, ...this.described(s) }, draft); });
+    if (kind === 'oneOf' || kind === 'anyOf') return { [kind]: [...all, ...orNull ? [nothing(draft)] : []] };
     if (kind !== 'types') unsupported(`The kind of choice "${kind}" is not known`);
     const keys = all.flatMap(s => Object.keys(s).filter(k => k !== 'type'));
     if (all.some(s => typeof (s as Record<string, unknown>).type !== 'string' || 'enum' in s || 'title' in s || 'description' in s || ('format' in s && (s as Record<string, unknown>).type !== 'string')) || new Set(keys).size < keys.length) unsupported('JSON Schema has one list of types for this, and not all of these kinds can be written into it. Use "exactly one" or "at least one"');
@@ -1035,22 +1103,36 @@ export class Planner {
       copy.entries.splice(0, copy.entries.length, ...w.entries.map(e => ({ ...e }))); w.maps.forEach((m, k) => copy.maps.set(k, m)); w.why.forEach(y => copy.why.add(y));
       works.set(spotKey(s), copy);
     }
+    // OpenAPI 2.0 and 3.0 ignore what is beside a reference. What was there before stays as it was written.
+    for (const works of this.works.values()) for (const w of works.values()) if (this.reach.draft(w.spot) < 4 && w.has('$ref') && w.entries.some(e => e.was === undefined && e.key !== '$ref')) {
+      if (w.entries.some(e => e.key !== '$ref' && RULES.has(e.key))) for (const id of w.why) this.refuse(id, { kind: 'unsupported', text: 'Rules beside "$ref" have no effect in this version. They would have one afterwards.', place: w.spot });
+      else w.rekey('$ref', 'allOf', [{ $ref: w.get('$ref') }]);
+    }
+    const uses = new Map<string, ApiUse[]>(), meets = (id: string, all: ApiUse[]) => uses.set(id, [...new Map([...uses.get(id) ?? [], ...all].map(u => [`${spotKey(u.at)} ${useKey(u)}`, u])).values()]);
     for (const [value, works] of this.works) for (const w of works.values()) if (w.said() !== new Work(w.spot, w.was).said()) all.push({ value, w });
+    // The same change of the same place, wanted by another field that comes from it, is agreed to with the first one.
+    const agreed = new Map<string, Set<string>>();
+    if (this.surround.api) for (const { value, w } of all) if ([...w.why].some(id => this.input.decided?.(id, w.spot, 'shared') === 'for-all')) agreed.set(spotKey(w.spot), (agreed.get(spotKey(w.spot)) ?? new Set()).add(value));
     for (const { value, w } of all) {
-      const by = this.reach.usedOutside(w.spot), others = this.reach.shared(w.spot, value).filter(v => this.works.get(v)?.get(spotKey(w.spot))?.said() !== w.said() && this.there(v)), site = by !== undefined || others.length ? this.reach.site(value, w.spot) : undefined;
-      const all = by !== undefined || others.length ? this.reach.usages(w.spot) : { usages: [], unsure: [] }, apart = [...new Set(all.usages.filter(u => u.why === 'apart').map(u => u.name))], names = apart.length ? apart : by !== undefined ? [by] : [], line = this.input.sources.placed.get(w.spot.file)?.parsed.line(w.spot.pointer);
-      const shared: Shared = { ...all, line, values: [...new Set(this.reach.shared(w.spot, value).map(v => v.replace(/( item)+$/, '')))] };
+      const place = this.surround.api?.occurrence(w.spot);
+      if (this.surround.api && (place?.role !== 'named' || w.spot.file !== this.input.sources.main)) { for (const id of w.why) this.refuse(id, { kind: 'unsupported', text: w.spot.file !== this.input.sources.main ? 'It is described in another file too. Changing another file of an API is not possible yet' : 'It is described inside of an operation too. Changing this is not possible yet', place: w.spot }); continue; }
+      const reached = this.surround.api?.reached(w.spot), touches = Boolean(reached?.uses.length) && !onlyRemarks(w);
+      if (reached) for (const id of w.why) { meets(id, reached.uses); this.examples(id, w); }
+      const by = this.reach.usedOutside(w.spot), others = this.reach.shared(w.spot, value).filter(v => this.works.get(v)?.get(spotKey(w.spot))?.said() !== w.said() && this.there(v)), site0 = by !== undefined || others.length ? this.reach.site(value, w.spot) : undefined, site = site0 && this.surround.api && this.surround.api.occurrence({ file: site0.file, pointer: site0.at })?.role !== 'named' ? undefined : site0;
+      const all = by !== undefined || others.length || touches ? this.reach.usages(w.spot) : { usages: [], unsure: [] }, apart = [...new Set(all.usages.filter(u => u.why === 'apart').map(u => u.name))], names = apart.length ? apart : by !== undefined ? [by] : [], line = this.input.sources.placed.get(w.spot.file)?.parsed.line(w.spot.pointer);
+      const shared: Shared = { ...all, ...reached && { api: { uses: reached.uses, unsure: reached.unsure } }, line, values: [...new Set(this.reach.shared(w.spot, value).map(v => v.replace(/( item)+$/, '')))] };
       const ways: Way[] = [...others.some(v => this.works.get(v)?.has(spotKey(w.spot))) ? [] : [{ choice: 'for-all' as const, rule: 'shared', place: w.spot, shared }], ...site ? [{ choice: 'only-here' as const, rule: 'shared', place: { file: site.file, pointer: site.at } }] : []];
       for (const id of w.why) {
-        if ((by !== undefined || others.length) && ways[0]?.choice === 'for-all' && this.input.decided?.(id, w.spot, 'shared') === 'for-all') { this.note(id, `It is changed for everything that uses this place of the original${by !== undefined ? `: also for ${names.slice(0, 5).map(n => `"${n}"`).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}, which ${names.length === 1 ? 'was' : 'were'} not imported` : ''}`); continue; }
+        if ((by !== undefined || others.length || touches) && ways[0]?.choice === 'for-all' && this.input.decided?.(id, w.spot, 'shared') === 'for-all') { if (by !== undefined || others.length) this.note(id, `It is changed for everything that uses this place of the original${by !== undefined ? `: also for ${names.slice(0, 5).map(n => `"${n}"`).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}, which ${names.length === 1 ? 'was' : 'were'} not imported` : ''}`); continue; }
         if (by !== undefined) this.refuse(id, { kind: 'conflict', text: `The same place of the original is used by "${by}" too, which was not imported`, place: w.spot, also: names, ways });
         else if (others.length) this.refuse(id, { kind: 'conflict', text: `The same place of the original is used in ${count(others.length, 'other place')} too, which would change as well`, place: w.spot, also: others.map(this.nameOf), ways });
+        else if (touches && !this.reasons.has(id) && ![...agreed.get(spotKey(w.spot)) ?? []].some(v => v !== value)) this.refuse(id, { kind: 'confirm', text: `${count(operationsOf(reached!.uses), 'operation')} of the API ${operationsOf(reached!.uses) === 1 ? 'uses' : 'use'} it, so this changes what is sent there`, place: w.spot, ways });
       }
     }
-    for (const r of this.renamed.filter(r => this.surround.defines(steps(r.pointer)))) { const id = this.at.get(spotKey(r))?.find(k => this.after.get(k)?.name); if (id) this.loose(id, this.before.get(id)!.name!); }
+    for (const r of this.renamed.filter(r => this.surround.defines(steps(r.pointer)))) { const id = this.at.get(spotKey(r))?.find(k => this.after.get(k)?.name); if (id) { this.loose(id, this.before.get(id)!.name!, r); if (this.surround.api) meets(id, this.surround.api.reached(r).uses); } }
     const names = new Map(this.input.now.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e.name] as const) : []));
-    for (const d of this.input.was) if ('object' in d.type) for (const e of d.type.object.elements) if (names.has(e.id) && names.get(e.id) !== e.name) this.loose(e.id, e.name);
-    const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), taken: this.taken, emptied: this.emptied, cut: this.cuts.flatMap(c => c.ids), closes: this.closes };
+    for (const d of this.input.was) if ('object' in d.type) for (const e of d.type.object.elements) if (names.has(e.id) && names.get(e.id) !== e.name) this.loose(e.id, e.name, this.input.links[e.id]?.[0]);
+    const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), taken: this.taken, emptied: this.emptied, cut: this.cuts.flatMap(c => c.ids), closes: this.closes, uses };
     if (this.reasons.size) return plan;
     const open = (file: string) => { const t = texts.get(file) ?? this.input.open(file); texts.set(file, t); return t; };
     this.names = new Map(this.renamed.map(x => [spotKey(x), x.name]));
@@ -1067,6 +1149,7 @@ export class Planner {
         if (next === undefined || inGone({ file: r.file, pointer: r.at }) || this.replaced(r.file, r.at, r.key, all)) continue;
         open(r.file).replace(`${r.at}/${r.key}`, next);
       }
+      for (const x of this.texts) { const next = x.value(); last = [x.id]; if (next !== undefined && !inGone(x.at)) open(x.at.file).replace(x.at.pointer, next); }
       if (this.fresh.length) {
         const { main } = sources, t = open(main);
         last = this.fresh.map(f => f.definition.id);
@@ -1091,7 +1174,7 @@ export class Planner {
       if (e.was === undefined) { const before = w.entries[i - 1]; t.insert(pointer, { value: e.value }, e.key, before ? before.was ?? before.key : null); return; }
       const at = pointer + step(e.was), old = (w.was as Record<string, unknown>)[e.was];
       // A reference that is inside of alternatives now can also have another address.
-      if (e.was === '$ref' && e.key === 'anyOf') { const r = this.reach.references.find(r => r.file === w.spot.file && r.at === pointer && r.key === '$ref'), next = r && this.readdress(r), all = e.value as Record<string, unknown>[]; if (next && all[0].$ref === old) e.value = [{ $ref: next }, ...all.slice(1)]; }
+      if (e.was === '$ref' && (e.key === 'anyOf' || e.key === 'allOf')) { const r = this.reach.references.find(r => r.file === w.spot.file && r.at === pointer && r.key === '$ref'), next = r && this.readdress(r), all = e.value as Record<string, unknown>[]; if (next && all[0].$ref === old) e.value = [{ $ref: next }, ...all.slice(1)]; }
       if (e.key !== e.was) t.rename(at, e.key);
       if (e.value !== old && !same(e.value, old)) { if (Array.isArray(e.value) && Array.isArray(old)) this.entries(t, at, old, e.value); else t.replace(at, e.value); }
     });
@@ -1151,9 +1234,28 @@ export class Planner {
     for (const c of this.cuts) if (c.file === file && pointer.startsWith(`${c.list}/`)) { const i = steps(c.list).length + 1, n = Number(pointer.split('/')[i]); way[i] = String(n - this.cuts.filter(x => x.file === file && x.list === c.list && x.index < n).length); }
     return { file, pointer: way.join('/') };
   }
+  private extensions?: { by?: string; key: string; text: string }[];
+  /** Examples are not written again. Which ones show the changed field is said. */
+  private examples(id: string, w: Work) {
+    const names = this.surround.names, key = `${id} ${spotKey(w.spot)}`;
+    if (!names || this.looked.has(key) || onlyRemarks(w)) return;
+    this.looked.add(key);
+    const find = (all: Iterable<Definition>) => [...all].flatMap(d => allParts(d.type)).find(e => e.id === id), [was, now] = [find(this.before.values()), find(this.after.values())], added = !was && Boolean(now?.required), all = names.examples(w.spot, was && !(now?.required && !was.required) ? was.name : undefined);
+    if (!all.length || (!was && !added && now)) return;
+    const lines = [...new Set(all.map(p => this.input.sources.placed.get(p.file)?.parsed.line(p.pointer)).filter(l => l !== undefined))].sort((a, b) => a - b);
+    this.note(id, `${all.length === 1 ? 'An example' : `${all.length} examples`} in the original ${all.length === 1 ? 'shows' : 'show'} it as it was${lines.length ? ` (line ${lines.slice(0, 5).join(', ')}${lines.length > 5 ? ` and ${lines.length - 5} more` : ''})` : ''}. ${all.length === 1 ? 'It was' : 'They were'} not changed, so look if ${all.length === 1 ? 'it still fits' : 'they still fit'}`);
+  }
+  private readonly looked = new Set<string>();
   /** What nobody can understand, but what has the old name in it. */
-  private loose(id: string, name: string) {
+  private loose(id: string, name: string, at?: At) {
     const text = JSON.stringify(name), hits = new Set<string>();
+    // In an API, names are common words. Only an extension near to it can mean this one. Examples have a remark of their own.
+    if (this.surround.api) {
+      const { api } = this.surround, near = new Set(at ? api.reached(at).occurrences.map(spotKey) : []), all = this.extensions ??= [...this.input.sources.placed].flatMap(([file, { parsed }]) => { const out: { by?: string; key: string; text: string }[] = []; visit(parsed.value, (s, way) => { for (const [k, v] of Object.entries(s)) if (k.startsWith('x-')) { const o = api.occurrence({ file, pointer: way.map(step).join('') }); out.push({ by: o && spotKey(o), key: k, text: JSON.stringify(v) ?? '' }); } }, this.surround.maps); return out; });
+      for (const x of all) if (x.by !== undefined && near.has(x.by) && x.text.includes(text)) hits.add(x.key);
+      for (const k of hits) this.note(id, `"${k}" in the original contains the text ${text}. It was not changed.`);
+      return;
+    }
     if (!this.unknown) {
       const all: [string, string][] = this.unknown = [];
     for (const [, { parsed }] of this.input.sources.placed) visit(parsed.value, s => { for (const [k, v] of Object.entries(s)) if (!RULES.has(k) && !LISTS.includes(k) && !NAMES.includes(k) && !ADDRESS.includes(k) && !['title', 'description', 'properties', 'required'].includes(k) ) all.push([k, JSON.stringify(v) ?? '']); }, this.surround.maps);
@@ -1171,9 +1273,9 @@ export class Planner {
     if (this.reach.references.some(r => r.target?.file === from.file && r.target.pointer.startsWith(from.pointer) && (r.target.pointer === from.pointer || r.target.pointer[from.pointer.length] === '/'))) unsupported('Something refers into it. Moving it is not possible yet.', from);
     if (sources.areaOf(from.file, from.pointer).pointer || [...sources.placed.get(from.file)!.areas.keys()].some(a => a.startsWith(`${from.pointer}/`))) unsupported('It has an address of its own in the original', from);
     if ([...sources.placed.get(from.file)!.parsed.inexact.keys()].some(p => p.startsWith(`${from.pointer}/`))) unsupported('It has a number that is too long to be written again without a change', from);
-    const t = this.input.open(from.file, plan.texts.get(from.file)?.text, known), stays = value.endsWith(' item') || this.after.has(value) ? [] : ['description', 'default'], types = [schema.type].flat(), empty = types.includes('null') || list_(schema.enum).includes(null), $ref = `#${encodeURI(list + step(name)).replaceAll('#', '%23')}`;
-    const inner = Object.fromEntries(Object.entries(schema).filter(([k]) => !stays.includes(k)).map(([k, v]) => [k, empty && k === 'type' ? types.length === 2 ? types.find(x => x !== 'null') : types.filter(x => x !== 'null') : empty && k === 'enum' ? list_(v).filter(x => x !== null) : v]));
-    t.replace(to.pointer, { ...empty ? { anyOf: [{ $ref }, { type: 'null' }] } : { $ref }, ...Object.fromEntries(stays.filter(k => k in schema).map(k => [k, schema[k]])) });
+    const t = this.input.open(from.file, plan.texts.get(from.file)?.text, known), stays = value.endsWith(' item') || this.after.has(value) ? [] : ['description', 'default'], types = [schema.type].flat(), draft = this.reach.draft(from), empty = types.includes('null') || (draft === 3 && schema.nullable === true && types.length > 0) || list_(schema.enum).includes(null), $ref = `#${encodeURI(list + step(name)).replaceAll('#', '%23')}`;
+    const inner = Object.fromEntries(Object.entries(schema).filter(([k]) => !stays.includes(k) && !(draft === 3 && k === 'nullable')).map(([k, v]) => [k, empty && k === 'type' && draft !== 3 ? types.length === 2 ? types.find(x => x !== 'null') : types.filter(x => x !== 'null') : empty && k === 'enum' ? list_(v).filter(x => x !== null) : v]));
+    t.replace(to.pointer, beside({ ...empty ? { anyOf: [{ $ref }, nothing(draft)] } : { $ref }, ...Object.fromEntries(stays.filter(k => k in schema).map(k => [k, schema[k]])) }, draft));
     this.define(t, known, [[name, inner]]);
     const w = t.write(), old = plan.texts.get(from.file);
     plan.texts.set(from.file, old ? { ...w, edits: undefined } : w);

@@ -87,6 +87,12 @@ type Context = Omit<ApiUse, 'at' | 'line'>;
 const START: Context = { method: '', address: '', part: 'request', taken: false };
 export const useText = (u: ApiUse) => `${u.inside ? `${u.inside}: ` : ''}${u.method} ${u.address}, ${['path', 'query', 'header', 'cookie', 'form'].includes(u.part) ? `${{ path: 'path parameter', query: 'query parameter', header: 'header', cookie: 'cookie', form: 'form field' }[u.part as string]} ${u.name}` : `${u.part === 'request' ? 'request' : `response ${u.status}`}${u.part === 'response header' || u.name !== undefined ? `, header ${u.name}` : ''}`}${u.media ? ` (${u.media})` : ''}`;
 
+/** How many operations these are. One can use a schema several times. */
+export const operationsOf = (uses: ApiUse[]) => new Set(uses.map(u => `${u.inside ?? ''} ${u.method} ${u.address}`)).size;
+
+/** What a name of a named schema may contain in OpenAPI 3. */
+export const COMPONENT = /^[\w.-]+$/;
+
 /** What a change of a place reaches. */
 export interface Reached {
   uses: ApiUse[];
@@ -258,9 +264,10 @@ export class ApiPlaces {
     // What a schema refers to is a schema too, also in another file, or in a part that this version does not know.
     for (let n = -1; n !== this.occurrences.size; ) { n = this.occurrences.size; for (const { to, from } of all) if (this.occurrence(from) && !this.occurrence(to)) this.occurrences.set(keyOf(to), { ...to, role: 'named' }); }
   }
-  private named(name: string): At | undefined { const at = { file: this.sources.main, pointer: this.version.schemas + step(name) }; return this.version.draft !== 2 && this.value(at) !== undefined ? at : undefined; }
+  /** A discriminator can name a schema without its address. */
+  named(name: string): At | undefined { const at = { file: this.sources.main, pointer: this.version.schemas + step(name) }; return this.version.draft !== 2 && this.value(at) !== undefined ? at : undefined; }
   /** The named schemas that are built on this one, over any number of others. */
-  private derived(base: At): At[] {
+  derived(base: At): At[] {
     const found = new Map<string, At>(), all = this.children ??= [...this.occurrences.values()].filter(o => o.role === 'named').map(o => ({ at: { file: o.file, pointer: o.pointer }, on: (Array.isArray(object(this.value(o)).allOf) ? object(this.value(o)).allOf as unknown[] : []).flatMap((_, i) => { const p = under(o, 'allOf', String(i)), r = this.refers(p), t = r === undefined ? undefined : this.to(p, r); return t ? [keyOf(t)] : []; }) }));
     for (let open = [keyOf(base)]; open.length; ) { const next = all.filter(c => !found.has(keyOf(c.at)) && c.on.some(b => open.includes(b))); next.forEach(c => found.set(keyOf(c.at), c.at)); open = next.map(c => keyOf(c.at)); }
     return [...found.values()];

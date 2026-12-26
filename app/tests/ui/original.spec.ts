@@ -78,25 +78,71 @@ test('an original comes back byte for byte, in any encoding, also after it was r
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
-test('a change in an OpenAPI file is refused with the reason and the line, and without it the file comes back byte for byte', async ({ page }) => {
-  const api = path.resolve(import.meta.dirname, '../fixtures/openapi-2.0/petstore-expanded.yaml'), result = page.getByRole('region', { name: 'Exported schema' });
+test('a change in an OpenAPI file has to be confirmed after its operations were shown, with the keyboard only', async ({ page }) => {
+  const api = path.resolve(import.meta.dirname, '../fixtures/openapi-2.0/petstore-expanded.yaml');
   await simple(page, api);
   await page.getByRole('treeitem', { name: /^Error\b/ }).first().press('ArrowRight');
   await rename(page, 'message', 'words');
   await about(page);
   await page.getByRole('button', { name: 'Export this schema' }).click();
   await expect(page.getByRole('radio', { name: /^Updated original: OpenAPI/ })).toBeChecked();
+  const report = page.getByRole('region', { name: 'Report' }), look = report.getByRole('button', { name: 'Look at the operations and confirm…' }), would = report.getByRole('region', { name: 'What this means: change of the API' }), apply = would.getByRole('button', { name: 'Apply' }), box = would.getByRole('checkbox', { name: 'I have seen that this changes the API for 4 operations' });
+  await expect(report).toContainText('4 operations of the API use it');
+  await expect(report).toContainText('No file is made before each change of the API is confirmed.');
+  await expect(save(page)).toBeDisabled();
+  await look.press('Enter');
+  await expect(would.getByRole('heading', { name: 'Operations of the API that use it: 4' })).toBeVisible();
+  await expect(would.getByRole('list', { name: 'In responses: 4' }).getByRole('listitem')).toHaveCount(4);
+  await expect(would).toContainText(/GET \/pets, response default, line \d+/);
+  await expect(would).toContainText('whether they still work with the API is not known');
+  await expect(would).toContainText('In a response: Who reads it may not find it under the old name.');
+  await expect(would).not.toContainText(/In a request:|compatible|safe/);
+  await expect(box).not.toBeChecked();
+  await expect(apply).toBeDisabled();
+  await expect(would).toContainText('Confirm the change of the API first');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await box.press('Space');
+  await apply.press('Enter');
+  await expect(save(page)).toBeEnabled();
+  await expect(report).toContainText('Used by 4 operations of the API');
+  await report.getByText('Used by 4 operations of the API').click();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  const before = fs.readFileSync(api, 'utf8').split('\n'), after = (await saved(page)).bytes.toString('utf8').split('\n');
+  expect(after.flatMap((l, n) => l === before[n] ? [] : [l.trim()])).toEqual(['- words', 'words:']);
+});
+
+test('a change in an API that is not possible yet is refused with the line, and without it the file comes back byte for byte', async ({ page }) => {
+  const api = path.resolve(import.meta.dirname, '../fixtures/openapi-2.0/petstore-expanded.yaml');
+  await simple(page, api);
+  await page.getByRole('treeitem', { name: /^findPets query\b/ }).first().press('ArrowRight');
+  await rename(page, 'limit', 'most');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
   const report = page.getByRole('region', { name: 'Report' });
-  await expect(report).toContainText('Changing a named schema in an OpenAPI file is not possible yet');
+  await expect(report).toContainText('Not possible');
   await expect(report).toContainText(/line \d+/);
   await expect(save(page)).toBeDisabled();
-  await expect(result).toHaveCount(0);
-  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await expect(page.getByRole('region', { name: 'Exported schema' })).toHaveCount(0);
   await page.getByRole('tab', { name: /petstore/ }).first().click();
   await page.getByRole('button', { name: /^Undo/ }).click();
   await page.getByRole('tab', { name: /^Export/ }).click();
   await expect(report).toContainText('byte for byte');
   expect((await saved(page)).bytes.equals(fs.readFileSync(api))).toBe(true);
+});
+
+test('a schema that very many operations use: all of them are there, and the list does not fill the page', async ({ page }) => {
+  const answer = { description: 'x', content: { 'application/json': { schema: { $ref: '#/components/schemas/Error' } } } };
+  const paths = Object.fromEntries(Array.from({ length: 400 }, (_, n) => [`/a${n}`, { get: { responses: { default: answer } } }]));
+  await simple(page, { name: 'big.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ openapi: '3.0.3', info: { title: 'T', version: '1' }, paths, components: { schemas: { Error: { type: 'object', properties: { message: { type: 'string' } } } } } }, null, 1)) });
+  await page.getByRole('treeitem', { name: /^Error\b/ }).first().press('ArrowRight');
+  await rename(page, 'message', 'words');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  await page.getByRole('button', { name: 'Look at the operations and confirm…' }).click();
+  const list = page.getByRole('list', { name: 'In responses: 400' });
+  await expect(list.getByRole('listitem')).toHaveCount(400);
+  expect((await list.boundingBox())!.height).toBeLessThan(260);
+  await expect(page.getByRole('checkbox', { name: 'I have seen that this changes the API for 400 operations' })).toBeVisible();
 });
 
 test('several files come back as one archive with their folders', async ({ page }) => {
