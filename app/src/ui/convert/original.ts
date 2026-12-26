@@ -1,8 +1,9 @@
 import { computed, onBeforeUnmount, shallowRef, toRaw, watch, type Ref } from 'vue';
 import { changesSince, readCompanion, type Change, type Companion } from '../../domain/convert/companion';
+import { sameBytes, type Neighbour } from '../../domain/convert/together';
 import type { OriginalFacts } from '../../domain/convert/onlyOriginal';
 import { sha256 } from '../../domain/convert/sha256';
-import { contentOf, linksOf, originalsOf, type ProjectFile } from '../../domain/project';
+import { contentOf, fileName, folderOf, linksOf, originalsOf, type ProjectFile } from '../../domain/project';
 import type { Session } from '../session';
 
 /** What a schema has to do with its original. */
@@ -62,6 +63,27 @@ export function useOriginal(session: Session, path: () => string | undefined) {
     return { state: 'connected', ...x, get changes() { return changes.value; } };
   });
 }
+/** Files with their places relative to each other, so that the references between them work. */
+export function relative(files: { path: string; bytes: Uint8Array }[]): { path: string; bytes: Uint8Array }[] {
+  if (!files.length) return [];
+  const all = files.map(f => ({ ...f, way: folderOf(f.path).split('/') })), same = all.map(f => f.way).reduce((a, b) => { const n = a.findIndex((s, i) => s !== b[i]); return n < 0 ? a : a.slice(0, n); });
+  return all.map(f => ({ path: f.path.split('/').slice(same.length).join('/'), bytes: f.bytes }));
+}
+/** The other schemas of the project that were imported from one of these files, or from one with the same name. */
+export async function neighbours(session: Session, path: string, mine: { path: string; bytes: Uint8Array }[]): Promise<Neighbour[]> {
+  const out: Neighbour[] = [], project = session.project.value, called = new Set(mine.map(f => fileName(f.path).toLowerCase()));
+  for (const s of project?.schemas ?? []) {
+    const all = originalsOf(s);
+    if (s.path === path || !all.length) continue;
+    const got = await Promise.all(all.map(async p => { try { const b = await bytesOf(session, p); return b && { path: p, bytes: b }; } catch { return undefined; } })), files = got.filter(f => f !== undefined);
+    if (!files.some(f => called.has(fileName(f.path).toLowerCase()) || mine.some(m => sameBytes(m.bytes, f.bytes)))) continue;
+    const [at] = linksOf(s) ?? [], c = at === undefined ? undefined : readCompanion(project!.source.parse(at), s.doc), usable = c && !('problem' in c) && files.length === all.length && files.every((f, i) => sha256(f.bytes) === c.files[i]?.sha256);
+    out.push({ path: s.path, name: s.doc.name ?? fileName(s.path), doc: toRaw(s.doc), files: relative(files), ...usable && { companion: toRaw(c as Companion) } });
+  }
+  return out;
+}
+/** When this is different, another schema or one of its files is. */
+export const othersState = (session: Session, path: string) => session.project.value?.schemas.filter(s => s.path !== path && originalsOf(s).length).flatMap(s => [s.path, ...linksOf(s) ?? [], ...originalsOf(s)].map(p => idOf(session.project.value!.files.get(p)))).join() ?? '';
 export interface Said { facts?: OriginalFacts; problem?: string }
 /** What only the original says. It only depends on the original and the links, so it is found once and not after each change. */
 const said = new WeakMap<Companion, OriginalFacts>();

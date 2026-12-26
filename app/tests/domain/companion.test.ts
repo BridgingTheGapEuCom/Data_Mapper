@@ -16,6 +16,9 @@ import type { SourceFile } from '../../src/domain/convert/sources';
 import { compareVersions } from '../../src/domain/convert/versions';
 import type { Node } from '../../src/domain/convert/xml';
 import { zip } from '../../src/domain/convert/zip';
+
+test.each([['../a.json'], ['/a.json'], ['a/../b.json'], ['C:/a.json'], ['a\\b.json'], ['a//b.json'], ['']])('an archive never has the path "%s"', path => expect(() => zip([{ path, bytes: new Uint8Array() }])).toThrow('is no path for a file'));
+test('an archive never has one path twice, also not in other letters', () => expect(() => zip(['a/B.json', 'A/b.json'].map(path => ({ path, bytes: new Uint8Array() })))).toThrow('Two of the files would be written as "A/b.json"'));
 import { connectedSchema, importedSchema, usedIds } from '../../src/domain/create';
 import { withFiles, withText } from '../../src/domain/edit';
 import type { Change } from '../../src/domain/change';

@@ -129,9 +129,9 @@ describe('what stays as it is', () => {
     const { named } = await written(await open(x), u => { u.field('A/b').nullable = false; u.field('A/c').nullable = false; });
     expect(named.A.properties).toEqual({ b: text, c: { type: 'string', enum: ['x'] } });
   });
-  test('an API with several files is not changed yet', async () => {
+  test('an API with several files is changed like one with a single file', async () => {
     const i = (await imported([{ path: 'api.json', bytes: bytes(asText(api('3.0', { '/o': { get: { responses: { 200: answer('3.0', { $ref: 'part.json#/A' }), 201: answer('3.0', ref('3.0', 'B')) } } } }, { B: { type: 'object', properties: { b: text } } }), false)) }, { path: 'part.json', bytes: bytes(JSON.stringify({ A: { type: 'object', properties: { id: text } } })) }]))!;
-    for (const f of [(u: Udm) => { u.field('B/b').name = 'c'; }, (u: Udm) => { u.named('B').name = 'C'; }]) expect((await refused(i, f)).flatMap(r => r.reasons.map(x => x.text))).toEqual(['This API has several files, and a change could concern all of them. This is not possible yet']);
+    for (const f of [(u: Udm) => { u.field('B/b').name = 'c'; }, (u: Udm) => { u.named('B').name = 'C'; }]) { const { answer: a } = await agreed(i, f, true); expect(a.files!.map(f => [f.path, Boolean(f.hunks)])).toEqual([['api.json', true], ['part.json', false]]); }
   });
   test('a change that is possible is not lost beside one that is not', async () => {
     const x = api('3.0', { '/o': { get: { parameters: [param('3.0', 'r', 'query', text)], responses: { 200: { description: 'x' } } } } }, { A: { type: 'object', properties: { a: text } } });

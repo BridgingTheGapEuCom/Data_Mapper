@@ -13,16 +13,19 @@ import { adapters as all } from '../../domain/convert/convert';
 import { namespaceOf } from '../../domain/convert/xsd';
 import type { FormatId } from '../../domain/convert/adapter';
 import { isBlocked, type Conversion } from '../../domain/convert/report';
-import { fileName, folderOf, linksOf, originalsOf } from '../../domain/project';
+import { fileName, linksOf, originalsOf } from '../../domain/project';
 import type { Row, UpdateAnswer } from '../../domain/convert/update';
 import { docId, useSession, type Doc } from '../session';
 import Icon from '../Icon.vue';
 import { operationsOf } from '../../domain/convert/openapiPlaces';
 import ApiUses from './ApiUses.vue';
+import ChangedFiles from './ChangedFiles.vue';
 import ChangeForAll from './ChangeForAll.vue';
 import ConversionReport from './ConversionReport.vue';
 import DecisionList from './DecisionList.vue';
-import { changesText, useOriginal } from './original';
+import { changesText, neighbours, othersState, relative, useOriginal } from './original';
+import type { Job } from '../../platform/convert';
+import type { Beside } from '../../domain/convert/together';
 import { useWork } from './work';
 
 const { doc } = defineProps<{ doc: Doc }>();
@@ -54,27 +57,37 @@ const shown = computed(() => { const all = text.value?.split('\n') ?? []; return
 // ---- the original ----
 const link = useOriginal(session, () => updating.value && !away.value ? doc.path : undefined), shownFile = ref(0);
 /** The files with their places relative to each other, so that the references between them work. */
-const files = computed(() => {
-  if (link.value.state !== 'connected') return [];
-  const all = link.value.files.map(f => ({ ...f, way: folderOf(f.path).split('/') })), same = all.map(f => f.way).reduce((a, b) => { const n = a.findIndex((s, i) => s !== b[i]); return n < 0 ? a : a.slice(0, n); });
-  return all.map(f => ({ path: f.path.split('/').slice(same.length).join('/'), bytes: f.bytes }));
-});
+const files = computed(() => link.value.state === 'connected' ? relative(link.value.files) : []);
 /** What would have to be written into the original. What only UDM has does not. */
 const waiting = computed(() => link.value.state === 'connected' ? link.value.changes.filter(c => !c.own) : []), onlyUdm = computed(() => link.value.state === 'connected' ? link.value.changes.length - waiting.value.length : 0);
 // The original with the changes is made in the background, and only while it is in front.
 const update = useWork<UpdateAnswer>(chosen);
-watch([() => session.project.value?.files.get(doc.path)?.text, files], () => {
+watch([() => session.project.value?.files.get(doc.path)?.text, files, () => updating.value && !away.value ? othersState(session, doc.path) : ''], () => {
   const s = schema.value, l = link.value;
   if (!s || l.state !== 'connected' || !waiting.value.length) { update.clear(); return; }
   remake();
 }, { immediate: true });
-function remake() { const s = schema.value, l = link.value; if (s && l.state === 'connected') { shownFile.value = -1; update.start(() => platform.convert.updateOriginal({ doc: s.doc, companion: l.companion, files: files.value })); } }
+function remake() { const s = schema.value, l = link.value; if (s && l.state === 'connected') { shownFile.value = -1; update.start(() => {
+  // The other schemas are read first, and this can be stopped too.
+  let job: Job<UpdateAnswer> | undefined, over = false;
+  const mine = files.value, done = neighbours(session, doc.path, mine).then(others => over ? new Promise<never>(() => {}) : (job = platform.convert.updateOriginal({ doc: s.doc, companion: l.companion, files: mine, others })).done);
+  return { done, stop: () => { over = true; job?.stop(); } };
+}); } }
+const some = (all: string[]) => all.length > 5 ? `${all.slice(0, 5).join(', ')} and ${all.length - 5} more` : all.join(', ');
+/** What another schema has to do with the same original. Each sentence follows its name. */
+const aboutOther = (o: Beside) => [
+  ...o.sameSchema ? [`(${session.project.value?.schemas.find(s => s.path === o.path)?.doc.version}) is another version of this schema. Its changes were not compared with these, and are not in this export.`] : o.files.length ? [`comes from ${o.files.length === 1 ? o.files[0] : `${o.files.length} of the same files`} too. ${o.conflicts.length ? 'Both cannot count:' : o.changes ? `Its ${o.changes === 1 ? 'change is' : `${o.changes.toLocaleString('en')} changes are`} not in this export. Each schema is exported by itself, and nothing puts the two results together.` : 'It has no changes.'}`] : [],
+  ...o.unlike ? [`has ${o.unlike.length === 1 ? 'a file' : 'files'} with the same name and another content: ${some(o.unlike)}. This could be another version of the same original. It was not compared, and nothing of it is in this export.`] : [],
+].toReversed();
+const beside = computed(() => update.busy.value ? [] : update.answer.value?.others ?? []), clash = computed(() => beside.value.some(o => o.conflicts.length));
 /** The files to save: the originals, or the originals with the changes. */
 const results = computed((): NonNullable<UpdateAnswer['files']> => link.value.state !== 'connected' ? [] : !waiting.value.length ? files.value : update.busy.value ? [] : update.answer.value?.files ?? []);
 const ready = computed(() => results.value.length > 0), changed = computed(() => results.value.filter(f => f.hunks));
+/** Each file that is written, also if another schema stands against it. */
+const planned = computed(() => update.busy.value ? [] : update.answer.value?.files ?? update.answer.value?.planned ?? []);
 const unchecked = computed(() => update.answer.value?.unchecked);
-const pieces = computed(() => changed.value.flatMap(f => f.hunks!.map(h => ({ path: f.path, ...h }))));
-const groups = computed(() => { const rows = update.busy.value ? [] : update.answer.value?.rows ?? []; return ([['conflict', 'Conflict', 'a rule of the original stands against it'], ['unsupported', 'Not possible', 'it cannot be written into the original'], ['confirm', 'To confirm', 'it can be written, and operations of the API use it'], ['updated', ready.value ? 'Updated' : unchecked.value ? 'Not certain yet' : 'No problem', ready.value ? 'written into the original' : unchecked.value ? 'nothing stands against it so far, but not everything could be checked' : 'it could be written, but only together with the others']] as const).map(([state, title, about]) => ({ state, title, about, rows: rows.filter(r => r.state === state) })).filter(g => g.rows.length); });
+const pieces = computed(() => planned.value.flatMap(f => (f.hunks ?? []).map(h => ({ path: f.path, ...h }))));
+const groups = computed(() => { const rows = update.busy.value ? [] : update.answer.value?.rows ?? []; return ([['conflict', 'Conflict', 'a rule of the original stands against it'], ['unsupported', 'Not possible', 'it cannot be written into the original'], ['confirm', 'To confirm', 'it can be written, and operations of the API use it'], ['updated', ready.value ? 'Updated' : unchecked.value ? 'Not certain yet' : 'No problem', ready.value ? 'written into the original' : clash.value ? 'nothing in the original stands against it, but another schema does' : unchecked.value ? 'nothing stands against it so far, but not everything could be checked' : 'it could be written, but only together with the others']] as const).map(([state, title, about]) => ({ state, title, about, rows: rows.filter(r => r.state === state) })).filter(g => g.rows.length); });
 const linesOf = (r: Row['reasons'][number]) => r.file ? ` (${[r.file, ...r.line ? [`line ${r.line}`] : []].join(', ')})` : '';
 const file = computed(() => { const f = results.value[Math.max(0, shownFile.value)] ?? results.value[0], all = f ? readable(f.bytes).split('\n') : []; return f && { text: all.slice(0, LINES).join('\n'), more: Math.max(0, all.length - LINES) }; });
 const why = computed(() => link.value.state === 'reading' ? 'Not ready yet' : link.value.state === 'apart' ? 'It is not connected with its original' : !waiting.value.length ? '' : update.busy.value ? 'Not ready yet' : ready.value ? '' : 'It cannot be exported: see the report');
@@ -152,7 +165,7 @@ function save() {
     </section>
     <template v-if="updating">
       <div class="area text">
-        <div v-if="ready && changed.length && shownFile < 0" class="pieces" tabindex="0" role="region" aria-label="What changed">
+        <div v-if="clash && pieces.length || ready && changed.length && shownFile < 0" class="pieces" tabindex="0" role="region" :aria-label="clash ? 'What would change' : 'What changed'">
           <section v-for="(h, i) in pieces.slice(0, 500)" :key="i" :aria-label="`${h.path}, line ${h.line}`"><h2>{{ h.path }}, line {{ h.line }}</h2>
             <p v-for="(l, k) in h.old" :key="`o${k}`" class="old"><span class="hidden">Before: </span><span aria-hidden="true">− </span>{{ l }}</p><p v-for="(l, k) in h.now" :key="`n${k}`" class="now"><span class="hidden">Now: </span><span aria-hidden="true">+ </span>{{ l }}</p>
           </section>
@@ -164,12 +177,17 @@ function save() {
       </div>
       <section v-if="link.state !== 'reading'" class="told" aria-label="Report">
         <template v-if="link.state === 'connected'">
-          <h2 ref="heading" tabindex="-1">{{ waiting.length ? [changesText(waiting), ...groups.map(g => `${g.rows.length.toLocaleString('en')} ${g.title.toLowerCase()}`)].join(' · ') : 'Nothing is changed' }}</h2>
+          <h2 ref="heading" tabindex="-1">{{ waiting.length ? [changesText(waiting), ...clash ? ['in conflict with another schema'] : [], ...groups.map(g => `${g.rows.length.toLocaleString('en')} ${g.title.toLowerCase()}`)].join(' · ') : 'Nothing is changed' }}</h2>
           <p v-if="!waiting.length">{{ files.length === 1 ? 'The file is the original' : 'The files are the originals' }}, byte for byte.</p>
           <template v-else>
             <p v-if="!update.busy.value && update.answer.value?.problem" class="warn">{{ update.answer.value.problem }} <button class="bordered" @click="session.openDoc('connect', doc.path)">Connect with the original</button></p>
-            <p v-if="!update.busy.value && update.answer.value && !ready">{{ groups.some(g => g.state === 'conflict' || g.state === 'unsupported') ? 'No file is made while one of the changes cannot be written. Take it back or change it in the schema, or choose "Another format".' : 'No file is made before each change of the API is confirmed.' }}{{ update.answer.value.unfinished ? ' There was no time to try out what could be done about all of them.' : '' }}</p>
+            <p v-if="!update.busy.value && update.answer.value && !ready">{{ clash ? 'No file is made while another schema wants to change the same place of the original in another way. Decide which change counts, and take the other one back in its schema.' : groups.some(g => g.state === 'conflict' || g.state === 'unsupported') ? 'No file is made while one of the changes cannot be written. Take it back or change it in the schema, or choose "Another format".' : 'No file is made before each change of the API is confirmed.' }}{{ update.answer.value.unfinished ? ' There was no time to try out what could be done about all of them.' : '' }}</p>
             <p v-if="ready" class="muted">The result was read again, and it gives this schema. What only the original says was compared too: {{ (update.answer.value?.facts ?? 0).toLocaleString('en') }} rules, remarks and extensions are as they were, except for what is listed here.</p>
+            <section v-if="beside.length" class="beside" aria-label="Other schemas from the same original">
+              <template v-for="o in beside" :key="o.path"><p v-for="t in aboutOther(o)" :key="t" :class="{ conflict: o.conflicts.length && t.endsWith(':') }"><button class="link" @click="session.openDoc('schema', o.path)">{{ o.name }}</button> {{ t }}</p>
+              <ul v-if="o.conflicts.length" :aria-label="`Conflicts with ${o.name}`"><li v-for="(c, k) in o.conflicts.slice(0, 50)" :key="k"><button class="link" @click="showLine(c.file, c.line)">{{ c.file }}{{ c.line ? `, line ${c.line}` : '' }}</button>: {{ c.text }}.</li><li v-if="o.conflicts.length > 50" class="muted">and {{ (o.conflicts.length - 50).toLocaleString('en') }} more</li></ul></template>
+            </section>
+            <ChangedFiles v-if="planned.length" :path="doc.path" :files="planned" :rows="update.answer.value?.rows ?? []" :ready="ready" :place="inProject" @show="showLine" />
             <details v-for="g in groups" :key="g.state" :open="g.state !== 'updated' || g.rows.length <= 20 || undefined"><summary><Icon name="chevron" /><strong :class="{ [g.state]: true }">{{ g.title }}: {{ g.rows.length.toLocaleString('en') }}</strong><span class="muted">{{ g.about }}</span></summary>
               <ul><li v-for="(c, i) in g.rows.slice(0, 200)" :key="i"><button v-if="!c.gone && c.id" class="link" @click="session.openDefinition(doc.path, c.id)">{{ c.at }}</button><template v-else>{{ c.at }}</template>: {{ c.text }}
                 <ul v-if="c.reasons.length && !update.answer.value?.problem || c.notes.length"><template v-if="!update.answer.value?.problem"><li v-for="(r, k) in c.reasons" :key="k">{{ r.text }}{{ linesOf(r) }}<template v-if="r.also">: {{ r.also.slice(0, 5).join(', ') }}{{ r.also.length > 5 ? ` and ${(r.also.length - 5).toLocaleString('en')} more` : '' }}</template></li></template><li v-for="n in c.notes" :key="n" class="muted">{{ n }}</li></ul>

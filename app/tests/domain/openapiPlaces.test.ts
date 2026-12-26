@@ -71,7 +71,7 @@ describe.each(ALL)('the places of schemas in %s', v => {
   });
   test('a reference that leads nowhere makes the list uncertain', async () => {
     const { of } = await places(api(v, { '/o': { get: { responses: { 200: answer(v, { $ref: 'gone.json#/A' }) } } } }, { A: thing() }));
-    expect(of(`${S}/A`).unsure).toEqual([expect.stringMatching(/^"gone\.json#\/A" in api\.json, line 1 leads to nothing/)]);
+    expect(of(`${S}/A`).unsure).toEqual([expect.stringMatching(/^"gone\.json#\/A" in api\.json, line 1 leads to something that is not among the files/)]);
   });
   test('in several files', async () => {
     const part = { definitions: { E: thing({ why: { $ref: '#/definitions/Why' } }), Why: thing() } }, { uses, of } = await places(api(v, { '/o': { get: { responses: { 200: answer(v, { $ref: 'part.json#/definitions/E' }) } } } }, {}), { 'part.json': part });

@@ -1,8 +1,8 @@
 # Phase D: changes in the original of an OpenAPI file
 
-**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has), [checkpoint D2](#17-what-checkpoint-d2-has), [checkpoint D3](#18-what-checkpoint-d3-has) and [checkpoint D4](#19-what-checkpoint-d4-has) are approved.
+**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has), [checkpoint D2](#17-what-checkpoint-d2-has), [checkpoint D3](#18-what-checkpoint-d3-has) and [checkpoint D4](#19-what-checkpoint-d4-has) are approved. [Checkpoint D5](#20-what-checkpoint-d5-has) is approved.
 
-**What works after D4:** changes of the named schemas, of the schemas inside of requests and responses, and of parameters and headers, are written into one OpenAPI file. Everything else is given out unchanged, or the application says why a change is not written.
+**What works after D5:** changes of the named schemas, of the schemas inside of requests and responses, and of parameters and headers, are written into an OpenAPI file, also if the API has several files. Everything else is given out unchanged, or the application says why a change is not written.
 
 Today, an OpenAPI file can be imported, and its original can be exported again without changes. A change in UDM cannot be written into it. Phase D adds this, in the way it works for JSON Schema.
 
@@ -25,6 +25,7 @@ Today, an OpenAPI file can be imported, and its original can be exported again w
 17. [What checkpoint D2 has](#17-what-checkpoint-d2-has)
 18. [What checkpoint D3 has](#18-what-checkpoint-d3-has)
 19. [What checkpoint D4 has](#19-what-checkpoint-d4-has)
+20. [What checkpoint D5 has](#20-what-checkpoint-d5-has)
 
 ## 1. The proposal in short
 
@@ -221,7 +222,7 @@ An entry that is not understood is never passed over: a new name is refused if s
 | --- | --- |
 | The place is in another file that was chosen | This file is changed. All changed files are named, and come as `.zip` |
 | The other file is no OpenAPI file, but only has a schema | It gets the version of the main file, as in the import. If its `$schema` says another draft, this counts |
-| A file is missing | Nothing is downloaded. What needs it cannot be imported, as today. If a missing file could use the changed place, this is listed as *not known* |
+| A file is missing | Nothing is downloaded. What needs it cannot be imported, as today. If a file is missing, it could use every place. So what it could use cannot change then, see [D5](#20-what-checkpoint-d5-has) |
 | An address on the internet | The same |
 | Another API, outside of the project, uses the file | This cannot be known. The preview says that only the chosen files were looked at |
 
@@ -295,7 +296,7 @@ Each one ends with a report and a review. A later one is not started before.
 | **D5. Several files** | References over files, changed files as `.zip`, one file with two schemas | The same. No file is changed that is not named before |
 | **D6. Validation** | Real files, random files, old projects, speed, the page, documents | All tests of section 12. A list of what stays refused, with numbers |
 
-Until D5, a change in an API with several files is refused with this reason.
+Until D5, a change in an API with several files was refused with this reason.
 
 **D1 and D2 bring the most.** Together, they cover the named schemas, which is where the trial wrote 292 changes. If the work has to stop early, it can stop after each one.
 
@@ -458,7 +459,7 @@ The application says in separate sentences that the references are right, and th
 | --- | --- |
 | The content of a request or a response that has no name of its own | D3 |
 | Parameters and headers | Not in D2, see [D4](#19-what-checkpoint-d4-has). New ones, other names of path parameters and taking one out stay refused |
-| Any change in an API with several files | D5 |
+| Any change in an API with several files | Came with [D5](#20-what-checkpoint-d5-has) |
 
 ### Results
 
@@ -548,7 +549,7 @@ The choice is a decision like the others, one for each copy, with the rule `medi
 | Taking the content of a request or a response out | It has to be done in the original |
 | Another name for such a content | The application made the name from the place |
 | Parameters and headers | Not in D3, see [D4](#19-what-checkpoint-d4-has) |
-| Any change in an API with several files | D5 |
+| Any change in an API with several files | Came with [D5](#20-what-checkpoint-d5-has) |
 | One type alone, if the other one needs something that would be gone | The report names the reference |
 
 ### Results
@@ -639,7 +640,7 @@ A name is refused if the operation has it already, or if an operation has its ow
 | To or from a list or an object | UDM does not know how it is written in the call |
 | Exchanging two names in one step | Each change is confirmed alone, and one alone would collide with the other |
 | Null | A parameter has no null, except with `content` |
-| Any change in an API with several files | D5 |
+| Any change in an API with several files | Came with [D5](#20-what-checkpoint-d5-has) |
 
 ### Results
 
@@ -670,3 +671,142 @@ A name is refused if the operation has it already, or if an operation has its ow
 
 - **D5:** a shared parameter or header can be in another file. Then its operations have to be found in all files.
 - **D6:** speed for large files, and more real files for 3.1 and for headers of responses.
+
+## 20. What checkpoint D5 has
+
+Changes in an API with several files, for 2.0, 3.0 and 3.1, as JSON and YAML. Also: one file that several schemas come from.
+
+### What can be in another file
+
+| Part | In another file |
+| --- | --- |
+| Schema | In a list (`definitions`, `$defs`, `components/schemas`), at the top of a file, or the whole file |
+| Parameter, response, request, header | Yes |
+| All operations of an address | Yes |
+| JSON Schema | Yes. If it has its own `$schema`, this counts for how it is written |
+
+- A change is written where the part is described. References change only if a name changes.
+- A new schema always goes into the main file. The other file then refers to it.
+- Two different paths to one file are one file.
+- References in a circle are followed once.
+
+### Which files and operations are affected
+
+1. The application starts at the main file and follows every reference in the files that were chosen.
+2. It goes through all operations of the main file, and lists where each part is used. It does this also for other APIs among these files. Their operations are shown with the name of their file, and with *was not imported*.
+3. A file is changed if a changed part, or a reference to a new name, is in it. All others stay as they are, byte for byte.
+
+If this is not certain, the change is refused:
+
+| Case | What is refused |
+| --- | --- |
+| A reference leads to a file that was not chosen, or to an address on the internet | What the missing part could use, see below. This also counts for an API with one file |
+| A reference could mean two things | The same |
+| Another API among the files has another version of OpenAPI | Every change, because the same part would be read by two sets of rules |
+| A reference leads to nothing inside of a file that is there | Nothing. The report says that the list may not be complete |
+
+Nothing is downloaded.
+
+### What a missing part could use
+
+OpenAPI says what each kind of part can refer to. A schema refers to schemas, and to nothing else. So a missing schema cannot use a parameter or a header. This is certain, wherever the reference is.
+
+| Missing part | What can still change |
+| --- | --- |
+| Schema | Parameters and headers: name, required, *deprecated*. In 2.0 also their type and limits, because they are not a schema there |
+| Header, request | In 3.0 and 3.1: the same. In 2.0, neither of them can be a reference |
+| Parameter | The names of headers of a response |
+| Response | In 2.0: parameters. In 3.0 and 3.1: nothing, because it can have links, and links name parameters and fields |
+| Address, link, callback | Nothing |
+| Example | Everything. It only contains data |
+| A place that is not understood, such as `x-…` | Nothing |
+
+Descriptions, examples and other remarks can always change.
+
+**A schema inside of an operation** has no name, but it has an address, such as `#/paths/~1orders/get/…/schema`. Tools that put several files together write such references. So a missing schema could use it too, and the change is refused. Choosing the missing file solves this.
+
+### What is shown before the export
+
+For each changed file: its path, each changed declaration with its line, the operations, the mappings and integrations, and the text before and after. Files without a change are listed too. Conflicts, refusals and confirmations stand in the same report.
+
+If one change is refused or not confirmed, there is no file at all.
+
+### One file, several schemas
+
+The application looks for other schemas in the project with the same original. The content of the file decides, not its name.
+
+| Case | What happens |
+| --- | --- |
+| The other schema has no changes, or the same ones | The export is made |
+| It changes other places | The export is made. It has only the changes of this schema, and says that the others are not in it |
+| It changes the same place in another way | No file is made for either of them. Both are named, with the line |
+| Its change is not finished, and is at the same place | The same, because the result is not known |
+| It is not connected with its original | No file is made if a shared file would change. Connecting it solves this |
+
+- Two rules of one declaration count as the same place, for example another type and another limit. Nobody has looked at them together.
+- The results of two schemas are never put together.
+- Two versions of one schema (with the same ID) are not compared. They are one schema at two times. The report names the other version, and says that its changes are not in the export.
+- If another schema comes from a file with the same name and another content, the report says so. It could be a newer copy. The two are not compared, and nothing of it is in the export.
+
+### The archive
+
+- With several files, the export is one `.zip` with all originals: the changed ones and the others.
+- The paths are the ones of the import. Only the folders that all files have in common are left out.
+- An archive is not made if two paths are the same (upper and lower case do not count), or if a path would lead out of the folder.
+- Before, the whole set is read again. It has to give the same schema, and no reference may be lost.
+- The files of the project are not changed. The browser saves the archive as one download. What happens when it is unpacked is not in the hands of the application.
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| Tests made by hand, three versions, JSON and YAML | Written as expected in the right files, others the same byte for byte. The set is put together by a second program, and is valid OpenAPI. Messages are checked against it |
+| Random APIs, as one file and as four files | The same result, or refused |
+| 38 real APIs with 120 files, 37 of them with more than one file | Without a change, all files come back byte for byte |
+| 651 trial changes in them | 541 written, 91 refused, 19 conflicts. No reference was lost, no other file was different, and the validator says the same before and after |
+| 29 real APIs, cut into four files, 988 trial changes | 814 written, 174 refused. For 986, the result is the same as with one file. The other two are explained below |
+| The trials of D2, D3 and D4 | 112 changes have another result. All of them are refused now because a file is missing, see below |
+| 1,509 trial changes in JSON Schema | The same |
+
+- **The two that are different:** with one file, a named schema that nothing uses is imported too, and then stands against the change. With several files, only what is used is imported from the other files.
+- **Speed:** four files need the same time as one, about 1.0 second for an API with 1.5 MB. With a second schema from the same files, it was 1.8 seconds.
+
+### The changes that are refused now
+
+D5 first refused every change if a file was missing. The review looked at each result that was different: 134 changes, in three real files. In each one, a single schema is missing. The first report said 98. It had not counted 36, because they were compared by another name.
+
+| Before | With the first rule | Changes | With the final rule |
+| --- | --- | --- | --- |
+| Written | Refused | 22: names, required, *deprecated*, and in 2.0 types and limits of parameters | Written again. A missing schema cannot use them |
+| Written | Refused | 10: type, limit or default of a parameter in 3.0 and 3.1 | Refused. They are in a schema |
+| Written | Refused | 52: named schemas | Refused. The missing schema could use them |
+| Written | Refused | 45: schemas inside of an operation | Refused, for the same reason |
+| Conflict | Refused | 5: named schemas | Refused. There was no result before either |
+| Refused or conflict | Written | 0 | |
+
+### What was found and corrected
+
+- **Too much was refused if a file was missing.** Now only what the missing part could use.
+- **A newer copy of an original was passed over without a word.** Now the report names it.
+- **A place that gives several fields named only one of them.** So a mapping of the other field was missing in the list of its file.
+
+### What is still refused
+
+| Change | Reason |
+| --- | --- |
+| *Only here* for a part of another file | A copy is only made inside of one file |
+| Moving a part that is not in the main file | The same |
+| A schema that is a whole file cannot be taken out | The file would be empty |
+| Everything that D2, D3 and D4 refuse | See there |
+
+### Limits
+
+- Only the files that were chosen, and this project, are looked at. Other APIs that use the same files are not known.
+- A newer copy of a file is only noticed if it has the same name. It is never compared.
+- A named schema in another file that nothing in the main file uses is not imported.
+- Among the real APIs, most have two or three small files. For large ones, the APIs were cut by a script.
+
+### What D6 needs
+
+- Large real APIs with many files.
+- Speed for very many changes at once, and for several schemas from one large API.

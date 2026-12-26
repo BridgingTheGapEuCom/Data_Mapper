@@ -103,7 +103,7 @@ export function nearest(touched: { at: At; ids: string[] }[], { file, pointer }:
   const all = touched.filter(t => t.at.file === file), inside = all.filter(t => t.at.pointer === pointer || t.at.pointer.startsWith(`${pointer}/`)), around = all.filter(t => pointer.startsWith(`${t.at.pointer}/`)), deepest = Math.max(...around.map(t => t.at.pointer.length));
   return [...new Set((inside.length ? inside : around.filter(t => t.at.pointer.length === deepest)).flatMap(t => t.ids))];
 }
-export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[]; /** The operations of an API that use what was changed. */ uses: Map<string, ApiUse[]>; /** Parameters and headers with another name, or that are required now or not any more. */ calls: Map<string, { name?: string; required?: boolean }>; /** The same content in another type: whether it changes too. "mixed": for some of the changes. */ media: { from: At; to: At; how: 'too' | 'not' | 'mixed' }[] }
+export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Every part of the text that is written again, and for what. "reference": it only leads to something that has another name now. */ written: { at: At; ids: string[]; how: 'change' | 'name' | 'reference' | 'new' }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[]; /** The operations of an API that use what was changed. */ uses: Map<string, ApiUse[]>; /** Parameters and headers with another name, or that are required now or not any more. */ calls: Map<string, { name?: string; required?: boolean }>; /** The same content in another type: whether it changes too. "mixed": for some of the changes. */ media: { from: At; to: At; how: 'too' | 'not' | 'mixed' }[] }
 interface Input { sources: Sources; /** What is around the schemas. Without it, it is a JSON Schema. */ surround?: Surround; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** How the original was read. */ reading: number; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
 
 const AMOUNTS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'], TOTAL = 'JSON Schema cannot say how many digits a number has in all', TOO_SMALL = 'A step for so many digits after the point is too small for a number here';
@@ -183,10 +183,12 @@ export class Planner {
     if (was.name !== now.name) this.attempt(now.id, () => {
       const [at] = this.input.links[now.id] ?? [], way = at ? steps(at.pointer) : [];
       if (at && !way.length) { this.work(now.id, at, now.id).set('title', now.name, ADDRESS); return; }
-      if (!at || !this.surround.defines(way)) return unsupported('The original has no name for this. The application made its name from the place.', at);
+      if (!at || !this.surround.defines(at)) return unsupported('The original has no name for this. The application made its name from the place.', at);
       const around = at.pointer.slice(0, at.pointer.lastIndexOf('/')), there = around + step(now.name!);
       if (this.reach.value({ file: at.file, pointer: there }) !== undefined && !this.input.now.some(d => d !== now && this.input.links[d.id]?.some(l => l.file === at.file && l.pointer === there) && d.name !== this.before.get(d.id)?.name)) conflict(`The original has another definition called "${now.name}"`, { file: at.file, pointer: there });
       this.goodName(now.name!, at);
+      const blind = this.surround.api?.blind(at) ?? [];
+      if (blind.length) unsupported(`It is not certain what else uses this name: ${blind[0]}`, at);
       this.byName(at, was.name!, now.name!, now.id);
       this.renamed.push({ ...at, name: now.name! });
     });
@@ -238,7 +240,7 @@ export class Planner {
     if (!at) return;
     if (!way.length) unsupported('It is the file itself, so it cannot be taken out of it', at);
     // It is only a part of something else, which says itself what becomes of it.
-    if (!this.surround.defines(way)) return;
+    if (!this.surround.defines(at)) return;
     for (const x of this.surround.names?.discriminators ?? []) if (x.implied.has(spotKey(at)) && spotKey(x.at) !== spotKey(at) || x.mapping.some(m => m.target && spotKey(m.target) === spotKey(at))) conflict(`Messages can be of this kind: "${x.field}" decides it (discriminator)`, x.text);
     this.free(at, d.id);
     this.gone.push(at);
@@ -1187,7 +1189,7 @@ export class Planner {
     // It has to lead where it should, whatever addresses the files have.
     if (known) { let ok = false; try { const t = sources.target(from.file, from.pointer, text); ok = t.place === to.file && t.pointer === to.pointer; } catch { /* It does not. */ } if (!ok) unsupported(`There is no certain way to refer to "${d!.name}" from here`, from); }
     const name = known && this.renamed.find(r => r.file === to.file && r.pointer === to.pointer)?.name;
-    return known && d!.name !== this.before.get(id)!.name && this.surround.defines(steps(to.pointer)) ? `${path}#${code(to.pointer.slice(b.pointer.length, to.pointer.lastIndexOf('/')) + step(name ?? d!.name!))}` : text;
+    return known && d!.name !== this.before.get(id)!.name && this.surround.defines(to) ? `${path}#${code(to.pointer.slice(b.pointer.length, to.pointer.lastIndexOf('/')) + step(name ?? d!.name!))}` : text;
   }
   private beside(s: Shape): boolean { return s.form === 'ref' ? s.limits.size > 0 : s.form === 'list' && this.beside(shapeOf(this.after, s.items)); }
   /** A schema for something that the original does not have yet. */
@@ -1270,7 +1272,9 @@ export class Planner {
     if (this.surround.api) for (const { value, w } of all) if ([...w.why].some(id => says(id, w.spot) === 'for-all')) agreed.set(spotKey(w.spot), (agreed.get(spotKey(w.spot)) ?? new Set()).add(value));
     for (const { value, w } of all) {
       const place = this.surround.api?.occurrence(w.spot), heads = w.entries.filter(e => e.was !== undefined && e.key !== e.was).map(e => step(e.was!)), list = [...this.parts && w.spot.pointer.endsWith('/headers') && this.parts.kind(value) ? heads : []], partUses = this.partUses(w.spot, list);
-      if (this.surround.api && ((!place && !partUses) || w.spot.file !== this.input.sources.main)) { for (const id of w.why) this.refuse(id, { kind: 'unsupported', text: w.spot.file !== this.input.sources.main ? 'It is described in another file too. Changing another file of an API is not possible yet' : 'This part of an OpenAPI file cannot be changed', place: w.spot }); continue; }
+      if (this.surround.api && !place && !partUses) { for (const id of w.why) this.refuse(id, { kind: 'unsupported', text: 'This part of an OpenAPI file cannot be changed', place: w.spot }); continue; }
+      const blind = this.surround.api && !onlyRemarks(w) ? this.surround.api.blind(w.spot) : [];
+      if (blind.length) { for (const id of w.why) this.refuse(id, { kind: 'unsupported', text: `It is not certain what else uses this: ${blind[0]}${blind.length > 1 ? `. There ${blind.length === 2 ? 'is 1 more reference' : `are ${blind.length - 1} more references`} like this` : ''}`, place: w.spot }); continue; }
       const reached0 = this.surround.api?.reached(w.spot), reached = reached0 && partUses ? { ...reached0, uses: partUses } : reached0, touches = Boolean(reached?.uses.length) && (list.length > 0 || !onlyRemarks(w));
       if (reached) for (const id of w.why) { meets(id, reached.uses); this.examples(id, w); }
       const by = this.reach.usedOutside(w.spot), twins = [...new Map([...w.why].flatMap(id => this.parts?.twins(id, w.spot) ?? []).map(t => [t.id, t])).values()], sharing = [...new Set([...this.reach.shared(w.spot, value), ...twins.map(t => t.id)])], others = sharing.filter(v => this.works.get(v)?.get(spotKey(w.spot))?.said() !== w.said() && this.there(v)), site0 = by !== undefined || others.length ? this.reach.site(value, w.spot) : undefined, site = site0 && this.surround.api && !this.copyFits({ file: site0.file, pointer: site0.at }) ? undefined : site0;
@@ -1285,30 +1289,32 @@ export class Planner {
       }
     }
     const media = this.media(all, meets);
-    for (const r of this.renamed.filter(r => this.surround.defines(steps(r.pointer)))) { const id = this.at.get(spotKey(r))?.find(k => this.after.get(k)?.name); if (id) { this.loose(id, this.before.get(id)!.name!, r); if (this.surround.api) meets(id, this.surround.api.reached(r).uses); } }
+    for (const r of this.renamed.filter(r => this.surround.defines(r))) { const id = this.at.get(spotKey(r))?.find(k => this.after.get(k)?.name); if (id) { this.loose(id, this.before.get(id)!.name!, r); if (this.surround.api) meets(id, this.surround.api.reached(r).uses); } }
     const names = new Map(this.input.now.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e.name] as const) : []));
     for (const d of this.input.was) if ('object' in d.type) for (const e of d.type.object.elements) if (names.has(e.id) && names.get(e.id) !== e.name) this.loose(e.id, e.name, this.input.links[e.id]?.[0]);
-    const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), taken: this.taken, emptied: this.emptied, cut: this.cuts.flatMap(c => c.ids), closes: this.closes, uses, calls: this.calls, ...media };
+    const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), written: [], taken: this.taken, emptied: this.emptied, cut: this.cuts.flatMap(c => c.ids), closes: this.closes, uses, calls: this.calls, ...media };
     if (this.reasons.size) return plan;
     const open = (file: string) => { const t = texts.get(file) ?? this.input.open(file); texts.set(file, t); return t; };
     this.names = new Map(this.renamed.map(x => [spotKey(x), x.name]));
     let last: string[] = [];
     try {
-      const done = new Set<string>();
-      for (const { w } of all) { last = [...w.why]; const t = open(w.spot.file); if (!done.has(spotKey(w.spot))) { done.add(spotKey(w.spot)); this.put(t, w); } }
-      for (const r of this.renamed) if (this.surround.defines(steps(r.pointer))) { last = this.at.get(spotKey(r)) ?? []; open(r.file).rename(r.pointer, r.name); }
+      const done = new Set<string>(), wanted = Map.groupBy(all, x => spotKey(x.w.spot));
+      for (const { w } of all) { last = [...w.why]; const t = open(w.spot.file); if (!done.has(spotKey(w.spot))) { done.add(spotKey(w.spot)); plan.written.push({ at: w.spot, ids: wanted.get(spotKey(w.spot))!.flatMap(x => [...x.w.why]), how: 'change' }); this.put(t, w); } }
+      for (const r of this.renamed) if (this.surround.defines(r)) { last = this.at.get(spotKey(r)) ?? []; open(r.file).rename(r.pointer, r.name); plan.written.push({ at: r, ids: last, how: 'name' }); }
       const inGone = (at: At) => this.gone.some(g => g.file === at.file && (at.pointer === g.pointer || at.pointer.startsWith(`${g.pointer}/`)));
-      for (const g of this.gone) { last = this.at.get(spotKey(g)) ?? []; open(g.file).remove(g.pointer); }
+      for (const g of this.gone) { last = this.at.get(spotKey(g)) ?? []; open(g.file).remove(g.pointer); plan.written.push({ at: g, ids: last, how: 'change' }); }
       last = this.renamed.flatMap(x => this.at.get(spotKey(x)) ?? []);
       for (const r of this.reach.references) {
         const next = this.readdress(r);
         if (next === undefined || inGone({ file: r.file, pointer: r.at }) || this.replaced(r.file, r.at, r.key, all)) continue;
         open(r.file).replace(`${r.at}/${r.key}`, next);
+        plan.written.push({ at: { file: r.file, pointer: r.at }, ids: last, how: 'reference' });
       }
-      for (const x of this.texts) { const next = x.value(); last = [x.id]; if (next !== undefined && !inGone(x.at)) open(x.at.file).replace(x.at.pointer, next); }
+      for (const x of this.texts) { const next = x.value(); last = [x.id]; if (next !== undefined && !inGone(x.at)) { open(x.at.file).replace(x.at.pointer, next); plan.written.push({ at: x.at, ids: last, how: 'reference' }); } }
       if (this.fresh.length) {
         const { main } = sources, t = open(main);
         last = this.fresh.map(f => f.definition.id);
+        for (const f of this.fresh) plan.written.push({ at: { file: main, pointer: this.list() + step(f.definition.name!) }, ids: [f.definition.id], how: 'new' });
         this.define(t, sources.placed.get(main)!.parsed.value, this.fresh.map(f => [f.definition.name!, f.value]));
       }
       if (!this.reasons.size) for (const [file, t] of texts) { this.file = file; last = [...new Set(all.filter(x => x.w.spot.file === file).flatMap(x => [...x.w.why]))]; if (!last.length) last = plan.touched[0]?.ids ?? this.input.now.filter(d => d.name && d.name !== this.before.get(d.id)?.name).map(d => d.id); try { plan.texts.set(file, t.write()); } catch (e) { if (e instanceof Clash && e.pointer.startsWith('/')) { const ids = nearest(plan.touched, { file, pointer: e.pointer }); if (ids.length) last = ids; } throw e; } }

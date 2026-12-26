@@ -4,6 +4,13 @@ const CRC = Uint32Array.from({ length: 256 }, (_, n) => { for (let i = 0; i < 8;
 const crc = (bytes: Uint8Array) => { let c = ~0; for (const b of bytes) c = CRC[(c ^ b) & 255] ^ c >>> 8; return ~c >>> 0; };
 
 export function zip(files: { path: string; bytes: Uint8Array }[]): Uint8Array {
+  // Two files with one name, or one outside of the folder, would write over something when the archive is opened.
+  const names = new Set<string>();
+  for (const { path } of files) {
+    if (!path || /^[/\\]|^[a-z]:|\\/i.test(path) || path.split('/').some(s => s === '..' || s === '.' || !s)) throw new Error(`"${path}" is no path for a file in an archive`);
+    if (names.has(path.toLowerCase())) throw new Error(`Two of the files would be written as "${path}"`);
+    names.add(path.toLowerCase());
+  }
   const parts: Uint8Array[] = [], list: Uint8Array[] = [];
   let at = 0;
   /** Numbers of two or four bytes, the lowest one first. */

@@ -1,7 +1,7 @@
-import { means, OPENAPI_MAPS, references, visit } from './jsonDrafts';
+import { LISTS, means, OPENAPI_MAPS, references, visit } from './jsonDrafts';
 import { plain } from './jsonKept';
 import { isObject, step, steps, valueAt } from './read';
-import { Stop } from './report';
+import { Blocked, Stop } from './report';
 import type { Sources } from './sources';
 
 // Where the schemas are in an OpenAPI file, and which operations use them. The import only follows what it takes over. A
@@ -124,15 +124,60 @@ export class ApiPlaces {
   private readonly containers = new Set<string>();
   /** From a schema to what leads to it. "by": a field decides that a message is of this kind, and no reference says it. */
   private readonly edges = new Map<string, (At & { by?: true })[]>();
-  private readonly lost: { file: string; at: string; reference: string }[] = [];
+  private readonly lost: { file: string; at: string; reference: string; /** It leads out of the chosen files, or nobody can say where. */ out: boolean }[] = [];
+  /** Other files that are whole APIs of their own. Their operations can use the same schemas. */
+  readonly documents: string[] = [];
+  /** The file whose rules hold for the operation that is looked at. */
+  private around: At;
 
   constructor(private readonly sources: Sources) {
     const main: At = { file: sources.main, pointer: '' };
     this.version = versionOf(this.value(main));
+    this.around = main;
     this.find(main);
     this.operations(main);
+    for (const [file, { parsed: { value } }] of this.sources.placed) if (file !== main.file && isObject(value) && ('openapi' in value || 'swagger' in value)) {
+      this.documents.push(file);
+      const root: At = { file, pointer: '' };
+      if (!this.sameVersion(file)) continue;
+      this.around = root;
+      this.find(root);
+      this.operations(root);
+    }
+    this.around = main;
     this.connect();
   }
+  private sameVersion(file: string) { try { return versionOf(this.value({ file, pointer: '' })).label === this.version.label; } catch { return false; } }
+  /** Another API among the files that has another version. By which rules its parts are read depends on who reads them. */
+  get mixed(): string | undefined { return this.documents.find(f => !this.sameVersion(f)); }
+  /** References that leave the chosen files, or that could mean several things, and that could lead back to this place. By the
+   *  rules of OpenAPI, a schema refers to nothing but schemas. So a schema that is missing cannot use a parameter, but it
+   *  can use every schema, also one inside of an operation: such a schema has an address too. */
+  blind(p: At): string[] { return [...new Set(this.lost.filter(l => l.out && this.canReach(l, p)).map(l => this.lostText(l)))]; }
+  private canReach(l: { file: string; at: string }, p: At) {
+    const from: At = { file: l.file, pointer: l.at }, way = steps(l.at), holder: At = { file: l.file, pointer: l.at.split('/').slice(0, -2).join('/') };
+    // An example contains data, and refers to nothing.
+    if (way.at(-2) === 'examples' && (l.at.startsWith('/components/examples/') ? this.isContainerOf(holder, 'components') : ['parameter', 'header', 'media'].some(k => this.isContainerOf(holder, k as Kind)))) return false;
+    const kinds = this.kindsAt(from), to = this.kindsAt(p);
+    // What nobody understands could be anything.
+    return !kinds.length || !to.length || kinds.some(k => { const all = this.leadsTo(k); return !all || to.some(t => all.has(t)); });
+  }
+  private isContainerOf(p: At, kind: Kind) { return this.containers.has(`${kind} ${keyOf(p)}`); }
+  private kindsAt(p: At): Kind[] {
+    const o = this.occurrence(p), last = steps(p.pointer).at(-1), parent: At = { file: p.file, pointer: p.pointer.slice(0, p.pointer.lastIndexOf('/')) };
+    const all = (Object.keys(NEW) as Kind[]).filter(k => this.isContainerOf(p, k));
+    // The names of the headers belong to the response.
+    if (last === 'headers') all.push(...(['response', 'encoding'] as const).filter(k => this.isContainerOf(parent, k)));
+    return [...new Set([...all, ...o ? [o.itself ? o.role as 'parameter' | 'header' : 'schema' as const] : []])];
+  }
+  /** Everything that can be behind a part of this kind. Nothing if it can also name parts without a reference: links and callbacks do. */
+  private leadsTo(kind: Kind): Set<Kind> | undefined {
+    const out = new Set<Kind>([kind]);
+    for (const k of out) { const every = EVERY[k]; if (every) out.add(every.kind); for (const [to] of Object.values(this.slots(k))) out.add(to); }
+    return ['root', 'components', 'paths', 'item', 'operation', ...this.version.draft === 2 ? [] : ['response', 'callback']].some(k => out.has(k as Kind)) ? undefined : out;
+  }
+  private lostText(l: { file: string; at: string; reference: string; out: boolean }) { const line = this.line({ file: l.file, pointer: l.at }); return `"${l.reference}" in ${l.file}${line ? `, line ${line}` : ''} leads to ${l.out ? 'something that is not among the files, or that is not certain. It could use this too' : 'nothing that is known'}`; }
+  private leaves(p: At, reference: string) { try { this.sources.target(p.file, p.pointer, reference); return false; } catch (e) { return e instanceof Blocked && !['missing-definition', 'bad-reference'].includes(e.code); } }
   private value(p: At): unknown { return valueAt(this.sources.placed.get(p.file)?.parsed.value, p.pointer); }
   private line(p: At) { return this.sources.placed.get(p.file)?.parsed.line(p.pointer); }
   private slots(kind: Kind) { return SLOTS[this.version.draft][kind] ?? {}; }
@@ -205,9 +250,9 @@ export class ApiPlaces {
   isPart(p: At) { return this.partUses.has(keyOf(p)) || this.containers.has(`parameter ${keyOf(p)}`) || this.containers.has(`header ${keyOf(p)}`); }
   usesOfPart(p: At): ApiUse[] { return (this.partUses.get(keyOf(p)) ?? []).map(u => ({ ...u, line: this.line(u.at) })); }
   private operations(main: At) {
-    const root = object(this.value(main));
-    for (const { at, name } of this.inside(under(main, 'paths'), 'paths')) this.item(at, { ...START, address: name, taken: true }, [], `/paths${step(name)}`);
-    if (this.version.draft === 2020) for (const name of Object.keys(object(root.webhooks))) this.item(under(main, 'webhooks', name), { ...START, address: name, inside: 'webhook' }, []);
+    const root = object(this.value(main)), inside = main.file === this.sources.main ? {} : { inside: `the API in ${main.file}` }, taken = main.file === this.sources.main;
+    for (const { at, name } of this.inside(under(main, 'paths'), 'paths')) this.item(at, { ...START, address: name, taken, ...inside }, [], taken ? `/paths${step(name)}` : undefined);
+    if (this.version.draft === 2020) for (const name of Object.keys(object(root.webhooks))) this.item(under(main, 'webhooks', name), { ...START, address: name, inside: taken ? 'webhook' : `${inside.inside}, webhook` }, []);
   }
   /** "way" are the operations around it. A callback can lead back to its own operation. */
   private item(at: At, c: Context, way: string[], key?: string) {
@@ -230,7 +275,7 @@ export class ApiPlaces {
   }
   private operation(item: At, at: At, c: Context, way: string[]) {
     this.note(c);
-    const old = this.version.draft === 2, o = object(this.value(at)), root = object(this.value({ file: this.sources.main, pointer: '' }));
+    const old = this.version.draft === 2, o = object(this.value(at)), root = object(this.value(this.around));
     const listed = (k: 'consumes' | 'produces') => [o[k] ?? root[k]].flat().filter((x): x is string => typeof x === 'string'), types = (k: 'consumes' | 'produces') => { const all = listed(k); return !all.length || usable(all).length > 0; }, said = (k: 'consumes' | 'produces') => listed(k).length ? { types: listed(k) } : {};
     // An operation can have its own form of a parameter that its path has. Then the other one says nothing here.
     const parameters = new Map<string, { at: At; c: Context; entry: At }>(), hidden: ApiParameter[] = [];
@@ -289,12 +334,12 @@ export class ApiPlaces {
   private connect() {
     const add = (to: At, from: At & { by?: true }) => this.edges.set(keyOf(to), [...this.edges.get(keyOf(to)) ?? [], from]), all: { to: At; from: At }[] = [];
     for (const [file, { parsed }] of this.sources.placed) {
-      for (const { reference, at } of references(parsed.value, OPENAPI_MAPS)) { const to = this.to({ file, pointer: at }, reference); if (to) { add(to, { file, pointer: at }); all.push({ to, from: { file, pointer: at } }); } else this.lost.push({ file, at, reference }); }
+      for (const { reference, at } of references(parsed.value, OPENAPI_MAPS)) { const to = this.to({ file, pointer: at }, reference); if (to) { add(to, { file, pointer: at }); all.push({ to, from: { file, pointer: at } }); } else this.lost.push({ file, at, reference, out: this.leaves({ file, pointer: at }, reference) }); }
       // Behind the field that decides, a message can be of any of these schemas. No reference says so.
       visit(parsed.value, (s, way) => {
         const d = s.discriminator, from: At = { file, pointer: way.map(step).join('') };
         if (this.version.draft === 2 ? typeof d !== 'string' : !isObject(d)) return;
-        for (const name of Object.values(object(object(d).mapping))) if (typeof name === 'string') { const to = this.named(name) ?? this.to(from, name); if (to) add(to, { ...from, by: true }); else this.lost.push({ file, at: `${from.pointer}/discriminator`, reference: name }); }
+        for (const name of Object.values(object(object(d).mapping))) if (typeof name === 'string') { const to = this.named(name, file) ?? this.to(from, name); if (to) add(to, { ...from, by: true }); else this.lost.push({ file, at: `${from.pointer}/discriminator`, reference: name, out: this.severalNamed(name, file) || this.leaves(from, name) }); }
         for (const to of this.derived(from)) add(to, { ...from, by: true });
       }, OPENAPI_MAPS);
     }
@@ -302,7 +347,10 @@ export class ApiPlaces {
     for (let n = -1; n !== this.occurrences.size; ) { n = this.occurrences.size; for (const { to, from } of all) if (this.occurrence(from) && !this.occurrence(to)) this.occurrences.set(keyOf(to), { ...to, role: 'named' }); }
   }
   /** A discriminator can name a schema without its address. */
-  named(name: string): At | undefined { const at = { file: this.sources.main, pointer: this.version.schemas + step(name) }; return this.version.draft !== 2 && this.value(at) !== undefined ? at : undefined; }
+  named(name: string, from = this.sources.main): At | undefined { const all = this.allNamed(name, from); return all.length === 1 ? all[0] : undefined; }
+  private severalNamed(name: string, from: string) { return this.allNamed(name, from).length > 1; }
+  /** In another file, the name can be one of this file or one of the main one. The versions of the standard do not agree. */
+  private allNamed(name: string, from: string): At[] { return this.version.draft === 2 ? [] : [...new Set([this.sources.main, from])].map(file => ({ file, pointer: this.version.schemas + step(name) })).filter(at => this.value(at) !== undefined); }
   /** The named schemas that are built on this one, over any number of others. */
   derived(base: At): At[] {
     const found = new Map<string, At>(), all = this.children ??= [...this.occurrences.values()].filter(o => o.role === 'named').map(o => ({ at: { file: o.file, pointer: o.pointer }, on: (Array.isArray(object(this.value(o)).allOf) ? object(this.value(o)).allOf as unknown[] : []).flatMap((_, i) => { const p = under(o, 'allOf', String(i)), r = this.refers(p), t = r === undefined ? undefined : this.to(p, r); return t ? [keyOf(t)] : []; }) }));
@@ -327,7 +375,7 @@ export class ApiPlaces {
       for (let q = p.pointer; ; q = q.slice(0, q.lastIndexOf('/'))) { open.push(...(this.edges.get(`${p.file}#${q}`) ?? []).filter(e => !p.by || q !== p.pointer || e.by || !/\/allOf\/\d+$/.test(e.pointer))); if (!q) break; }
     }
     const lined = <T extends At>(x: T) => ({ ...x, line: this.line(x) });
-    return { uses: uses.map(u => ({ ...u, line: this.line(u.at) })), occurrences: [...occurrences.values()], elsewhere: [...elsewhere.values()].map(lined), unsure: this.lost.map(l => { const line = this.line({ file: l.file, pointer: l.at }); return `"${l.reference}" in ${l.file}${line ? `, line ${line}` : ''} leads to nothing that is known`; }) };
+    return { uses: uses.map(u => ({ ...u, line: this.line(u.at) })), occurrences: [...occurrences.values()], elsewhere: [...elsewhere.values()].map(lined), unsure: this.lost.filter(l => !l.out || this.canReach(l, at)).map(l => this.lostText(l)) };
   }
   /** A part of an operation or of what operations share, and no named schema. */
   belongs(p: At) { const o = this.occurrence(p); return o ? o.role !== 'named' : this.isContainer(p); }
@@ -360,7 +408,7 @@ export class ApiPlaces {
     const inner = (at: At) => this.wire(at, [...way, keyOf(p)]), list = (k: string) => Array.isArray(v[k]) ? (v[k] as unknown[]).map((_, i) => inner(under(p, k, String(i)))) : [];
     if (ref !== undefined) { const t = this.to(p, ref); return t ? inner(t) : { any: true }; }
     const types = [v.type].flat().filter((t): t is string => typeof t === 'string'), values = Array.isArray(v.enum) ? v.enum : 'const' in v ? [v.const] : undefined, kinds = types.length ? types : values ? values.map(x => x === null ? 'null' : Array.isArray(x) ? 'array' : typeof x) : isObject(v.properties) || isObject(v.additionalProperties) ? ['object'] : 'items' in v ? ['array'] : [];
-    if (kinds.includes('null') || (this.version.draft === 3 && v.nullable === true)) out.empty = true;
+    if (kinds.includes('null') || (this.sources.areaOf(p.file, p.pointer).draft === 3 && v.nullable === true)) out.empty = true;
     if (kinds.some(k => ['string', 'number', 'integer', 'boolean', 'bigint'].includes(k))) out.simple = true;
     if (kinds.includes('array')) out.list = 'items' in v ? inner(under(p, 'items')) : { any: true };
     if (kinds.includes('object')) out.object = Object.keys(object(v.properties)).some(n => { const w = inner(under(p, 'properties', n)); return w.list || w.object; }) ? 'nested' : 'flat';
@@ -391,8 +439,27 @@ export class ApiPlaces {
   /** Whose schema it is: a named one, one that a shared part of the file has, or one of a single operation. A parameter can also be for a whole address. */
   owner(p: At): { kind: 'schema' | 'part' | 'operation' | 'address'; name?: string } {
     const way = steps(p.pointer);
-    if (this.occurrence(p)?.role === 'named') return { kind: 'schema', name: way[steps(this.version.schemas).length] };
+    if (this.occurrence(p)?.role === 'named') return { kind: 'schema', name: this.nameOf(p) };
+    // Another file has no list for all of its parts, so what is shared is known from who leads there.
+    if (p.file !== this.sources.main && !['components', 'responses', 'parameters', 'paths'].includes(way[0])) return way.length ? { kind: 'part', name: way[0] } : { kind: 'part', name: p.file };
     return way[0] === 'components' ? { kind: 'part', name: way[2] } : way[0] === 'responses' || way[0] === 'parameters' ? { kind: 'part', name: way[1] } : way[0] === 'paths' && way[2] === 'parameters' ? { kind: 'address', name: way[1] } : { kind: 'operation' };
+  }
+
+  /** What a named schema is called: by its place in a list, or as its file. */
+  /** What a place is called for a reader: as its schema, its shared part, or its operation. */
+  called(p: At): string {
+    const { kind, name } = this.owner(p), way = steps(p.pointer), i = way.findIndex(s => METHODS.includes(s));
+    if (kind !== 'operation' && name !== undefined) return name;
+    return way[0] === 'paths' || way[0] === 'webhooks' ? `${way[2] ? `${way[2].toUpperCase()} ` : ''}${way[1]}` : i >= 0 ? way.slice(0, i + 1).join(' ') : p.file;
+  }
+  private nameOf(p: At): string { const o = this.occurrence(p)!, way = steps(o.pointer); return way.at(-1) ?? o.file; }
+  /** The last step of this way is the name of a schema, and it can get another one there. */
+  defines({ file, pointer }: At): boolean {
+    const way = steps(pointer), list = steps(this.version.schemas), listed = LISTS.includes(way.at(-2)!);
+    if (way.length === list.length + 1 && list.every((s, i) => way[i] === s)) return true;
+    if (file === this.sources.main) return this.version.draft === 2020 && listed;
+    // In another file, the schemas can stand in a list of JSON Schema, or directly at its start.
+    return listed || (way.length === 1 && this.occurrences.get(keyOf({ file, pointer }))?.role === 'named' && !this.occurrences.has(`${file}#`) && !this.documents.includes(file));
   }
 
   /** The other types of the content that this place belongs to. */

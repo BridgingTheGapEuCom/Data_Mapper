@@ -433,7 +433,11 @@ Changes of the named schemas (`components/schemas`, or `definitions` in 2.0), of
 - The name of a path parameter is never changed, because it is a part of the address. Parameters and headers cannot be added, taken out or moved to another place.
 - A parameter cannot become a list or an object, or stop being one. The original says how it is written in the call (`style`, `explode`, `collectionFormat`), and UDM does not know this.
 
-**Not built yet:** any change in an API with several files. Paths and operations are never changed.
+- An API can have several files. Each change is written into the file that describes the part. The report names each changed file with its path, its changed places, and the operations and mappings that are affected. All other files stay as they are, and all files come as one `.zip`.
+- If a reference leads to a file that was not chosen, or to the internet, everything that the missing part could use cannot change. A missing schema could use every schema, but no parameter and no header. Descriptions and examples can always change. Nothing is downloaded.
+- If several schemas come from the same original, each export has only the changes of its own schema, and says so. It also names other versions of the schema, and schemas from a file with the same name and another content. These are not compared. If two of them want to change the same place in different ways, no file is made until you take one change back.
+
+Paths and operations are never changed.
 
 **What cannot be written into an original JSON Schema**
 

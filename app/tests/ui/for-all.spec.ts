@@ -106,6 +106,11 @@ test('the parts, mappings and integrations are shown, a new problem is confirmed
   await sure.check();
   await apply(page).click();
   await expect(save(page)).toBeEnabled();
+  // The file says itself who is affected by what is written in it.
+  const files = page.getByRole('region', { name: 'Files' });
+  await files.getByText('3 mappings and integrations affected').click();
+  await expect(files.getByRole('button', { name: 'Text to note' })).toBeVisible();
+  await expect(files.getByRole('button', { name: 'Archive' })).toBeVisible();
   const now = await bytes(page), want = JSON.parse(text);
   want.$defs.Price.properties.note = { type: 'integer' };
   expect(JSON.parse(now)).toEqual(want);

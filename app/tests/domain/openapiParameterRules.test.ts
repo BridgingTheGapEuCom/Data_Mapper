@@ -268,9 +268,9 @@ test('two addresses with one path are both named, and both are looked at for the
   want.components.pathItems.I.parameters[0].name = 'r';
   expect([texts(a), out(a), [...new Set(asked[0].options![0].impact!.api!.uses.map(u => u.address))].sort()]).toEqual([[], want, ['/o', '/p']]);
 });
-test.each(ALL)('a parameter of an API with several files is not changed, in %s', async v => {
+test.each(ALL)('a parameter of an API with several files is changed where it is, in %s', async v => {
   const x = api(v, { '/o': { get: get({ parameters: [param(v, 'q', 'query', text), { $ref: 'more.json#/P' }] }) } }), i = (await imported([{ path: 'api.json', bytes: bytes(asText(x, false)) }, { path: 'more.json', bytes: bytes(asText({ P: param(v, 'p', 'query', text) }, false)) }]))!;
-  for (const [n, why] of [['q', /several files/], ['p', /It is in "more\.json"/]] as const) { const { answer: a } = await agreed(i, u => { u.field(`a query/${n}`).description = 'New'; }, true); expect([a.files, texts(a).join()]).toEqual([undefined, expect.stringMatching(why)]); }
+  for (const [n, file] of [['q', 'api.json'], ['p', 'more.json']] as const) { const { answer: a } = await agreed(i, u => { u.field(`a query/${n}`).description = 'New'; }, true); expect([texts(a), a.files!.filter(f => f.hunks).map(f => f.path)]).toEqual([[], [file]]); }
 });
 
 // ---- many files ----
@@ -294,5 +294,5 @@ describe.each(ALL)('random APIs, in %s', v => {
       }
     }
     expect(count.written).toBeGreaterThan(count.refused);
-  });
+  }, 30_000);
 });

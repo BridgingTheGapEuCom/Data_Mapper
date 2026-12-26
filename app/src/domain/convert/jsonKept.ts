@@ -21,7 +21,7 @@ export interface Intent {
   /** It got a name. So it is in the definitions now, and a reference is in its place. */ named: (at: At) => boolean;
   /** A rule that was taken out by a decision, or a format that belongs to the old type. */ taken: (at: At, key: string) => boolean;
   /** New names of fields, for the rules that name them. */ names: Map<string, Set<string>>;
-  /** In OpenAPI: the places that are schemas, and the list of the named ones. Everything around them has to stay as it is. */ api?: { schemas: At[]; list: string; maps: string[]; /** Parameters and headers that are changed themselves. */ parts: At[] };
+  /** In OpenAPI: the places that are schemas, and the list of the named ones. Everything around them has to stay as it is. */ api?: { schemas: At[]; list: string; /** The file that new ones go to. */ main: string; maps: string[]; /** Parameters and headers that are changed themselves. */ parts: At[] };
 }
 export interface Kept { /** How many facts were compared. */ facts: number; lost: { at: At; key: string }[] }
 
@@ -50,7 +50,7 @@ export function kept(before: Map<string, unknown>, after: Map<string, unknown>, 
       if (taken(at, n)) { out.facts++; continue; }
       if (own(b, now)) other(a[n], b[now], place, () => out.lost.push({ at, key: n })); else out.lost.push({ at, key: n });
     }
-    if (at.pointer !== api!.list) for (const n of Object.keys(b)) if (!used.has(n) && !taken(at, n) && !(at.pointer + step(n) + '/').startsWith(`${api!.list}/`) && !api!.list.startsWith(`${at.pointer}${step(n)}/`)) out.lost.push({ at, key: n });
+    if (at.pointer !== api!.list || at.file !== api!.main) for (const n of Object.keys(b)) if (!used.has(n) && !taken(at, n) && (at.file !== api!.main || (!(at.pointer + step(n) + '/').startsWith(`${api!.list}/`) && !api!.list.startsWith(`${at.pointer}${step(n)}/`)))) out.lost.push({ at, key: n });
   }
   function walk(v: unknown, w: unknown, at: At) {
     if (gone(at)) return;

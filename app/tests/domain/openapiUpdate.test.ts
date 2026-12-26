@@ -8,7 +8,7 @@ import { updateOriginal } from '../../src/domain/convert/update';
 import { WRITES } from '../../src/domain/convert/surround';
 import type { UdmDocument } from '../../src/domain/formats';
 import { ALL, answer, api, asText, fixture, param, ref, send, type Json, type V } from './apis';
-import { bytes, imported, textOf, update, type Imported, type Udm } from './updating';
+import { agreed, bytes, imported, textOf, update, type Imported, type Udm } from './updating';
 
 // An OpenAPI file is given out unchanged, or the application says why a change is not written. What is written: see "openapiReady" and "openapiNamed".
 
@@ -84,7 +84,8 @@ describe('what is not certain', () => {
   const own = { type: 'object', properties: { id: text } };
   test('another file of the API', async () => {
     const i = (await imported([{ path: 'api.json', bytes: bytes(JSON.stringify(api('3.0', { '/o': { get: { responses: { 200: answer('3.0', { $ref: 'part.json#/A' }) } } } }))) }, { path: 'part.json', bytes: bytes(JSON.stringify({ A: own })) }]))!;
-    expect(await why(i, u => { u.field('A/id').name = 'key'; })).toEqual(['It is in "part.json". Changing another file of an API is not possible yet']);
+    const { answer: a } = await agreed(i, u => { u.field('A/id').name = 'key'; }, true);
+    expect(a.files!.map(f => [f.path, Boolean(f.hunks)])).toEqual([['api.json', false], ['part.json', true]]);
   });
   test('links that do not fit the original, or lead nowhere, stop everything', async () => {
     const i = await open(shop('3.0')), id = i.doc.definitions.find(d => d.name === 'Order')!.id;

@@ -19,6 +19,7 @@ import { ApiPlaces, useText, wireText, writtenAlike, type ApiUse } from './opena
 import type { Sources } from './sources';
 import { spreads, type Twin } from './openapiParts';
 import { aroundApi, JSON_SCHEMA, WRITES } from './surround';
+import { compared, type Beside, type Neighbour } from './together';
 import { compareVersions, withIds } from './versions';
 
 // The original with the changes of the architect: planned, written, and then read again. The result is only given if
@@ -30,6 +31,7 @@ type File = { path: string; bytes: Uint8Array };
 /** The originals in the order of the companion file, with their places relative to each other. */
 export interface UpdateRequest {
   doc: UdmDocument; companion: Companion; files: File[];
+  /** Other schemas of the project. They can come from the same files, and want to change them too. */ others?: Neighbour[];
   /** Only this change is asked about, with this answer for each other type of its content. By the place of the content. */ scope?: { id: string; media: Record<string, 'for-all' | 'only-here'> };
 }
 /** What can be decided. It was tried, and its result has passed all checks. */
@@ -37,7 +39,7 @@ export interface Option {
   choice: Choice | 'undo'; rule: string; about: string; mirror?: 'fields' | 'all'; twins?: Twin[];
   /** For "for-all": what changes in the original, and what else gets it. */ impact?: Impact;
   /** "for-all" can need more than one place of the original. These are decided with it. */ then?: Step[];
-  /** What it brings with it, in words. */ notes: string[]; /** What changes in UDM too. */ follow: { id: string; at: string; text: string }[]; /** What is different in the original, with only this change. */ pieces: ({ path: string } & Hunk)[]; more: number;
+  /** What it brings with it, in words. */ notes: string[]; /** What changes in UDM too. */ follow: { id: string; at: string; text: string }[]; /** What is different in the original, with only this change. */ pieces: ({ path: string } & Hunk)[]; more: number; /** All files that would be different. */ files: string[];
 }
 interface Answered { got: Outcome; /** The next question, and what it can be answered with. */ further?: { text: string; ways: Way[] }; step: Step; now: { alone: UdmDocument; doc: UdmDocument; companion: Companion } }
 const doubt = (unsure: string[]): Why[] => unsure.slice(0, 3).map(text => ({ text: `It cannot be changed for everything that uses it, because it is not certain what that is: ${text}` }));
@@ -58,12 +60,16 @@ interface Why { text: string; file?: string; line?: number; also?: string[] }
 export interface Row extends Change { state: 'updated' | /** It can be written after somebody has agreed to what it does to the API. */ 'confirm' | 'conflict' | 'unsupported'; /** The operations that use it. */ uses?: Used[]; /** Why it is not written. */ reasons: Why[]; /** What it brings with it. */ notes: string[]; options?: Option[] }
 export interface UpdateAnswer {
   rows: Row[];
-  /** Only if everything can be written. */ files?: (File & { /** Missing if it stays as it is. */ hunks?: Hunk[] })[];
+  /** Only if everything can be written. */ files?: (File & { /** Missing if it stays as it is. */ hunks?: Hunk[]; /** What is different in it, and for which changes. */ places?: Changed[] })[];
+  /** Other schemas that come from the same files. */ others?: Beside[];
+  /** What would have been written, if another schema stands against it. */ planned?: { path: string; hunks?: Hunk[]; places?: Changed[] }[];
   /** Why nothing can be written at all. */ problem?: string;
   /** How many rules, remarks and extensions that only the original has were compared, and are the same. */ facts?: number;
   /** There was no time to try everything that could be decided. */ unfinished?: boolean;
   /** It is not known whether what is not refused can be written. */ unchecked?: boolean;
 }
+/** A declaration in a file that is written again. "ids" are the fields and definitions that wanted it. */
+export interface Changed { name: string; line?: number; how: 'change' | 'name' | 'reference' | 'new'; ids: string[] }
 interface Outcome extends UpdateAnswer { reasons: Map<string, Reason[]> }
 
 const DEFECT = 'The result was checked, and it is not what it should be. So it is not given out, and the original stays as it is. This is a defect of the application';
@@ -72,6 +78,18 @@ const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b
 const placeOf = (at: string, files: string[]): At => { const [, n, pointer] = /^(\d+)#([^]*)$/.exec(at)!; return { file: files[Number(n)], pointer }; };
 
 export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnswer> {
+  const { files, others } = request, twice = files.find((f, i) => files.findIndex(x => x.path.toLowerCase() === f.path.toLowerCase()) < i);
+  if (twice) return { rows: [], problem: `Two of the files would be written as "${twice.path}"` };
+  const answer = await own(request);
+  if (!others?.length || request.scope) return answer;
+  const beside: Beside[] = [];
+  // Another version of this schema is no other wish: it is this one at another time. It is only named.
+  for (const o of others) { const x = await compared({ was: files, now: answer.files }, o, o.doc.id === request.doc.id, async () => { const { doc, files, companion } = o; try { return companion && (await attempt({ doc, files, companion }, validDecisions(companion, doc))).files; } catch { return undefined; } }); if (x) beside.push(x); }
+  // One of two different wishes for the same place would be lost, and nobody has chosen between them.
+  if (beside.some(x => x.conflicts.length)) { answer.planned = answer.files?.map(({ path, hunks, places }) => ({ path, hunks, places })); delete answer.files; }
+  return { ...answer, ...beside.length && { others: beside } };
+}
+async function own(request: UpdateRequest): Promise<UpdateAnswer> {
   const { doc, companion } = request, first = await attempt(request, validDecisions(companion, doc)), { reasons, ...answer } = first, refused = () => answer.rows.filter(r => r.state !== 'updated');
   if (!refused().length || answer.problem || !WRITES.has(doc.source?.format as FormatId)) return answer;
   // Each way out is tried by itself: with only this one change, and with everything that is checked for an export.
@@ -156,14 +174,14 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
         ...shared.some(x => x.api) && { api: { uses: used([...shared.flatMap(x => x.api?.uses ?? []), ...uses], companion), unsure: [...new Set(shared.flatMap(x => x.api?.unsure ?? []))], callers: callersOf(doc, companion, [row.id, ...follow.map(f => f.id)]) } },
         stay: [...new Set(shared.flatMap(x => x.values))].filter(id => !moved.has(id) && !holds.has(id)).flatMap(id => { const at = placeIn(doc, id); return at === undefined ? [] : [{ id, at }]; }),
       };
-      options.push({ ...step, ...then.length && { then }, ...impact && { impact }, follow, pieces: pieces.slice(0, 20), more: Math.max(0, pieces.length - 20), notes: [...got.rows.find(r => r.id === row.id)?.notes ?? [], ...!then.length && further !== undefined ? [`Another decision is needed after this one: ${further}`] : []] });
+      options.push({ ...step, ...then.length && { then }, ...impact && { impact }, follow, pieces: pieces.slice(0, 20), more: Math.max(0, pieces.length - 20), files: got.files?.filter(f => f.hunks).map(f => f.path) ?? [], notes: [...got.rows.find(r => r.id === row.id)?.notes ?? [], ...!then.length && further !== undefined ? [`Another decision is needed after this one: ${further}`] : []] });
     }
     // Only what can really be written is asked. Otherwise somebody would agree to it for nothing.
     if (row.state === 'confirm' && !options.some(o => o.impact)) {
       if (late()) answer.unfinished = true;
       else { row.state = 'unsupported'; if (row.reasons.length === said) row.reasons = [...row.reasons, { text: alone ? `Even if this is confirmed, it cannot be written${last ? `: ${last}` : ''}` : 'It cannot be tried without the other changes of this schema. Decide about them first, or take them back' }]; }
     }
-    if (undone(doc, companion, new Set([row.id]))) options.push({ choice: 'undo', rule: '', about: '', notes: [], follow: [], pieces: [], more: 0 });
+    if (undone(doc, companion, new Set([row.id]))) options.push({ choice: 'undo', rule: '', about: '', notes: [], follow: [], pieces: [], more: 0, files: [] });
     if (options.length) row.options = options;
   }
   return answer;
@@ -246,6 +264,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   for (const c of copies) plan.notes.set(c.ids, [...plan.notes.get(c.ids) ?? [], c.text]);
   const rowsNow = () => rowsOf(changes, plan, old, x => back.get(x) ?? x, line).map(r => { const uses = plan.uses.get(old(r.id)) ?? plan.uses.get(`new ${r.id}`); return uses?.length ? { ...r, uses: used(uses, companion) } : r; }), reasons = () => new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v.map(r => r.ways ? { ...r, ways: r.ways.map(w => w.shared ? { ...w, shared: { ...w.shared, values: w.shared.values.map(x => back.get(x) ?? x), ...w.shared.twins && { twins: w.shared.twins.map(t => ({ ...t, id: back.get(t.id) ?? t.id })) } } } : w) } : r)]));
   let rows = rowsNow();
+  const changedIn = (file: string): Changed[] => [...Map.groupBy(plan.written.filter(w => w.at.file === file), w => `${w.how} ${w.at.pointer}`).values()].map(all => ({ name: api?.called(all[0].at) ?? (surround ?? JSON_SCHEMA).called(file, steps(all[0].at.pointer)), line: line(all[0].at), how: all[0].how, ids: [...new Set(all.flatMap(w => w.ids))].map(x => back.get(x) ?? x.replace(/^new /, '')) })).sort((a, b) => (a.line ?? 0) - (b.line ?? 0));
   const answer = (more: Partial<Outcome> = {}): Outcome & { names: string[] } => ({ rows, reasons: reasons(), names, ...more });
   if (rows.some(r => r.state !== 'updated')) return answer();
 
@@ -326,14 +345,14 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   const view = { ...doc, definitions: withLimits(doc.definitions) }, against = (definitions: Definition[], links: Record<string, string[]>) => { const c = compareVersions(view.definitions, definitions); return changesSince(companionOf(view, companion.files, { links, definitions, import: companion.import }, c.ids), view).filter(x => !x.own); };
   const known = new Set(changes.map(c => c.id)), always = new Set(changesSince(companionOf(doc, companion.files, { links: start.answer.links, definitions: imported.map(d => d), import: companion.import }, back), doc).filter(c => !c.own && !known.has(back.get(c.id) ?? c.id)).map(c => `${c.id} ${c.text}`));
   // Some names were never in the original: the import makes them from the place. They are not a difference.
-  const defines = surround?.defines ?? JSON_SCHEMA.defines, placed = byPlace(was.filter(d => d.name && links[d.id]?.[0]?.pointer && !defines(steps(links[d.id][0].pointer))), id => links[id]?.map(l => { const m = plan.moved(l); return `${names.indexOf(m.file)}#${m.pointer}`; }) ?? []);
+  const defines = surround?.defines ?? JSON_SCHEMA.defines, placed = byPlace(was.filter(d => d.name && links[d.id]?.[0]?.pointer && !defines(links[d.id][0])), id => links[id]?.map(l => { const m = plan.moved(l); return `${names.indexOf(m.file)}#${m.pointer}`; }) ?? []);
   for (const d of result) { const old = d.name ? placed(d, id => again.answer.links[id] ?? []) : undefined, n = old && now.find(n => n.id === old.id)?.name; if (n) d.name = n; }
   const rest = against(result, again.answer.links).filter(c => !always.has(`${c.id} ${c.text}`) && !(c.text === 'was added' && alone.has(links[old(c.id)]?.[0]?.file)));
   if (rest.length) { rows = check(rows, rest); return answer(); }
   // What the import says about the result is what it said about the original. A new difference would be a loss that nobody planned.
   const said = (n: typeof again.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [first, next] = [base.answer, again.answer].map(x => said(x.conversion.notes));
   for (const [code, list] of next) if (list.length > (first.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type' && !(plan.closes && code === 'closed') && !(code === 'other-content' && plan.media.some(m => m.how !== 'too'))) { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
-  return answer({ facts: facts.facts, files: made.map(({ path, bytes }, i) => { const w = plan.texts.get(names[i]), copy = base.files[i] !== files[i]; return { path, bytes, ...(w || copy) && { hunks: hunks(decode(files[i].bytes), { text: decode(bytes), edits: copy ? undefined : w?.edits }) } }; }) });
+  return answer({ facts: facts.facts, files: made.map(({ path, bytes }, i) => { const w = plan.texts.get(names[i]), copy = base.files[i] !== files[i]; return { path, bytes, ...(w || copy) && { places: changedIn(names[i]), hunks: hunks(decode(files[i].bytes), { text: decode(bytes), edits: copy ? undefined : w?.edits }) } }; }) });
 }
 
 const used = (uses: ApiUse[], c: Companion): Used[] => { const chosen = new Set(c.import.chosen), all = new Map(uses.map(u => [JSON.stringify([u.at, u.inside, u.method, u.address, u.part, u.status, u.media, u.name]), u])); return [...all.values()].map(u => ({ ...u, chosen: u.taken && u.key !== undefined && chosen.has(u.key) })); };
@@ -385,7 +404,7 @@ function keptIn(base: Stage, after: Sources, plan: Plan, was: Definition[], now:
   // A file that nothing refers to any more is not read again. It is given out as it was.
   const before = values(base.sources), left = values(after);
   for (const f of files) if (!after.placed.has(f) && !plan.texts.has(f)) left.set(f, before.get(f));
-  return kept(before, left, { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names, ...api && { api: { schemas: [...api.occurrences.values()].filter(o => !o.itself || plan.touched.some(t => t.at.file === o.file && (t.at.pointer === o.pointer || t.at.pointer.startsWith(`${o.pointer}/`)))), parts: [...plan.touched.map(t => t.at), ...plan.taken.map(t => t.at)].filter(p => !api.occurrence(p)), list: api.version.schemas, maps: aroundApi(api).maps } } });
+  return kept(before, left, { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names, ...api && { api: { schemas: [...api.occurrences.values()].filter(o => !o.itself || plan.touched.some(t => t.at.file === o.file && (t.at.pointer === o.pointer || t.at.pointer.startsWith(`${o.pointer}/`)))), parts: [...plan.touched.map(t => t.at), ...plan.taken.map(t => t.at)].filter(p => !api.occurrence(p)), list: api.version.schemas, main: files[0], maps: aroundApi(api).maps } } });
 }
 
 /** A reference with a copy of what it refers to in its place. Only if the copy means the same there. */

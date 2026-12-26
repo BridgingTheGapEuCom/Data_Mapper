@@ -39,7 +39,7 @@ export class ApiNames {
 
   private discriminator(at: At, s: Json): Discriminator {
     const d = s.discriminator, text = typeof d === 'string' ? under(at, 'discriminator') : under(at, 'discriminator', 'propertyName'), options = (['oneOf', 'anyOf'] as const).flatMap(k => Array.isArray(s[k]) ? (s[k] as unknown[]).map((o, i) => this.to(under(at, k, String(i)), object(o).$ref)) : []).filter(x => x !== undefined), derived = this.api.derived(at);
-    const mapping = Object.entries(object(object(d).mapping)).filter((e): e is [string, string] => typeof e[1] === 'string').map(([value, text]) => ({ value, text, at: under(at, 'discriminator', 'mapping', value), target: this.api.named(text) ?? this.to(at, text) }));
+    const mapping = Object.entries(object(object(d).mapping)).filter((e): e is [string, string] => typeof e[1] === 'string').map(([value, text]) => ({ value, text, at: under(at, 'discriminator', 'mapping', value), target: this.api.named(text, at.file) ?? this.to(at, text) }));
     // Without alternatives, a message can also be of the schema that has it.
     const implied = [...options, ...derived, ...options.length ? [] : [at]], members = new Set<string>();
     for (let open = [at, ...implied, ...mapping.flatMap(m => m.target ?? [])]; open.length;) {

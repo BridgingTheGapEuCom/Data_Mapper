@@ -279,6 +279,88 @@ test('several files come back as one archive with their folders', async ({ page 
   expect(got).toEqual(Object.fromEntries(['orders.xsd', 'lines.xsd', 'common/types.xsd'].map(f => [f, fs.readFileSync(path.join(samples, 'orders-xsd', f)).toString('hex')])));
 });
 
+/** All changes that need it are confirmed, with the keyboard only. */
+async function confirmAll(page: Page) {
+  const report = page.getByRole('region', { name: 'Report' }), look = report.getByRole('button', { name: /^(Look at the operations and confirm|Change .*for all uses)…$/ });
+  await look.first().press('Enter');
+  const would = report.getByRole('region', { name: /^What this means: change/ });
+  for (const box of await would.getByRole('checkbox').all()) await box.press('Space');
+  await would.getByRole('button', { name: 'Apply' }).press('Enter');
+  await expect(would).toHaveCount(0);
+}
+const unpacked = (at: string) => JSON.parse(execFileSync('python3', ['-I', '-c', 'import zipfile,sys,json\nz=zipfile.ZipFile(sys.argv[1])\nprint(json.dumps({n:z.read(n).decode() for n in z.namelist()}))', at], { encoding: 'utf8' })) as Record<string, string>;
+async function shop(page: Page) {
+  await open(page);
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await choose(page, 'Choose a folder', path.join(samples, 'shop'));
+  await page.getByLabel('Main file').selectOption('shop.yaml');
+  await form(page).getByRole('checkbox', { name: /^I have seen/ }).check();
+  await form(page).getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByRole('button', { name: /^Save \d+ files$/ }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  await page.getByRole('treeitem', { name: /^Problem\b/ }).first().press('ArrowRight');
+  await rename(page, 'title', 'heading');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+}
+const SHOP = ['shop.yaml', 'common/problem.yaml'], before = () => Object.fromEntries(SHOP.map(f => [f, fs.readFileSync(path.join(samples, 'shop', f), 'utf8')]));
+
+test('a change in another file of an API: every file says what is written in it, and the others stay as they are', async ({ page }) => {
+  await shop(page);
+  await expect(save(page)).toBeDisabled();
+  await confirmAll(page);
+  await expect(save(page)).toBeEnabled();
+  const files = page.getByRole('region', { name: 'Files' });
+  await expect(files).toContainText('Files: 1 changed, and 1 stays as it is, byte for byte.');
+  await expect(files.getByRole('list', { name: 'Places in common/problem.yaml' })).toContainText(/Problem: changed, line \d+/);
+  await files.getByText(/operations? of the API affected/).click();
+  await expect(files).toContainText('GET /orders');
+  await expect(files).toContainText('No mapping or integration of this project uses these parts.');
+  await expect(page.getByRole('region', { name: 'What changed' })).toContainText('common/problem.yaml, line');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  const got = unpacked((await saved(page)).at), was = before();
+  expect(Object.keys(got).sort()).toEqual([...SHOP].sort());
+  expect([got['shop.yaml'], got['common/problem.yaml']]).toEqual([was['shop.yaml'], was['common/problem.yaml'].replaceAll('title', 'heading')]);
+  await files.getByRole('button', { name: /^line \d+$/ }).first().press('Enter');
+  await expect(page.getByRole('tab', { selected: true })).toContainText('problem.yaml');
+});
+
+test('two schemas that want the same place of one original in different ways: no file is made', async ({ page }) => {
+  await shop(page);
+  await confirmAll(page);
+  await page.getByRole('button', { name: /^Save/ }).filter({ hasNotText: 'copy' }).first().click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  // The same again under another name, with another wish.
+  await page.evaluate(async () => {
+    const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shop')).getDirectoryHandle('schemas'), all: [string, string][] = [];
+    for await (const [name, h] of (dir as unknown as { entries(): AsyncIterable<[string, FileSystemHandle]> }).entries()) if (h.kind === 'file') all.push([name, await (await (h as FileSystemFileHandle).getFile()).text()]);
+    const [name, text] = all.find(([n]) => n.endsWith('.udm.json'))!, doc = JSON.parse(text) as { id: string; name: string; source: { links: string } }, links = all.find(([n]) => n === doc.source.links)!;
+    const swap = (s: string) => s.replaceAll(doc.id, `${doc.id}_two`).replaceAll('"heading"', '"caption"').replaceAll(doc.source.links, `two-${links[0]}`).replace(`"name": "${doc.name}"`, '"name": "Second shop"');
+    for (const [n, t] of [[`two-${name}`, swap(text)], [`two-${links[0]}`, swap(links[1])]]) { const w = await (await dir.getFileHandle(n, { create: true })).createWritable(); await w.write(t); await w.close(); }
+  });
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.getByRole('tab', { name: /^Export/ }).click();
+  const others = page.getByRole('region', { name: 'Other schemas from the same original' });
+  await expect(others).toContainText('Second shop comes from 2 of the same files too. Both cannot count:');
+  await expect(others.getByRole('list', { name: 'Conflicts with Second shop' })).toContainText(/common\/problem\.yaml, line \d+: "Second shop" changes the same part of this file/);
+  await expect(page.getByRole('region', { name: 'Report' })).toContainText('No file is made while another schema wants to change the same place');
+  await expect(page.getByRole('region', { name: 'Files' })).toContainText('What would be written: 1 changed');
+  await expect(page.getByRole('region', { name: 'What would change' })).toContainText('heading: { type: string }');
+  await expect(save(page)).toBeDisabled();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  // With a newer copy of the original behind the second one, the two are not the same file any more. This is said.
+  await page.evaluate(async () => {
+    const dir = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('shop')).getDirectoryHandle('schemas'), put = async (d: FileSystemDirectoryHandle, n: string, t: string) => { const w = await (await d.getFileHandle(n, { create: true })).createWritable(); await w.write(t); await w.close(); }, text = async (d: FileSystemDirectoryHandle, n: string) => (await (await d.getFileHandle(n)).getFile()).text();
+    const doc = JSON.parse(await text(dir, 'two-shop.udm.json')) as { source: { main: string; others: string[] } }, walk = async (p: string, make: boolean) => { let d = dir; const way = p.split('/'), name = way.pop()!; for (const s of way) d = await d.getDirectoryHandle(s, { create: make }); return [d, name] as const; };
+    for (const p of [doc.source.main, ...doc.source.others]) { const [d, n] = await walk(p, false), [e, m] = await walk(`newer/${p}`, true); await put(e, m, `# newer\n${await text(d, n)}`); }
+    await put(dir, 'two-shop.udm.json', JSON.stringify({ ...doc, source: { ...doc.source, main: `newer/${doc.source.main}`, others: doc.source.others.map(o => `newer/${o}`) } }));
+  });
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.getByRole('tab', { name: /^Export/ }).click();
+  await expect(others).toContainText('Second shop has files with the same name and another content: shop.yaml, common/problem.yaml. This could be another version of the same original.');
+  await expect(save(page)).toBeEnabled();
+});
+
 test('a change is written into the original, and only there', async ({ page }) => {
   await simple(page);
   await page.getByRole('treeitem', { name: /^Customer/ }).press('ArrowRight');
