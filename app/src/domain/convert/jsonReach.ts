@@ -1,4 +1,5 @@
 import type { Definition, Type } from '../formats';
+import { allParts } from '../project';
 import type { Owners } from './adapter';
 import { LISTS, means, REFERENCES, RULES, visit } from './jsonDrafts';
 import { isObject, step, valueAt } from './read';
@@ -50,7 +51,7 @@ export class Reach {
       if (this.shapes.has(value)) return;
       this.shapes.set(value, s);
       if (s.form === 'list') { this.around.set(`${value} item`, value); shape(`${value} item`, shapeOf(all, s.items)); }
-      if (s.object && 'object' in s.object.type) for (const e of s.object.type.object.elements) { this.around.set(e.id, value); shape(e.id, shapeOf(all, e.type)); }
+      if (s.object && 'object' in s.object.type) for (const e of allParts(s.object.type)) if (e.role !== 'entries') { this.around.set(e.id, value); shape(e.id, shapeOf(all, e.type)); }
     };
     for (const d of definitions) if (d.name) shape(d.id, shapeOf(all, undefined, d));
     this.follow();
@@ -97,6 +98,13 @@ export class Reach {
         if (own) here(`/properties${step(e.name)}`, 'rule', e.id);
         for (const p of patterns) here(`/patternProperties${step(p)}`, 'condition', e.id);
         if (!own && !patterns.length) for (const k of ['additionalProperties', 'unevaluatedProperties']) if (map(k).length) here(`/${k}`, 'condition', e.id);
+      }
+      const free = shape.object && 'object' in shape.object.type ? shape.object.type.object.entries : undefined;
+      if (free) {
+        // A name can fit several patterns, and then all of them hold. So every one of them is a rule.
+        for (const k of ['additionalProperties', 'unevaluatedProperties']) if (map(k).length) here(`/${k}`, 'rule', free.value.id);
+        for (const p of map('patternProperties')) here(`/patternProperties${step(p)}`, 'rule', free.value.id);
+        if ('propertyNames' in s) here('/propertyNames', 'rule', free.key.id);
       }
       if (shape.form === 'list') {
         const item = `${value} item`;

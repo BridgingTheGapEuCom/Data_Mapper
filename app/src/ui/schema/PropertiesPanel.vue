@@ -105,8 +105,27 @@ function limitLines(builtin: string | undefined, now: Limit[], set: (kind: strin
 
 // ---- what is shown ----
 
+const entryTitle: Record<string, string> = { entries: 'Dynamic entries', entryKey: 'Name of an entry', entryValue: 'Value of an entry' };
+const entryNote: Record<string, string> = {
+  entries: 'Properties of the object whose names are not known before. In a mapping, they are used like a list: each entry has a name and a value. In a message, they are ordinary properties beside the fields.',
+  entryKey: 'What the property is called. It is always a text, and can have limits such as a pattern.', entryValue: 'What each of these properties contains.',
+};
+
+/** Dynamic entries have no name, no role and no "required": there can be any number of them. */
+function entryLines(x: Item): Line[] {
+  const e = x.element!, owner = x.definition, entries = owner.type && 'object' in owner.type ? owner.type.object.entries : undefined, belongs = { label: 'Belongs to', text: model.nameOf(owner), definition: owner };
+  if (e.role === 'entries') return [{ label: 'Name', text: `Any name, ${model.typeText(entries?.key.type)}` }, { label: 'Value', text: model.typeText(entries?.value.type) }, belongs, ...others(entries ?? {}, ['id', 'key', 'value'])];
+  return [
+    { label: 'Description', text: '', input: { value: e.description ?? '', lines: true, commit: v => change(editor.setField(e.id, 'description', v.trim() ? v : undefined)) } },
+    ...e.role === 'entryKey' ? [{ label: 'Type', text: model.typeText(e.type) }] : [...typeLines(x), yesNo('Nullable', e.nullable, { label: 'Not stated' }, v => editor.setField(e.id, 'nullable', v))],
+    yesNo('Sensitive', e.sensitive, { label: 'Not decided', always: true }, v => editor.setField(e.id, 'sensitive', v)),
+    belongs,
+    ...others(e, ['id', 'name', 'description', 'type', 'required', 'nullable', 'role', 'sensitive']),
+  ];
+}
 function fieldLines(x: Item): Line[] {
   const e = x.element!, owner = x.definition;
+  if (e.role in entryTitle) return entryLines(x);
   return [
     { ...text('Name', e.name, v => v.trim() ? editor.setField(e.id, 'name', v.trim()) : { refused: 'A field needs a name' }) },
     { label: 'Description', text: '', input: { value: e.description === undefined ? '' : String(e.description), lines: true, commit: v => change(editor.setField(e.id, 'description', v.trim() ? v : undefined)) } },
@@ -137,7 +156,9 @@ function definitionLines(d: Definition, editable: boolean, type = true): Line[] 
       ...(object.composition ?? []).map(c => c.kind === 'oneOf' && Array.isArray(c.options)
         ? { label: c.required ? 'Exactly one of' : 'At most one of', text: c.options.map(o => [o].flat().map(id => elements.get(id) ?? 'a field that is not here').join(' + ')).join(' or ') }
         : { label: 'Rule', text: `${json(c)} (not supported)` }),
-      ...others(object, ['elements', 'composition']),
+      editable ? choice('Dynamic entries', String(Boolean(object.entries)), [{ value: 'false', label: 'Not described' }, { value: 'true', label: 'Yes, with a name and a value' }], v => editor.setEntries(d.id, v === 'true'), object.entries ? undefined : 'Properties whose names are not known before')
+        : { label: 'Dynamic entries', ...object.entries ? { text: `any name → ${model.typeText(object.entries.value?.type)}` } : { text: 'Not described', quiet: true } },
+      ...others(object, ['elements', 'composition', 'entries']),
     ] : [],
     ...editable ? limitLines(t && 'builtin' in t ? t.builtin : undefined, d.constraints ?? [], (kind, v) => editor.setConstraint({ definition: d.id }, kind, v))
       : (d.constraints ?? []).map(c => ({ label: limits[c.kind] ?? `"${c.kind}"`, text: c.kind === 'enum' && Array.isArray(c.value) ? c.value.map(v => typeof v === 'string' ? v || '""' : json(v)).join(', ') : typeof c.value === 'string' ? c.value : json(c.value) })),
@@ -167,7 +188,7 @@ const sections = computed((): Section[] => {
   const until = x.types.findIndex(d => d.name), types = until < 0 ? x.types : x.types.slice(0, until + 1);
   // A list has a definition for itself and one for its items.
   return [
-    { title: 'Field', note: x.definition.name && places > 1 ? `Part of ${x.definition.name}, which is used in ${many(places)}. A change here applies to all of them.` : undefined, lines: fieldLines(x) },
+    { title: entryTitle[x.element.role] ?? 'Field', note: entryNote[x.element.role] ?? (x.definition.name && places > 1 ? `Part of ${x.definition.name}, which is used in ${many(places)}. A change here applies to all of them.` : undefined), lines: fieldLines(x) },
     ...newLimits(x),
     ...types.map((d, i) => about(d, d.type && 'array' in d.type ? 'List' : i && 'array' in (x.types[i - 1].type ?? {}) ? 'List item' : 'Type')),
   ];
@@ -199,7 +220,7 @@ async function promote(d: Definition) {
 const canPromote = (s: Section) => { const d = s.definition ?? (s.title === 'Definition' && item.value && !item.value.element ? item.value.definition : undefined); return d && !d.name ? d : undefined; };
 
 const title = computed(() => { const x = item.value; return !x ? model.doc.name ?? 'Schema' : x.element ? elementName(x.element) : model.nameOf(x.definition); });
-const kind = computed(() => { const x = item.value; return !x ? 'Schema' : x.element ? 'Field' : x.definition.name ? 'Reusable definition' : 'Anonymous definition'; });
+const kind = computed(() => { const x = item.value; return !x ? 'Schema' : x.element ? entryTitle[x.element.role] ?? 'Field' : x.definition.name ? 'Reusable definition' : 'Anonymous definition'; });
 /** The findings of the field or definition itself, and of the definitions that are shown with it. */
 const own = computed(() => { const x = item.value; return x ? findings.filter(f => [x.element?.id ?? x.definition.id, ...x.element ? x.types.map(d => d.id) : []].includes(f.at.id ?? '')) : findings.filter(f => !model.own(f.at.id ?? '')); });
 const formats: Record<string, string> = { 'json-schema': 'JSON Schema', openapi: 'OpenAPI', xsd: 'XSD' };

@@ -2,7 +2,7 @@ import { Text, words, type Change, type FileEdit } from './change';
 import { companionOf, companionText, type Companion, type Imported as Links } from './convert/companion';
 import { sha256 } from './convert/sha256';
 import type { BmdlDocument, Definition, DefinitionRef, FileRef, Mapping, UdmDocument } from './formats';
-import { fileName, folderOf, join, LARGE_SCHEMA, originalsOf, relative, type Project } from './project';
+import { fileName, folderOf, join, LARGE_SCHEMA, originalsOf, relative, usesNew, type Project } from './project';
 
 // New files, and new mappings in a file. Nothing is decided for the architect: what they have not said is left out, and
 // the checker says that it is missing.
@@ -70,7 +70,7 @@ export function importedSchema(project: Project, { name, file: path, format, def
   if ('refused' in kept) return kept;
   const { definitions: _, source: _old, ...head } = before ? { ...before, version } : JSON.parse(c.edit.text) as UdmDocument, companion = linksFile(project, path, companionOf({ id: head.id, version }, kept.files, links, ids));
   if ('refused' in companion) return companion;
-  const [main, ...others] = kept.files.map(f => f.path), text = file({ ...head, source: { format, main, ...others.length && { others }, links: companion.name }, definitions });
+  const [main, ...others] = kept.files.map(f => f.path), text = file({ ...head, ...usesNew(definitions) ? { udmVersion: '0.2' } : head.udmVersion === '0.2' && { udmVersion: '0.1' }, source: { format, main, ...others.length && { others }, links: companion.name }, definitions });
   // A schema that cannot be opened again would be of no use.
   if (tooLarge(text)) return { refused: `The schema would have more than ${LARGE_SCHEMA / 1e6} MB. Take over less.` };
   return { edit: { path, text, label: before ? `import of ${before.name ?? before.id} ${version}` : `import of ${name.trim()}`, also: [...kept.also, companion.also] } };

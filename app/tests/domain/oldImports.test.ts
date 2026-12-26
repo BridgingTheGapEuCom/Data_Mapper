@@ -3,24 +3,32 @@ import { describe, expect, test } from 'vitest';
 import { changesSince, companionText, readCompanion, type Companion } from '../../src/domain/convert/companion';
 import { importSchema } from '../../src/domain/convert/convert';
 import { validDecisions } from '../../src/domain/convert/decide';
+import { READING } from '../../src/domain/convert/jsonRead';
 import { updateOriginal } from '../../src/domain/convert/update';
 import type { UdmDocument } from '../../src/domain/formats';
-import { bytes, textOf } from './updating';
+import { bytes, textOf, Udm } from './updating';
 
-// Schemas that an earlier version of the application imported (5953d25), as their files were: with changes in UDM that
-// are not exported yet, and with decisions. "exported" is what that version wrote. The reading got better since then,
-// and none of this may be different because of it. The samples are never made again with a newer version.
+// Schemas that earlier versions of the application imported, as their files were: with changes in UDM that are not
+// exported yet, and with decisions. "exported" is what that version wrote. The reading got better since then, and none
+// of this may be different because of it. The samples are never made again with a newer version.
+// 1: before "one of several" was used for alternatives (5953d25). 2: before dynamic entries (d2cec61).
 
 interface Old { name: string; original: string; file: string; schema: UdmDocument; links: Companion; rows: [string, string][]; exported: string }
-const all = JSON.parse(readFileSync(new URL('../samples/old-imports.json', import.meta.url), 'utf8')) as Old[];
+const samples = (file: string) => JSON.parse(readFileSync(new URL(`../samples/${file}.json`, import.meta.url), 'utf8')) as Old[];
+const GENERATIONS = [{ reading: 1, all: samples('old-imports') }, { reading: 2, all: samples('old-imports-2') }];
 const opened = (o: Old) => { const c = readCompanion(o.links, o.schema); if ('problem' in c) throw new Error(c.problem); return { doc: o.schema, companion: c, files: [{ path: o.schema.source!.main, bytes: bytes(o.original) }] }; };
 const read = (o: Old, more: object = {}) => importSchema({ files: [{ path: o.file, bytes: bytes(o.original) }], main: o.file, used: [], ...more });
-const rules = (all: UdmDocument['definitions']) => all.flatMap(d => 'object' in d.type ? d.type.object.composition ?? [] : []).length;
+const objects = (all: UdmDocument['definitions']) => all.flatMap(d => 'object' in d.type ? [d.type.object] : []);
+const rules = (all: UdmDocument['definitions']) => objects(all).flatMap(o => o.composition ?? []).length, free = (all: UdmDocument['definitions']) => objects(all).filter(o => o.entries).length;
 
-describe('a schema that was imported before the reading got better', () => {
+describe.each(GENERATIONS)('a schema that was imported with reading $reading', ({ reading, all }) => {
   test('the samples are what they should be', async () => {
     expect(all.filter(o => o.links.decisions.length).length).toBeGreaterThan(3);
-    for (const o of all) expect([o.name, rules(o.schema.definitions), rules((await read(o)).conversion.result!) > 0], o.name).toEqual([o.name, 0, true]);
+    for (const o of all) {
+      const now = (await read(o)).conversion.result!, was = o.schema.definitions;
+      expect([o.links.sourceVersion, o.links.import.reading, o.schema.udmVersion, free(was)], o.name).toEqual(['0.1', undefined, '0.1', 0]);
+      expect(reading === 1 ? rules(was) < rules(now) : rules(was) === rules(now) && (rules(now) || free(now)), o.name).toBeTruthy();
+    }
   });
   test.each(all.map(o => [o.name, o] as const))('%s', async (_, o) => {
     const r = opened(o), kept = companionText(r.companion), answer = await updateOriginal(r);
@@ -34,8 +42,16 @@ describe('a schema that was imported before the reading got better', () => {
   });
   test('it is compared with its original as it was read then', async () => {
     const o = all[0], now = await read(o), like = await read(o, { like: o.schema.definitions });
-    expect([rules(now.conversion.result!), rules(like.conversion.result!)]).toEqual([1, 0]);
+    expect([now.reading, like.reading]).toEqual([READING, reading]);
+    expect([rules(like.conversion.result!), free(like.conversion.result!)]).toEqual([rules(o.schema.definitions), 0]);
     // For a schema that was imported now, it is the reading of now.
-    expect(rules((await read(o, { like: now.conversion.result })).conversion.result!)).toBe(1);
+    expect((await read(o, { like: now.conversion.result })).reading).toBe(READING);
+  });
+  test('dynamic entries cannot be added to it, because its original is still read in the old way', async () => {
+    const r = opened(all[0]), u = new Udm(r.doc), d = u.all.find(d => d.name && 'object' in d.type)!;
+    u.object(d).entries = { id: 'el_e', key: { id: 'el_k', type: { builtin: 'string' } }, value: { id: 'el_v', type: { builtin: 'string' }, nullable: false } };
+    const answer = await updateOriginal({ ...r, doc: u.doc });
+    expect(answer.files).toBeUndefined();
+    expect(answer.rows.map(r => [r.state, r.reasons[0]?.text])).toEqual([['unsupported', expect.stringMatching(/imported before dynamic entries were known/)]]);
   });
 });

@@ -1,7 +1,8 @@
 import { words } from '../change';
 import type { Definition, UdmDocument } from '../formats';
 import type { Adapter, Choice, FormatId, Operation, Origins, Owners } from './adapter';
-import { ITEM } from './jsonRead';
+import { allParts } from '../project';
+import { ITEM, READING } from './jsonRead';
 import { jsonSchema } from './jsonSchema';
 import { openapi } from './openapi';
 import { blocked, Blocked, isBlocked, LIMITS, Report, Stop, type Conversion, type Note } from './report';
@@ -15,7 +16,7 @@ import { xsd } from './xsd';
 export const adapters: Adapter[] = [xsd, openapi, jsonSchema];
 
 /** "used" are the IDs that the project has. Without "chosen", everything is taken over. */
-export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[]; /** Which version of its format a file has that does not say it. */ version?: string; /** What was chosen from the alternatives in a note. */ picked?: Record<string, number>; /** For a schema that was imported before the reading got better, see update.ts. */ earlier?: boolean; /** The schema that was made from it. Of both ways of reading, the one that made it is used. */ like?: Definition[] }
+export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[]; /** Which version of its format a file has that does not say it. */ version?: string; /** What was chosen from the alternatives in a note. */ picked?: Record<string, number>; /** For a schema that was imported before the reading got better: the way it was read, see "READING". */ reading?: number; /** The schema that was made from it. Of "reading" and all ways before it, the one that made it is used. */ like?: Definition[] }
 export interface ImportAnswer {
   format?: { id: FormatId; label: string };
   choices: Choice[];
@@ -29,6 +30,7 @@ export interface ImportAnswer {
   /** Where each field and definition comes from, by its ID: the number of the original, "#" and a pointer. */
   links: Record<string, string[]>;
   conversion: Conversion<Definition[]>;
+  /** How it was read. Missing if there is only one way for the format. */ reading?: number;
   /** What could become an interface. */
   operations?: Operation[];
 }
@@ -48,7 +50,7 @@ function identify(definitions: Definition[], notes: Note[], used: string[], oper
     for (; taken.has(id = n > 1 ? `${base}_${n}` : base); n++);
     next.set(base, n + 1); taken.add(id); ids.set(old, id);
   };
-  for (const d of definitions) { free(d.id); if ('object' in d.type) d.type.object.elements.forEach(e => free(e.id)); }
+  for (const d of definitions) { free(d.id); allParts(d.type).forEach(e => free(e.id)); }
   const at = (id: string) => ids.get(id) ?? id;
   for (const n of notes) if (n.udm) n.udm = { definition: at(n.udm.definition), ...n.udm.element !== undefined && { element: at(n.udm.element) } };
   for (const o of operations) for (const m of o.messages) for (const p of m.parts) p.definition = at(p.definition);
@@ -67,13 +69,16 @@ function identify(definitions: Definition[], notes: Note[], used: string[], oper
 }
 
 export async function importSchema(request: ImportRequest): Promise<ImportAnswer> {
-  const { answer } = await readSchema(request), { like } = request, differences = (a: ImportAnswer) => like && a.conversion.result ? compareVersions(a.conversion.result, like).different.length : 0, now = differences(answer);
-  if (!now) return answer;
-  const before = (await readSchema({ ...request, earlier: true })).answer;
-  return before.conversion.result && differences(before) < now ? before : answer;
+  const { answer } = await readSchema(request), { like } = request, differences = (a: ImportAnswer) => { if (!like || !a.conversion.result) return like ? Infinity : 0; const c = compareVersions(a.conversion.result, like); return c.different.length + [...c.gone, ...c.added].filter(t => t.kind === 'entries').length; };
+  let best = answer, least = differences(answer);
+  for (let reading = (request.reading ?? READING) - 1; least && reading > 0 && answer.reading !== undefined; reading--) {
+    const before = (await readSchema({ ...request, reading })).answer, n = differences(before);
+    if (n < least) { best = before; least = n; }
+  }
+  return best;
 }
 /** The same, with what was read. */
-export async function readSchema({ files, main, chosen, used, version, picked = {}, earlier }: ImportRequest): Promise<{ answer: ImportAnswer; sources?: Sources; owners?: Owners }> {
+export async function readSchema({ files, main, chosen, used, version, picked = {}, reading = READING }: ImportRequest): Promise<{ answer: ImportAnswer; sources?: Sources; owners?: Owners }> {
   const answer: ImportAnswer = { choices: [], needs: [], unused: [], originals: [], links: {}, conversion: { preserved: 0, notes: [] } };
   const report = new Report(key => `"${key}" is not understood`);
   let sources: Sources | undefined, owned: Owners | undefined;
@@ -86,13 +91,14 @@ export async function readSchema({ files, main, chosen, used, version, picked = 
     await sources.open({ references: v => known(v).references(v), areas: v => { first ??= v; if (isXml(v) !== isXml(first)) throw new Blocked('format', `This file is ${isXml(v) ? 'XML' : 'not XML'}, and the main file is ${isXml(v) ? 'not' : 'XML'}`); return known(first).areas(v, first, version); } });
     adapter = known(sources.placed.get(main)!.parsed.value);
     answer.format = { id: adapter.id, label: adapter.called?.(sources.placed.get(main)!.parsed.value) ?? adapter.label };
+    if (adapter.id !== 'xsd') answer.reading = reading;
     answer.needs = [...sources.needs.values()];
     answer.unused = sources.unused();
     answer.choices = adapter.choices(sources);
     answer.originals = sources.originals();
     answer.versions = adapter.versions(sources);
     if (answer.versions && !version) throw new Stop('no-version', `The file does not say which version of ${adapter.label} it uses, and it uses something that is not the same in all of them. Choose the version.`);
-    const { definitions, operations, origins, owners } = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked, earlier });
+    const { definitions, operations, origins, owners } = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked, reading });
     if (!definitions.length) throw new Stop('nothing', answer.choices.length ? 'Choose what to take over' : 'There is nothing in this file that can be taken over');
     const conversion = report.finish(definitions);
     const final = conversion.result && identify(conversion.result, conversion.notes, used, operations, origins, [...sources.placed.keys()], owners);

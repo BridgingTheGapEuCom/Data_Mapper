@@ -1,6 +1,6 @@
 # UDM coverage: assessment
 
-**Status:** the assessment (checkpoint 0) and its [seven decisions](#10-decisions) are approved, with [clarifications](#clarifications). [Checkpoint 1](#11-what-checkpoint-1-has) is built and approved. UDM itself is unchanged.
+**Status:** the assessment (checkpoint 0) and its [seven decisions](#10-decisions) are approved, with [clarifications](#clarifications). [Checkpoint 1](#11-what-checkpoint-1-has) is built and approved. [Checkpoint 2](#12-what-checkpoint-2-has) is built and approved.
 
 Sections 1 to 10 describe the state before checkpoint 1. They say what UDM cannot say, how often that matters in real schemas, and what to do about it.
 
@@ -463,7 +463,107 @@ Checkpoint 2 still needs the stored mark (`import.reading`), because more differ
 
 ### What is left
 
-- **Regression, open:** a field in such a rule cannot be made optional or be removed in *Updated original* of a new import. Before, some of these changes could be written. The export says why. Old imports are not affected. Checkpoint 2 investigates which of these changes are safe, which need a decision, and which cannot be written.
+- **Regression, resolved in checkpoint 2:** a field in such a rule could not be made optional or be removed in *Updated original* of a new import. See [what can be written now](#the-regression-with-oneof).
 - The rule does not say what else belongs to an alternative that allows other fields.
 - Everything that needs free names, several kinds or rules by value.
 - The checker does not compare limits yet. This is part of checkpoint 4.
+
+## 12. What checkpoint 2 has
+
+Objects with free names, through all layers. The format is the one of [section 4](#free-names). BMDL did not change.
+
+| Layer | What is there |
+| --- | --- |
+| **UDM** | `entries` with `key` and `value`. `udmVersion` becomes 0.2 when a file uses them, and goes back to 0.1 when they are taken out |
+| **Checker** | Errors for what is missing or impossible in `entries`. In a mapping, entries are followed like a list. A file that uses them but says 0.1 gets a warning |
+| **Schema Editor** | Entries are added to an object and taken out in Properties. Their value, limits, description and "sensitive" are changed like those of a field |
+| **Mapping Editor** | A row **(dynamic entries)** with the mark `{…}` and "any name → string", and below it **(name)** and **(value)**. A screen reader hears what they are |
+| **JSON Schema, OpenAPI** | Import and export. The object stays an object |
+| **XSD** | The export says that it cannot say this. Nothing is made up |
+| **Updated original** | Changes of the value, of the names, and of the fields beside them are written into the right place |
+| **Versions** | The entry, its name and its value keep their IDs in a new version of the schema |
+
+### What an import makes of the rules
+
+| JSON Schema | UDM |
+| --- | --- |
+| `additionalProperties` with a schema | Any name |
+| One `patternProperties` | Names with this pattern |
+| Several patterns with the same schema | Names that fit one of the patterns |
+| Several patterns with different schemas, or a pattern and a rule for all others | What all of them have in common. **Approximation:** a name can fit several patterns, and then all of them hold. They are never called alternatives |
+| A pattern that a fixed field fits too | The field stays a field. **Approximation**, because the rule holds for it too |
+| `propertyNames` | Limits of the name |
+| `additionalProperties: true` or nothing | No entries, as before |
+
+### Changes in the original
+
+| Change | Result |
+| --- | --- |
+| Type, limits, null, description of the value; the pattern or limits of the names; fields inside of the value; entries that are new or gone | Written |
+| A fixed field beside them | Written, and the rules for other names stay as they are |
+| New entries, and the original allows no other fields | Conflict, with the way out to take that rule out |
+| A pattern that would hold for a fixed field, or does not hold for it any more | Conflict |
+| Several different patterns | They stay as they are. A change of what they have in common is refused, because nobody knows which one is meant |
+
+### The regression with `oneOf`
+
+The meaning of the import stays as it is. In a new import, the fields of alternatives are in a rule "one of several". These changes can now be written again:
+
+| | Changes |
+| --- | --- |
+| **Safe, written** | Removing an optional field, or one of several required ones. Removing all fields of an alternative, which removes the alternative. Making a field required. Making one optional while another one of its alternative stays required. Removing the only required one together with making another one required |
+| **Conflict** | Removing a field when it cannot be shown that a message never fits two alternatives. The only way out is to undo it |
+| **Refused** | Removing only the required field that tells an alternative from the others, or making it optional. Changing which fields belong together. Adding a field to an alternative |
+
+Every refusal says why and offers to undo this one change. Two ways around are named: making another field required first, or removing the rest of the alternative too.
+
+If the only required field became optional, the other alternatives would also accept messages of this one, or refuse messages that were valid before. This is why it is never written.
+
+In the Schema Editor, a removed field now also leaves its rule. Before, the rule kept the ID of a field that was gone.
+
+### Old imports
+
+- The file with the links has `import.reading` now, and version 0.2. It says in which of three ways the original was read: before checkpoint 1, with checkpoint 1, or with entries.
+- An old import has no such number. It is read in one of the first two ways, never with entries.
+- **Compare with the original** and **Updated original** use this way. Nothing is imported again.
+- In an old import, new entries cannot be written into the original. The export says that this needs the later step "Read the original again" (checkpoint 6).
+
+### The effect on the same files
+
+| Group | Blocked definitions, before → now | Files that can be imported whole |
+| --- | --- | --- |
+| JSON Schema, messages | 228 → 86 | 54 → 61 of 71 |
+| JSON Schema, settings | 43 → 38 | 10 → 11 of 27 |
+| OpenAPI | 125 → 0 | 3 → 9 of 9 |
+| OpenAPI, generated | 45 → 2 | 31 → 34 of 35 |
+| XSD | 0 → 0 | 11 → 11 of 11 |
+| **All** | **441 → 126** | |
+
+| Cause | Before → now |
+| --- | --- |
+| Free names | 347 → 0 |
+| Several kinds | 103 → 110 |
+| A definition or file that is missing | 12 → 12 |
+| Files from the internet | 3 → 3 |
+| Others | 6 → 3 |
+
+- "Several kinds" has seven more, because these definitions had free names as well. Checkpoint 3 is about them.
+- No blocked definition was made possible by leaving something out: approximations and losses of the new definitions are in the report.
+
+### How it was tested
+
+| Test | Result |
+| --- | --- |
+| Test suite | 1,182 tests |
+| In the browser | 186 tests. The mapping of `tests/domain/dynamic.ts` is written in the forms, with the mouse and with the keyboard |
+| Changes of schemas from both older versions, exported with that version and with this one: 1,714 for each | Nothing that was written before is refused now, and what is written has the same bytes. One change is written now that was refused. A few others are still refused, with a better reason |
+| Frozen imports of both older versions, with changes that were not exported and with decisions | The same as those versions wrote |
+| Export without changes, for every file that can be imported | Byte for byte the same |
+| Random schemas and changes with patterns, other names, rules for names and alternatives | What is written gives the changed schema again when it is read, or no file is made |
+
+### What is left
+
+- Several different patterns are one entry with what they have in common. The original keeps them.
+- Values of several kinds, also in an entry, are still blocked (checkpoint 3).
+- The rule "one of several" itself cannot be changed in the original.
+- A change of an entry in OpenAPI is not written into the original yet, like every other change there (phase D).

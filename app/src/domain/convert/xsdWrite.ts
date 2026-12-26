@@ -206,6 +206,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   function complex(d: Definition, o: ObjectType, before: string[]): Tag {
     const inside = [...before, d.id], own = report.look(o as unknown as Record<string, unknown>, placeOf(d)), attributes: Tag[] = [], parts = new Map<Element, Tag>(), used = new Set<string>(), mixed = isMixed(o);
     own.skip('elements', 'composition');
+    own.note('entries', 'lost', 'dynamic-entries', 'XSD cannot describe elements by a type if their names are not known. The dynamic entries are left out.', true);
     closed = true;
     let base: string | undefined;
     // First the rules between the fields, because they say what has to be there.

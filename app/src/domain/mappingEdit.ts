@@ -4,7 +4,7 @@ import { findingText } from './describe';
 import { withText } from './edit';
 import type { BmdlDocument, UdmDocument } from './formats';
 import { boundIn, find as findMapping, type Bound } from './inputEdit';
-import { checkUnit, find, folderOf, mappingsOf, type Project } from './project';
+import { allParts, checkUnit, find, folderOf, mappingsOf, type Project } from './project';
 
 // What a mapping says about itself, and what its file does: names, versions, and whether it is there at all. Its inputs
 // are in inputEdit.ts, its rules in ruleEdit.ts. Nothing that uses the mapping is changed; the question says what it means there.
@@ -47,7 +47,7 @@ function errorsWith(project: Project, path: string, text: string): string[] {
   const names = new Map<string, string>();
   for (const { doc } of next.schemas) {
     names.set(doc.id, doc.name ?? doc.id);
-    for (const d of doc.definitions) { names.set(d.id, d.name ?? d.id); if ('object' in d.type) for (const e of d.type.object.elements) names.set(e.id, e.name); }
+    for (const d of doc.definitions) { names.set(d.id, d.name ?? d.id); for (const e of allParts(d.type)) names.set(e.id, e.name); }
   }
   for (const u of next.units) for (const m of mappingsOf(u)) names.set(m.mapping.id, `"${m.mapping.name ?? m.mapping.id}"`);
   return [...new Set(all(next).filter(f => !known.has(f.message)).map(f => `Will be an error: ${findingText(f, names)}`))];

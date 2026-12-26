@@ -61,7 +61,8 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Part 2, phase C | What only the original says, in Properties. A few values can be changed there | Design. Waits until checkpoint 4 of the UDM coverage is done, see [the design](./PLAN_5_DESIGN.md#phase-c-the-design) |
 | UDM coverage, checkpoint 0 | What UDM cannot say, measured with 153 real schemas, and what to add | Approved, see [the assessment](./PLAN_6_DESIGN.md) |
 | UDM coverage, checkpoint 1 | Repairs of the converters and the checker, without a change of UDM | Done, see [what it has](./PLAN_6_DESIGN.md#11-what-checkpoint-1-has) |
-| UDM coverage, checkpoints 2 to 7 | Free names, several kinds, small facts, rules by value, old imports, validation | Approved. Each one waits for the review of the one before |
+| UDM coverage, checkpoint 2 | Objects with free names: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#12-what-checkpoint-2-has) |
+| UDM coverage, checkpoints 3 to 7 | Several kinds, small facts, rules by value, old imports, validation | Approved. Each one waits for the review of the one before |
 | Part 2, phases D to F | OpenAPI; XSD; newer versions and other formats | Designed. Each one waits for the review of the one before |
 
 How phase 2a works, to be judged with the examples:

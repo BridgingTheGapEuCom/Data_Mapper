@@ -5,7 +5,7 @@ import { originalsOf } from '../domain/project';
 import { copiesOf } from '../domain/schema';
 import { schemaUsers } from '../domain/schemaUse';
 import { SchemaEditor, type Change, type NewDefinition, type NewField } from '../domain/schemaEdit';
-import type { TreeNode } from '../domain/tree';
+import { isPart, type TreeNode } from '../domain/tree';
 import NewItem from './schema/NewItem.vue';
 import { useOriginal } from './convert/original';
 import PropertiesPanel from './schema/PropertiesPanel.vue';
@@ -118,7 +118,8 @@ async function add(item: NewField | NewDefinition): Promise<string | undefined> 
   const id = c.edit.select!;
   if (!into) { await go('definitions', id); return undefined; }
   // In the structure, the field is shown where the user is, and not at another place of the same definition.
-  const key = here === 'structure' && from ? `${after ? from.slice(0, from.lastIndexOf('/')) : from}/${id}` : keyIn(here, id)!;
+  const up = (key: string) => key.slice(0, key.lastIndexOf('/')), row = from && model.value?.item(from), beside = row && row.element && !row.types.some(d => d.id === into);
+  const key = here === 'structure' && from ? `${!beside ? from : isPart(row.element!) ? up(up(from)) : up(from)}/${id}` : keyIn(here, id)!;
   await reveal(here, model.value?.item(key) ? key : keyIn(here, id)!);
   return undefined;
 }

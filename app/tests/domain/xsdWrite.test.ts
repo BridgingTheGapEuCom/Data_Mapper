@@ -178,22 +178,19 @@ describe('patterns', () => {
 
 describe('round trips', () => {
   const root_ = (all: Definition[]) => all.find(d => d.name === 'Root')!;
-  test('every example schema can be exported, is valid, and is the same when it is read again', async () => {
-    const schemas = openProject(exampleFiles()).schemas;
-    let done = 0;
-    for (const { doc } of schemas) for (const d of doc.definitions.filter(d => d.name && 'object' in d.type)) {
-      const before = JSON.stringify(doc), out = exportSchema({ format: 'xsd', doc, start: d.id });
-      expect(JSON.stringify(doc)).toBe(before);
-      expect(out.result, `${doc.id} ${d.name} ${JSON.stringify(out.notes.filter(n => n.outcome === 'blocking'))}`).toBeDefined();
-      valid(out);
-      const { result } = (await read(out.result!)).conversion, a = outline(doc.definitions, d), b = outline(result!, result!.find(x => x.name === d.name)!);
-      // Fields that are not for XML become elements, and that is said for each one.
-      const keys = (o: Record<string, unknown>) => Object.keys(o).map(k => k.replace('/property:', '/element:')).sort();
-      expect(keys(b), `${doc.id} ${d.name}`).toEqual(keys(a));
-      if (!significant(out).some(n => !['order', 'closed', 'role-property', 'sensitive'].includes(n.code)) && !out.notes.some(n => n.code === 'default')) for (const [k, v] of Object.entries(a)) expect(b[k.replace('/property:', '/element:')], `${doc.id} ${d.name} ${k}`).toEqual(v);
-      done++;
-    }
-    expect(done).toBeGreaterThan(20);
+  // One test for each, because xmllint is started for each: together, they can take long when the computer is busy.
+  const all = openProject(exampleFiles()).schemas.flatMap(({ doc }) => doc.definitions.filter(d => d.name && 'object' in d.type).map(d => [`${doc.id} ${d.name}`, doc, d] as const));
+  test('there are enough example schemas', () => expect(all.length).toBeGreaterThan(20));
+  test.each(all)('%s can be exported, is valid, and is the same when it is read again', async (_, doc, d) => {
+    const before = JSON.stringify(doc), out = exportSchema({ format: 'xsd', doc, start: d.id });
+    expect(JSON.stringify(doc)).toBe(before);
+    expect(out.result, `${doc.id} ${d.name} ${JSON.stringify(out.notes.filter(n => n.outcome === 'blocking'))}`).toBeDefined();
+    valid(out);
+    const { result } = (await read(out.result!)).conversion, a = outline(doc.definitions, d), b = outline(result!, result!.find(x => x.name === d.name)!);
+    // Fields that are not for XML become elements, and that is said for each one.
+    const keys = (o: Record<string, unknown>) => Object.keys(o).map(k => k.replace('/property:', '/element:')).sort();
+    expect(keys(b), `${doc.id} ${d.name}`).toEqual(keys(a));
+    if (!significant(out).some(n => !['order', 'closed', 'role-property', 'sensitive'].includes(n.code)) && !out.notes.some(n => n.code === 'default')) for (const [k, v] of Object.entries(a)) expect(b[k.replace('/property:', '/element:')], `${doc.id} ${d.name} ${k}`).toEqual(v);
   });
   test.skipIf(!hasXmllint)('the example messages fit the files that are made from the hand-made schemas, and from the originals', async () => {
     for (const [file, udm, start] of [['source', 'order-batch', 'GlobalOrderBatch'], ['target', 'dispatch-manifest', 'LogisticsDispatchManifest']]) {

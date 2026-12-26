@@ -4,12 +4,13 @@
 // will be, and what is changed or lost on the way.
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { connectedSchema, importedSchema, nextVersion, pathName, usedIds, versionPath } from '../../domain/create';
+import { readCompanion, readingOf } from '../../domain/convert/companion';
 import type { ImportAnswer } from '../../domain/convert/convert';
 import { isBlocked, toConfirm, type Conversion, type Note } from '../../domain/convert/report';
 import { checkFiles, type SourceFile } from '../../domain/convert/sources';
 import { offers, withInterfaces } from '../../domain/integrationEdit';
 import { compareVersions, withIds } from '../../domain/convert/versions';
-import { fileName, originalsOf } from '../../domain/project';
+import { fileName, linksOf, originalsOf } from '../../domain/project';
 import { SchemaModel } from '../../domain/schema';
 import { schemaUsers, usedIn, type SchemaUser } from '../../domain/schemaUse';
 import type { TreeNode } from '../../domain/tree';
@@ -55,10 +56,12 @@ async function choose(folder: boolean, more = false) {
   } catch (e) { wrong.value = (e as Error).message; }
 }
 watch(main, m => { chosen.value = undefined; kind.value = ''; picked.value = {}; same.value = {}; name.value = fileName(m).replace(/(\.schema)?\.[^.]*$/, ''); });
+/** The links of the schema, if they can be used. */
+function known() { const [at] = linksOf(base.value!) ?? [], c = at === undefined ? undefined : readCompanion(session.project.value!.source.parse(at), base.value!.doc); return c && !('problem' in c) ? c : undefined; }
 function run(wait = 0) {
   refused.value = '';
   if (!main.value) return void work.clear();
-  work.start(() => platform.convert.importSchema({ files: files.value, main: main.value, chosen: chosen.value, used: [...usedIds(session.project.value!)], version: kind.value || undefined, picked: picked.value, ...(looking || connecting) && base.value && { like: base.value.doc.definitions } }), wait);
+  work.start(() => platform.convert.importSchema({ files: files.value, main: main.value, chosen: chosen.value, used: [...usedIds(session.project.value!)], version: kind.value || undefined, picked: picked.value, ...(looking || connecting) && base.value && readingOf(known(), base.value.doc) }), wait);
 }
 watch([files, main, kind, picked], () => run());
 function pick(key: string, value: string) { const { [key]: _, ...rest } = picked.value; picked.value = value === '' ? rest : { ...rest, [key]: Number(value) }; }
@@ -149,7 +152,7 @@ async function submit() {
   const a = answer.value;
   if (reason.value || !a?.conversion.result) return;
   const bytes = new Map(files.value.map(f => [f.path, f.bytes]));
-  const originals = a.originals.map(o => ({ ...o, bytes: bytes.get(o.file)! })), links = { links: a.links, definitions: a.conversion.result, import: { chosen: [...taken.value], ...kind.value && { version: kind.value }, ...Object.keys(picked.value).length && { picked: picked.value } } };
+  const originals = a.originals.map(o => ({ ...o, bytes: bytes.get(o.file)! })), links = { links: a.links, definitions: a.conversion.result, import: { chosen: [...taken.value], ...a.reading !== undefined && { reading: a.reading }, ...kind.value && { version: kind.value }, ...Object.keys(picked.value).length && { picked: picked.value } } };
   if (connecting) {
     const c = connectedSchema(session.project.value!, { path: doc.path, format: a.format!.id, originals, links, ids: comparison.value!.ids });
     refused.value = 'refused' in c ? c.refused : '';

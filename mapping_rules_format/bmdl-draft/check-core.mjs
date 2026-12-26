@@ -85,6 +85,17 @@ export const functions = {
   group: { inputs: { items: {} }, needs: ['as', 'by'] },
 };
 
+// The parts of an object. Its dynamic entries ("entries") are the fields whose names nobody knows before. They are one more
+// part: a list of pairs with a name and a value, so everything that works with a list works with them. In a message, the
+// object is still an object.
+export function partsOf(object) {
+  const free = object?.entries;
+  if (!free?.key?.type || !free.value?.type) return object?.elements ?? [];
+  const { key, value } = free, part = (x, name, role, nullable) => ({ ...x, name, role, required: true, nullable });
+  return [...object.elements ?? [], { id: free.id, name: '(dynamic entries)', role: 'entries', required: false, nullable: false,
+    type: { array: { items: { object: { elements: [part(key, '(name)', 'entryKey', false), part(value, '(value)', 'entryValue', value.nullable === true)], pair: free.id } } } } }];
+}
+
 export function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn, files }) {
   const findings = [];
   let current = null; // operation, mapping or call being checked: { id, accepted, used, at }
@@ -166,6 +177,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     seen.add(owner.key);
   };
   const usable = new Set(); // the valid oneOf rules
+  const FORMATS = { udm: ['0.1', '0.2'], links: ['0.1', '0.2'] }, READING = 3; // the versions of the formats, and of the way to read an original
   const limitKinds = ['enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum'];
   const builtins = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
   // A name that is used twice. XML can use one name for an attribute and for an element of the same object.
@@ -178,7 +190,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     const key = `${doc.id}@${doc.version}`, defs = new Map();
     if (docs.has(key)) stop('syntax', `${doc.id} has two documents with version ${doc.version}`);
     docs.set(key, { id: doc.id, defs });
-    if (doc.udmVersion !== undefined && doc.udmVersion !== '0.1') report('warning', 'syntax', `is written in version ${doc.udmVersion} of UDM, and only 0.1 is known here. Not all of it is checked.`, doc.id);
+    if (doc.udmVersion !== undefined && !FORMATS.udm.includes(doc.udmVersion)) report('warning', 'syntax', `is written in version ${doc.udmVersion} of UDM, and only ${FORMATS.udm.join(' and ')} are known here. Not all of it is checked.`, doc.id);
+    if (doc.definitions.some(d => d.type.object?.entries) && (doc.udmVersion === undefined || doc.udmVersion === '0.1')) report('warning', 'syntax', `has dynamic entries ("entries"), so "udmVersion" has to be 0.2`, doc.id);
     strange(doc, ['udmVersion', 'id', 'version', 'name', 'source', 'definitions'], doc.id);
     strange(doc.source, ['format', 'main', 'others', 'links'], doc.id, 'source: ');
     if (doc.source !== undefined) {
@@ -197,8 +210,9 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         else if (base !== undefined) {
           const c = open(links, base);
           if (typeof c !== 'object' || c === null || typeof c.sourceVersion !== 'string') wrong(`${links} is not a file with links`);
-          else if (c.sourceVersion !== '0.1') wrong(`${links} has the version ${c.sourceVersion}, which is not known here`);
+          else if (!FORMATS.links.includes(c.sourceVersion)) wrong(`${links} has the version ${c.sourceVersion}, which is not known here`);
           else if (c.document !== doc.id || c.version !== doc.version) wrong(`${links} is for ${c.document} ${c.version}, not for ${doc.id} ${doc.version}`);
+          else if (c.sourceVersion !== '0.1' && !(Number.isInteger(c.import?.reading) && c.import.reading > 0 && c.import.reading <= READING)) wrong(`${links} was made by another version of the import, which is not known here`);
           else if (!Array.isArray(c.files) || typeof c.imported !== 'object' || c.imported === null || Array.isArray(c.imported)) wrong(`${links} is not complete`);
           else if (JSON.stringify(c.files.map(f => f?.path)) !== JSON.stringify([main, ...Array.isArray(others) ? others : []])) wrong(`${links} is about other files than the originals of this schema`);
         }
@@ -216,6 +230,23 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         for (const k of ['required', 'nullable']) if (typeof e[k] !== 'boolean') report('error', 'syntax', `"${k}" must be true or false`, e.id);
         if (e.sensitive !== undefined && typeof e.sensitive !== 'boolean') report('error', 'syntax', '"sensitive" must be true or false', e.id);
         if (e.description !== undefined && typeof e.description !== 'string') report('error', 'syntax', 'description is not text', e.id);
+      });
+      const free = d.type.object?.entries;
+      if (free !== undefined) guard(() => {
+        const bad = text => { throw Object.assign(new Error(text), { rule: 'syntax', id: free?.id ?? d.id }); };
+        if (typeof free !== 'object' || free === null || Array.isArray(free)) bad('dynamic entries: "entries" is not an object');
+        strange(free, ['id', 'key', 'value'], free.id ?? d.id, 'dynamic entries: ');
+        for (const [what, x] of [['entries', free], ['key', free.key], ['value', free.value]]) {
+          if (!x || typeof x !== 'object') bad(`dynamic entries: "${what}" is missing`);
+          if (typeof x.id !== 'string' || !x.id) bad(`dynamic entries: "${what}" has no "id"`);
+          unique(x.id, { key, id: doc.id });
+        }
+        strange(free.key, ['id', 'type', 'description', 'sensitive'], free.key.id); strange(free.value, ['id', 'type', 'nullable', 'description', 'sensitive'], free.value.id);
+        if (typeof free.value.nullable !== 'boolean') report('error', 'syntax', '"nullable" must be true or false', free.value.id);
+        for (const x of [free.key, free.value]) {
+          if (x.sensitive !== undefined && typeof x.sensitive !== 'boolean') report('error', 'syntax', '"sensitive" must be true or false', x.id);
+          if (x.description !== undefined && typeof x.description !== 'string') report('error', 'syntax', 'description is not text', x.id);
+        }
       });
       const members = new Set();
       for (const c of d.type.object?.composition ?? []) guard(() => {
@@ -235,7 +266,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     // What a type says, down to the next element or definition, which is reported by itself.
     const checkType = (t, id) => {
       strange(t, [['array', 'ref', 'builtin', 'object'].find(k => t?.[k] !== undefined)], id, 'type: ');
-      strange(t?.array, ['items', 'minItems', 'maxItems'], id, 'list: '); strange(t?.ref, ['definition'], id, 'reference: '); strange(t?.object, ['elements', 'composition'], id, 'object: ');
+      strange(t?.array, ['items', 'minItems', 'maxItems'], id, 'list: '); strange(t?.ref, ['definition'], id, 'reference: '); strange(t?.object, ['elements', 'composition', 'entries'], id, 'object: ');
       if (t?.array) {
         if (above(t.array.minItems, t.array.maxItems)) report('error', 'syntax', `needs at least ${t.array.minItems} items but allows at most ${t.array.maxItems}`, id);
         checkType(t.array.items, id);
@@ -253,6 +284,13 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       for (const e of elements) {
         if (typeof e.name !== 'string' || !e.name.trim()) report('error', 'syntax', 'has no name', e.id);
         checkType(e.type, e.id);
+      }
+      const { key: k, value: v } = d.type.object?.entries ?? {};
+      for (const x of [k, v]) if (x?.id) checkType(x.type, x.id);
+      if (k?.id && k.type) {
+        let t = k.type;
+        for (const seen = new Set(); t?.ref && defs.has(t.ref.definition) && !seen.has(t); ) { seen.add(t); t = defs.get(t.ref.definition).type; }
+        if (!t?.ref && t?.builtin !== 'string') report('error', 'syntax', 'the name of a field is always a text, so its type has to be "string"', k.id);
       }
       for (const e of twice(elements.filter(e => e.role !== 'text'), (x, y) => (x.role === 'attribute') === (y.role === 'attribute'))) report('warning', 'syntax', `the name "${e.name}" is used twice in this object`, e.id);
     }
@@ -335,8 +373,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   const choices = t => (resolve(t)?.object?.composition ?? []).filter(c => usable.has(c));
   const elements = t => {
     const o = resolve(t)?.object;
-    if (!o?.composition) return o?.elements ?? [];
-    if (!derived.has(o)) derived.set(o, o.elements.map(e => {
+    if (!o?.composition && !o?.entries) return o?.elements ?? [];
+    if (!derived.has(o)) derived.set(o, partsOf(o).map(e => {
       const c = choices(t).find(c => c.options.flat().includes(e.id));
       return c ? { ...e, required: false, needed: e.required, choice: c } : e;
     }));
@@ -360,7 +398,14 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     const [a, b] = [kind(from), kind(to)];
     if (!a || !b) return report('info', 'compatibility', `${where}: not checked, type unknown`);
     if (a === 'list' && b === 'list') return fits(resolve(from).array.items, resolve(to).array.items, where);
-    const differs = a === 'object' && from.ref?.definition !== to.ref?.definition;
+    // Two dynamic entries fit if their names and their values do, whatever object they are from.
+    const [p, q] = [from, to].map(t => a === 'object' && b === 'object' && resolve(t).object.pair !== undefined ? resolve(t).object.elements : undefined);
+    if (p && q) {
+      p.forEach((e, i) => { if (q[i]) fits(e.type, q[i].type, `${where} ${e.name}`); });
+      if (p[1]?.nullable && q[1] && !q[1].nullable) warn('optionalToRequired', `${where} ${p[1].name}: the source can be null, the target cannot`);
+      return;
+    }
+    const differs = a === 'object' && (Boolean(p) !== Boolean(q) || from.ref?.definition !== to.ref?.definition);
     if (differs || (a !== b && !(a === 'integer' && b === 'decimal'))) warn('typeMismatch', `${where}: ${a} does not fit ${b}`);
   };
   const STR = { builtin: 'string' };

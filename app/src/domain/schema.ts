@@ -1,7 +1,7 @@
-import { check, open, type Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { check, open, partsOf, type Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import type { Definition, Element, Type, UdmDocument } from './formats';
-import { fileName, folderOf, join, Schemas, type Project } from './project';
-import { fields, shape, type TreeNode } from './tree';
+import { allParts, fileName, folderOf, join, Schemas, type Project } from './project';
+import { entriesText, fields, shape, type TreeNode } from './tree';
 
 // What the Schema Editor shows of one UDM document. Everything is worked out from the document; nothing is stored.
 //
@@ -13,7 +13,7 @@ export interface Use { definition: Definition; element?: Element }
 /** What a row stands for. "types" are the definitions that the type of the field leads to, in that order. */
 export interface Item { definition: Definition; element?: Element; types: Definition[] }
 
-const elementsOf = (type: Type | undefined): Element[] => !type ? [] : 'object' in type ? type.object.elements : 'array' in type ? elementsOf(type.array.items) : [];
+const elementsOf = (type: Type | undefined): Element[] => !type ? [] : 'object' in type ? partsOf(type.object) : 'array' in type ? elementsOf(type.array.items) : [];
 /** The definition that a type names, also as the type of the items of a list. */
 const target = (type: Type | undefined): string | undefined => !type ? undefined : 'ref' in type ? type.ref?.definition : 'array' in type ? target(type.array.items) : undefined;
 export const elementName = (e: Element) => e.role === 'text' ? '(text)' : e.name?.trim() ? e.name : '(no name)';
@@ -30,7 +30,7 @@ export class SchemaModel {
     const use = (id: string | undefined, by: Use) => { if (id) this.uses.set(id, [...this.uses.get(id) ?? [], by]); };
     for (const definition of doc.definitions) {
       use(target(definition.type), { definition });
-      for (const element of elementsOf(definition.type)) { this.owners.set(element.id, { definition, element }); use(target(element.type), { definition, element }); }
+      for (const element of allParts(definition.type)) { this.owners.set(element.id, { definition, element }); use(target(element.type), { definition, element }); }
     }
   }
 
@@ -92,7 +92,7 @@ export class SchemaModel {
   }
   private typed(n: TreeNode): TreeNode {
     const e = this.item(n.key)?.element;
-    return { ...n, label: e ? elementName(e) : n.label, detail: this.typeText(e?.type), ...n.children && { children: () => n.children!().map(c => this.typed(c)) } };
+    return { ...n, label: e ? elementName(e) : n.label, detail: e?.role === 'entries' ? entriesText(e, t => this.typeText(t)) : this.typeText(e?.type), ...n.children && { children: () => n.children!().map(c => this.typed(c)) } };
   }
 
   /** The whole structure, from the definitions that nothing else uses. Ones that only use each other are added. */
@@ -101,7 +101,7 @@ export class SchemaModel {
     const reach = (d: Definition) => {
       if (reached.has(d.id)) return;
       reached.add(d.id);
-      for (const t of [d.type, ...elementsOf(d.type).map(e => e.type)]) this.typesOf(t).forEach(reach);
+      for (const t of [d.type, ...allParts(d.type).map(e => e.type)]) this.typesOf(t).forEach(reach);
     };
     const add = (d: Definition) => { if (!reached.has(d.id)) { first.push(d); reach(d); } };
     const all = this.doc.definitions, unused = all.filter(d => !this.usesOf(d.id).length);
@@ -114,7 +114,7 @@ export class SchemaModel {
     const group = (key: string, label: string, list: Definition[]): TreeNode[] => list.length ? [{ key, kind: 'group', label, detail: String(list.length), children: () => list.map(d => {
       const n = this.node(d), own = elementsOf(d.type).map(e => e.id), uses = this.placesOf(d.id).length;
       // The fields of a list belong to the definition of its items, which has a row of its own.
-      const inner = own.length ? n.children?.().map(c => ({ ...c, children: undefined })) : undefined;
+      const inner = own.length ? n.children?.().map(c => ({ ...c, children: c.badges?.includes('entries') ? () => c.children!().map(x => ({ ...x, children: undefined })) : undefined })) : undefined;
       return { ...n, detail: d.name ? `${n.detail} · ${uses ? `used ${uses}×` : 'top level'}` : n.detail, notes: [...n.notes!, ...d.name ? [uses ? `used in ${uses} ${uses === 1 ? 'place' : 'places'}` : 'top level, not used by another definition'] : []], children: inner && (() => inner) };
     }) }] : [];
     const all = this.doc.definitions;
@@ -124,15 +124,15 @@ export class SchemaModel {
   /** The shortest key in the Structure view of a field, or of the first field whose type leads to a definition. */
   find(id: string): string | undefined {
     const seen = new Set<string>();
-    let level = this.structure().map(n => ({ key: n.key, types: [this.definitions.get(n.key)!, ...this.typesOf(this.definitions.get(n.key)!.type)] }));
+    let level: { key: string; types: Definition[]; inner?: Element[] }[] = this.structure().map(n => ({ key: n.key, types: [this.definitions.get(n.key)!, ...this.typesOf(this.definitions.get(n.key)!.type)] }));
     while (level.length) {
       const hit = level.find(x => x.key.endsWith(`/${id}`) || x.key === id) ?? level.find(x => x.types.some(d => d.id === id));
       if (hit) return hit.key;
       level = level.flatMap(x => {
         const last = x.types.findLast(d => elementsOf(d.type).length);
-        const inner = last && !seen.has(last.id) ? elementsOf(last.type) : [];
+        const inner = x.inner ?? (last && !seen.has(last.id) ? elementsOf(last.type) : []);
         if (last) seen.add(last.id);
-        return inner.map(e => ({ key: `${x.key}/${e.id}`, types: this.typesOf(e.type) }));
+        return inner.map(e => ({ key: `${x.key}/${e.id}`, types: this.typesOf(e.type), ...e.role === 'entries' && { inner: elementsOf(e.type) } }));
       });
     }
     return undefined;
@@ -140,7 +140,8 @@ export class SchemaModel {
   /** The key of a field or definition in the Definitions view. */
   own(id: string): string | undefined {
     const owner = this.owners.get(id);
-    return owner ? `${owner.definition.id}/${id}` : this.definitions.has(id) ? id : undefined;
+    const around = owner?.element && ['entryKey', 'entryValue'].includes(owner.element.role) && 'object' in owner.definition.type ? `/${owner.definition.type.object.entries?.id}` : '';
+    return owner ? `${owner.definition.id}${around}/${id}` : this.definitions.has(id) ? id : undefined;
   }
 
   /** Names for all IDs that a finding can contain. */

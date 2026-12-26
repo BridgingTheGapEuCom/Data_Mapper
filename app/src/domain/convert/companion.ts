@@ -1,6 +1,8 @@
-import type { Definition, Element, Type, UdmDocument } from '../formats';
+import type { Definition, Element, Entries, Type, UdmDocument } from '../formats';
+import { allParts } from '../project';
 import { elementName, SchemaModel } from '../schema';
 import type { ImportAnswer } from './convert';
+import { READING } from './jsonRead';
 import { isObject } from './read';
 import { sha256 } from './sha256';
 import { compareVersions, others, withIds } from './versions';
@@ -13,20 +15,24 @@ import { compareVersions, others, withIds } from './versions';
 type Words = string | { sha256: string };
 type WasField = Omit<Element, 'id' | 'required' | 'nullable' | 'description'> & { required?: true; nullable?: true; description?: Words };
 interface WasDefinition { name?: string; type: 'object' | Type; composition?: { kind: string; required: boolean; options: string[][] }[]; constraints?: Definition['constraints'] }
+interface WasPart { id: string; at: string[]; was: { type: Type; nullable?: true; description?: Words } }
 /** "at" are places in the originals: the number of the file, "#" and a pointer. */
-interface ImportedDefinition { at: string[]; was: WasDefinition; fields?: Record<string, { at: string[]; was: WasField }> }
+interface ImportedDefinition { at: string[]; was: WasDefinition; fields?: Record<string, { at: string[]; was: WasField }>; entries?: { id: string; at: string[]; key: WasPart; value: WasPart } }
 export interface Companion {
   sourceVersion: string; document: string; version: string;
   files: { path: string; sha256: string }[];
   /** What was chosen, so that the import can be made again. */
-  import: { chosen: string[]; version?: string; picked?: Record<string, number> };
+  import: { chosen: string[]; version?: string; picked?: Record<string, number>; /** The way in which the original was read, see "READING". Without it, it was before anybody wrote this down: 1 or 2. */ reading?: number };
   imported: Record<string, ImportedDefinition>;
   /** For properties that UDM does not have. Nothing writes them yet. */ changes: unknown[];
   /** How conflicts were decided. What this application does not know stays, and does not count. */ decisions: unknown[];
 }
 /** "on" is the field or definition, "about" a place in the originals, and "for" the state of the field that was decided about. */
 export interface Decision { on: string; about: string; rule: string; choice: string; for: string }
-export const SOURCE_VERSION = '0.1';
+/** 0.2 says how the original was read. An application that does not know this would read it in another way, so it must not use the file. */
+/** The newest way of reading that was there before the files said it. */
+export const UNMARKED = 2;
+const VERSIONS = { plain: '0.1', reading: '0.2' };
 const LONG = 200;
 const checksum = (text: string) => sha256(new TextEncoder().encode(text));
 const short = (text: string): Words => text.length > LONG ? { sha256: checksum(text) } : text;
@@ -36,15 +42,17 @@ export type Imported = Pick<ImportAnswer, 'links'> & { definitions: Definition[]
 /** "ids" are for a schema that is there already: from the IDs of the import to its own. */
 export function companionOf(doc: { id: string; version: string }, files: Companion['files'], { links, definitions, import: decided }: Imported, ids = new Map<string, string>()): Companion {
   const id = (x: string) => ids.get(x) ?? x, places = new Map(Object.entries(links).map(([k, at]) => [id(k), at]));
+  const part = ({ id, type, nullable, description }: { id: string; type: Type; nullable?: boolean; description?: string }): WasPart => ({ id, at: places.get(id) ?? [], was: { type, ...nullable && { nullable }, ...description !== undefined && { description: short(description) } } });
   const imported = Object.fromEntries(withIds(definitions, id).map((d): [string, ImportedDefinition] => {
     const object = 'object' in d.type ? d.type.object : undefined;
     return [d.id, {
       at: places.get(d.id) ?? [],
       was: { ...d.name !== undefined && { name: d.name }, type: object ? 'object' : d.type, ...object?.composition && { composition: object.composition }, ...d.constraints && { constraints: d.constraints } },
       ...object && { fields: Object.fromEntries(object.elements.map(({ id, required, nullable, description, ...e }) => [id, { at: places.get(id) ?? [], was: { ...e, ...required && { required }, ...nullable && { nullable }, ...description !== undefined && { description: short(description) } } }])) },
+      ...object?.entries && { entries: { id: object.entries.id, at: places.get(object.entries.id) ?? [], key: part(object.entries.key), value: part(object.entries.value) } },
     }];
   }));
-  return { sourceVersion: SOURCE_VERSION, document: doc.id, version: doc.version, files, import: decided, imported, changes: [], decisions: [] };
+  return { sourceVersion: decided.reading === undefined ? VERSIONS.plain : VERSIONS.reading, document: doc.id, version: doc.version, files, import: decided, imported, changes: [], decisions: [] };
 }
 /** One line for each definition and field, because the file can be long and is compared by version control. */
 export function companionText({ imported, ...head }: Companion): string {
@@ -56,17 +64,21 @@ export function companionText({ imported, ...head }: Companion): string {
 const isType = (t: unknown, depth = 0): t is Type => isObject(t) && depth < 100 && (typeof t.builtin === 'string' || (isObject(t.ref) && typeof t.ref.definition === 'string') || (isObject(t.array) && isType(t.array.items, depth + 1)));
 const isList = (x: unknown, ok: (v: unknown) => boolean) => Array.isArray(x) && x.every(ok), isText = (x: unknown) => typeof x === 'string';
 const isMap = (x: unknown, ok: (v: Record<string, unknown>) => boolean) => isObject(x) && Object.values(x).every(v => isObject(v) && isList(v.at, isText) && isObject(v.was) && ok(v));
+const isWords = (x: unknown) => x === undefined || isText(x) || (isObject(x) && isText(x.sha256));
 const isWas = (d: Record<string, unknown>) => {
   const w = d.was as Record<string, unknown>;
   return (w.name === undefined || isText(w.name)) && (w.type === 'object' || isType(w.type)) && (w.constraints === undefined || isList(w.constraints, c => isObject(c) && isText(c.kind)))
     && (w.composition === undefined || isList(w.composition, c => isObject(c) && isText(c.kind) && isList(c.options, o => isList(o, isText))))
-    && (d.fields === undefined || isMap(d.fields, f => { const x = f.was as Record<string, unknown>; return isText(x.name) && isText(x.role) && isType(x.type) && (x.description === undefined || isText(x.description) || (isObject(x.description) && isText(x.description.sha256))); }));
+    && (d.fields === undefined || isMap(d.fields, f => { const x = f.was as Record<string, unknown>; return isText(x.name) && isText(x.role) && isType(x.type) && isWords(x.description); }))
+    && (d.entries === undefined || (isObject(d.entries) && isText(d.entries.id) && isList(d.entries.at, isText) && [d.entries.key, d.entries.value].every(x => isObject(x) && isText(x.id) && isList(x.at, isText) && isObject(x.was) && isType(x.was.type) && isWords(x.was.description))));
 };
 /** The companion file of a schema, or why it cannot be used. The checker says the same as a warning. */
 export function readCompanion(value: unknown, doc: UdmDocument): Companion | { problem: string } {
   const no = (problem: string) => ({ problem }), c = value as Companion;
   if (!isObject(value) || !isText(value.sourceVersion)) return no('The file with the links to the original is missing, or cannot be read');
-  if (value.sourceVersion !== SOURCE_VERSION) return no(`The file with the links to the original has the version ${value.sourceVersion}. This application only knows ${SOURCE_VERSION}.`);
+  if (!Object.values(VERSIONS).includes(value.sourceVersion as string)) return no(`The file with the links to the original has the version ${value.sourceVersion}. This application only knows ${Object.values(VERSIONS).join(' and ')}.`);
+  const reading = isObject(value.import) ? value.import.reading : undefined;
+  if (value.sourceVersion === VERSIONS.plain ? reading !== undefined : !Number.isInteger(reading) || (reading as number) < 1 || (reading as number) > READING) return no('The original was read in a way that this application does not know');
   if (value.document !== doc.id || value.version !== doc.version) return no('The file with the links to the original belongs to another schema, or to another version of this one');
   const paths = [doc.source?.main, ...doc.source?.others ?? []];
   if (!isList(value.files, f => isObject(f) && isText(f.path) && isText(f.sha256)) || !isObject(value.import) || !isMap(value.imported, isWas) || !Array.isArray(value.decisions ?? []) || !Array.isArray(value.changes ?? [])) return no('The file with the links to the original is damaged');
@@ -77,25 +89,33 @@ export function readCompanion(value: unknown, doc: UdmDocument): Companion | { p
 /** What the import gave, as it was. Texts that are only a checksum are taken from the schema, if they are the same. */
 export function importedState(c: Companion, now: Map<string, Element>): Definition[] {
   const description = (id: string, d: Words): string => { if (typeof d === 'string') return d; const x = now.get(id)?.description; return typeof x === 'string' && x.length > LONG && checksum(x) === d.sha256 ? x : '…'; };
-  return Object.entries(c.imported).map(([id, { was: { type, composition, ...rest }, fields = {} }]) => ({
+  const part = ({ id, was: { description: d, ...e } }: WasPart) => ({ ...e, id, ...d !== undefined && { description: description(id, d) } });
+  return Object.entries(c.imported).map(([id, { was: { type, composition, ...rest }, fields = {}, entries }]) => ({
     id, ...rest,
-    type: type !== 'object' ? type : { object: { elements: Object.entries(fields).map(([id, { was: { description: d, ...e } }]): Element => ({ required: false, nullable: false, ...e, id, ...d !== undefined && { description: description(id, d) } })), ...composition && { composition } } },
+    type: type !== 'object' ? type : { object: { elements: Object.entries(fields).map(([id, { was: { description: d, ...e } }]): Element => ({ required: false, nullable: false, ...e, id, ...d !== undefined && { description: description(id, d) } })), ...composition && { composition }, ...entries && { entries: { id: entries.id, key: part(entries.key), value: { nullable: false, ...part(entries.value) } } as Entries } } },
   }));
 }
 
 /** Something that is different from what the import gave. "own" is only in UDM: no other format has it. */
 export interface Change { id: string; at: string; text: string; own?: boolean; /** It is not in the schema any more. */ gone?: boolean }
-export const elementsOf = (all: Definition[]) => new Map(all.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e] as const) : []));
+/** Everything in a definition that has an ID, in a fixed order. Dynamic entries and their two parts are elements here. */
+export const elementsOf = (all: Definition[]) => new Map(all.flatMap(d => allParts(d.type).map(e => [e.id, e] as const)));
+export const idsOf = (all: Definition[]) => all.flatMap(d => [d.id, ...allParts(d.type).map(e => e.id)]);
+/** The places of everything in the originals, by its ID. */
+export const placesIn = (c: Companion): Record<string, string[]> => Object.fromEntries(Object.entries(c.imported).flatMap(([id, { at, fields = {}, entries: x }]) => [[id, at] as const, ...Object.entries(fields).map(([k, f]) => [k, f.at] as const), ...x ? [x, x.key, x.value].map(p => [p.id, p.at] as const) : []]));
+/** How the original of this schema has to be read for a comparison: in the way that made the schema. */
+export const readingOf = (c: Companion | undefined, doc: UdmDocument): { reading?: number; like?: Definition[] } =>
+  c?.import.reading !== undefined ? { reading: c.import.reading } : { like: doc.definitions, ...c && { reading: UNMARKED } };
 export function changesSince(c: Companion, doc: UdmDocument): Change[] {
   const now = elementsOf(doc.definitions), was = importedState(c, now), before = elementsOf(was), model = new SchemaModel(doc);
-  const ids = (all: Definition[]) => new Set(all.flatMap(d => [d.id, ...'object' in d.type ? d.type.object.elements.map(e => e.id) : []])), there = ids(doc.definitions);
+  const ids = (all: Definition[]) => new Set(idsOf(all)), there = ids(doc.definitions);
   // An ID that is still there is the same thing, whatever it is called. Without one, the same name at the same place is.
   const { different, gone, added, unclear, ids: from } = compareVersions(was, doc.definitions, Object.fromEntries([...ids(was)].filter(id => there.has(id)).map(id => [id, id])));
   const list: Change[] = different.map(d => ({ id: d.now, at: d.at, text: d.text }));
   for (const [id, old] of from) {
     const [x, y] = [before.get(old), now.get(id)];
     if (!x || !y) continue;
-    const owner = () => `${model.nameOf(doc.definitions.find(d => 'object' in d.type && d.type.object.elements.includes(y))!)} / ${elementName(y)}`;
+    const owner = () => `${model.nameOf(doc.definitions.find(d => allParts(d.type).some(e => e.id === id))!)} / ${elementName(y)}`;
     if (x.description !== undefined && y.description === undefined) { const there = list.find(l => l.id === id); if (there) there.text += '; has no description any more'; else list.push({ id, at: owner(), text: 'has no description any more' }); }
     const own = [...y.sensitive !== undefined ? [y.sensitive ? 'is marked as sensitive' : 'is marked as not sensitive'] : [], ...Object.keys(others(y)).map(k => `has "${k}"`)];
     if (own.length) list.push({ id, at: owner(), text: own.join('; '), own: true });

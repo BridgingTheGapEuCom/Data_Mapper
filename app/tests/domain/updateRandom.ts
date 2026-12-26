@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { expect, test } from 'vitest';
 import type { Element, Type } from '../../src/domain/formats';
 import { judge, message, near, Random, randomSchema } from './random';
 import { Document, parse } from 'yaml';
@@ -18,17 +18,36 @@ const has = (m: unknown, name: string): boolean => Array.isArray(m) ? m.some(x =
 function change(u: Udm, r: Random): Made | undefined {
   const objects = u.all.filter(d => 'object' in d.type), all = objects.flatMap(d => u.object(d).elements.map(e => ({ d, e }))), anonymous = (e: Element) => 'ref' in e.type ? u.all.find(d => d.id === (e.type as { ref: { definition: string } }).ref.definition && !d.name) : undefined;
   const named = u.all.filter(d => d.name), k = r.below(12);
+  // Fields with any name: a message says nothing about them if it only has names that are known.
+  const withFree = objects.filter(d => u.free(d));
+  if (r.chance(withFree.length ? 0.3 : 0.08)) {
+    const d = r.one(withFree.length && r.chance(0.9) ? withFree : objects);
+    if (!d) return undefined;
+    const o = u.object(d), fixed = new Set(o.elements.map(e => e.name)), apart = (m: unknown): boolean => Array.isArray(m) ? m.every(apart) : !isObject(m) || Object.entries(m).every(([k, v]) => fixed.has(k) && apart(v)), x = u.free(d);
+    if (!x) { o.entries = { id: 'el_free', key: { id: 'el_free_key', type: r.chance(0.6) ? { builtin: 'string' } : u.define({ type: { builtin: 'string' }, constraints: [{ kind: 'pattern', value: 'z+' }] }) }, value: { id: 'el_free_value', type: r.one<Type>([{ builtin: 'integer' }, { ref: { definition: r.one(named).id } }]), nullable: r.chance(0.3) } }; return { what: 'add-names', apart }; }
+    switch (r.below(6)) {
+      case 0: delete o.entries; u.tidy(); return { what: 'remove names', apart };
+      case 1: { const to = r.one(['string', 'integer', 'boolean'].filter(b => b !== ('builtin' in x.value.type && x.value.type.builtin))); if (!('builtin' in x.value.type)) return undefined; x.value.type = { builtin: to }; return { what: `type-names ${to}`, apart }; }
+      case 2: x.value.nullable = !x.value.nullable; return { what: 'null-names', apart };
+      case 3: x.value.description = 'new words'; return { what: 'description-names', apart: () => true };
+      case 4: u.limit2(x.value, 'maxLength', 3); return 'builtin' in x.value.type || JSON.stringify(u.all).includes('"string"') ? { what: 'limit-names', apart } : undefined;
+      default: u.limit2(x.key, 'pattern', 'z+'); return { what: 'pattern-names', apart };
+    }
+  }
   if (!all.length) return undefined;
   const { d, e } = r.one(all), name = e.name, apart = (m: unknown) => !has(m, name), grouped = JSON.stringify(u.object(d).composition ?? '').includes(`"${e.id}"`);
   const builtin = (t: Type) => 'builtin' in t ? t.builtin : undefined, base = builtin(e.type) ?? builtin(anonymous(e)?.type ?? e.type);
   switch (k) {
     case 0: case 1: if (u.object(d).elements.some(x => x.name === 'zz')) return undefined; e.name = 'zz'; return { what: `rename ${name}`, apart: m => !has(m, 'zz') && !has(m, name) };
-    case 2: if (grouped) return undefined; e.required = !e.required; return { what: `required ${name}`, apart: m => u.object(d).elements.length > 0 && complete(m, name) };
+    case 2: e.required = !e.required; return { what: `required ${name}`, apart: m => u.object(d).elements.length > 0 && complete(m, name) };
     case 3: e.nullable = !e.nullable; return { what: `null ${name}`, apart: m => !holdsNull(m, name) };
     case 4: { const n = r.one([1, 2, 5]); if (base === 'string') u.limit2(e, 'maxLength', n); else if (base === 'integer' || base === 'decimal') u.limit2(e, 'maximum', n); else return undefined; return { what: `limit ${name}`, apart }; }
     case 5: { const to = r.one(['string', 'integer', 'boolean', 'date'].filter(x => x !== base)); if (!base || anonymous(e)) return undefined; e.type = { builtin: to }; delete e.default; return { what: `type ${name} ${to}`, apart }; }
     case 6: e.description = 'new words'; return { what: `description ${name}`, apart: () => true };
-    case 7: { if (grouped) return undefined; const o = u.object(d); o.elements = o.elements.filter(x => x !== e); u.tidy(); /* Without a field that was required, a message is right now and was wrong before. */ return { what: `remove ${name}`, apart: m => apart(m) && (!e.required || !holdsObject(m)) }; }
+    case 7: {
+      // The rule goes on without the field, as in the Schema Editor. A field that is an option by itself takes its alternative with it.
+      const o = u.object(d), rules = (o.composition ?? []) as { options: string[][] }[], whole = rules.some(c => c.options.some(x => x.length === 1 && x[0] === e.id));
+      if (grouped) { o.composition = rules.map(c => ({ ...c, options: c.options.map(x => x.filter(i => i !== e.id)).filter(x => x.length) })).filter(c => c.options.length > 1); if (!o.composition.length) delete o.composition; } o.elements = o.elements.filter(x => x !== e); u.tidy(); /* Without a field that was required, a message is right now and was wrong before. */ return { what: `remove ${name}`, apart: m => apart(m) && (whole || !e.required || !holdsObject(m)) }; }
     case 8: if (u.object(d).elements.some(x => x.name === 'zz')) return undefined; u.object(d).elements.splice(r.below(all.length), 0, { id: 'el_zz', name: 'zz', role: 'property', required: r.chance(0.3), nullable: r.chance(0.3), type: r.one<Type>([{ builtin: 'string' }, { ref: { definition: r.one(named).id } }]) }); return { what: 'add zz', apart: m => !u.object(d).elements.find(x => x.id === 'el_zz')?.required && !has(m, 'zz') };
     case 9: { const x = r.one(named), old = x.name; if (u.all.some(y => y.name === 'New name')) return undefined; x.name = 'New name'; return { what: `definition ${old}`, apart: () => true }; }
     case 10: { const x = anonymous(e), c = x?.constraints?.[0]; if (!x || !c) return undefined; u.limit2(e, c.kind, undefined); return { what: `no ${c.kind} ${name}`, apart }; }
@@ -40,7 +59,7 @@ const complete = (m: unknown, name: string): boolean => Array.isArray(m) ? m.eve
 const holdsObject = (m: unknown): boolean => Array.isArray(m) ? m.some(holdsObject) : isObject(m);
 const holdsNull = (m: unknown, name: string): boolean => Array.isArray(m) ? m.some(x => holdsNull(x, name)) : isObject(m) && ((Object.hasOwn(m, name) && m[name] === null) || Object.values(m).some(x => holdsNull(x, name)));
 
-/** The parts of the work, so that they run at the same time. */
+/** The parts of the work. Each has a file of its own, so that they run at the same time. */
 const PARTS = 4, EACH = 300;
 /** A remark with its own number in every part, which only the original knows. */
 function marked(s: unknown, on: string[] = [], key = ''): string[] {
@@ -57,8 +76,8 @@ function asYaml(s: unknown, r: Random): string {
 }
 /** One object at two places, so that YAML writes an alias. */
 function twice(s: Json, r: Random): Json { const p = s.properties; if (isObject(p) && r.chance(0.5)) { const [a, b] = Object.keys(p); if (a && b && isObject(p[a])) p[b] = p[a]; } return s; }
-describe.each(Array.from({ length: PARTS }, (_, i) => i))('random changes, part %i', part => {
-  test('the result says the same, except for the change', async () => {
+export const randomChanges = (part: number) => {
+  test(`the result says the same, except for the change, part ${part}`, async () => {
     const outcome = new Map<string, number>(), wrong: string[] = [];
     const decided = new Map<string, number>();
     let written = 0, messages = 0, beside = 0;
@@ -74,6 +93,8 @@ describe.each(Array.from({ length: PARTS }, (_, i) => i))('random changes, part 
       const asked = answer.rows.find(x => x.options?.some(o => o.choice !== 'undo'));
       if (asked) {
         const o = asked.options!.find(x => x.choice !== 'undo')!, done = resolved(first.udm.doc, it.companion, asked.id, { ...o, choice: o.choice as 'take-out' })!, after = await updateOriginal({ ...it, ...done });
+        // What holds for everything that uses a place also holds for a field with a name that fits a pattern.
+        if (o.choice === 'for-all' && made.what.includes('names')) continue;
         decided.set(o.choice, (decided.get(o.choice) ?? 0) + 1);
         const own = after.rows.find(x => x.id === asked.id);
         if (after.problem || (own?.state !== 'updated' && !o.notes.some(n => n.startsWith('Another decision')) && answer.rows.length === 1)) wrong.push(`${o.choice} ${o.rule} does not work: ${JSON.stringify(own?.reasons)} ${after.problem}\n${i} ${made.what}\n${text}`);
@@ -107,4 +128,4 @@ describe.each(Array.from({ length: PARTS }, (_, i) => i))('random changes, part 
     expect(beside).toBeGreaterThan(3);
     expect(messages).toBeGreaterThan(EACH * 5);
   }, 60_000);
-});
+};

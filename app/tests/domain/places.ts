@@ -10,7 +10,9 @@ export function places(definitions: Definition[]) {
     // A field that is alone in its option is there when the option is used, whatever it says itself.
     const name = new Map(t.object.elements.map(e => [e.id, e.name])), alone = new Set(t.object.composition?.flatMap(c => c.options.filter(o => o.length === 1).flat()));
     for (const e of t.object.elements) { const p = `${at} / ${e.name}`; out.set(p, [e.role, alone.has(e.id) || e.required, e.nullable, e.description, e.default, e.sensitive, type(e.type, p)]); }
-    return { fields: [...name.values()].sort(), ...t.object.composition && { groups: t.object.composition.map(c => [c.required, c.options.map(o => o.map(i => name.get(i)).sort())]) } };
+    const free = t.object.entries;
+    if (free) for (const [k, e] of [['(name)', free.key], ['(value)', free.value]] as const) out.set(`${at} / ${k}`, ['nullable' in e && e.nullable, e.description, type(e.type, `${at} / ${k}`)]);
+    return { ...free && { free: true }, fields: [...name.values()].sort(), ...t.object.composition && { groups: t.object.composition.map(c => [c.required, c.options.map(o => o.map(i => name.get(i)).sort())]) } };
   };
   const one = (d: Definition, at: string): unknown => { const t = type(d.type, at), limits = Object.fromEntries([...d.constraints ?? []].sort((a, b) => a.kind.localeCompare(b.kind)).map(c => [c.kind, c.value])); return Object.keys(limits).length ? { is: t, ...limits } : t; };
   for (const d of definitions) if (d.name) out.set(d.name, one(d, d.name));

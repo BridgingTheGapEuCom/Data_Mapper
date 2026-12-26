@@ -1,10 +1,12 @@
 import type { Definition, Element, Type, UdmDocument } from '../formats';
-import { changesSince, companionText, elementsOf, importedState, type Companion, type Decision } from './companion';
+import { changesSince, companionText, elementsOf, idsOf, importedState, placesIn, type Companion, type Decision } from './companion';
+import { allParts } from '../project';
+import { isPart } from '../tree';
 import type { Choice } from './jsonUpdate';
 import { JsonText } from './jsonText';
 import { isObject, step, steps } from './read';
 import { sha256 } from './sha256';
-import { compareVersions, others, withIds } from './versions';
+import { compareVersions, leftOf, others, withIds } from './versions';
 
 // What an architect decides about a conflict. A decision is written into the file with the links, and only counts for the
 // state of the field that it was made for. What it changes in UDM is an ordinary change, which undo takes back.
@@ -31,7 +33,7 @@ export const validDecisions = (c: Companion, doc: Pick<UdmDocument, 'definitions
 
 // ---- changes in UDM ----
 
-const refs = (t: Type): string[] => 'ref' in t ? [t.ref.definition] : 'array' in t ? refs(t.array.items) : 'object' in t ? t.object.elements.flatMap(e => refs(e.type)) : [];
+const refs = (t: Type): string[] => 'ref' in t ? [t.ref.definition] : 'array' in t ? refs(t.array.items) : allParts(t).flatMap(e => refs(e.type));
 /** Without the definitions that have no name and that nothing uses. Nothing if something is missing. */
 function tidy(all: Definition[]): Definition[] | undefined {
   const byId = new Map(all.map(d => [d.id, d])), used = new Set<string>(), open = all.filter(d => d.name).map(d => d.id);
@@ -42,16 +44,34 @@ function tidy(all: Definition[]): Definition[] | undefined {
 }
 /** The import, with the IDs that its things have now. */
 function before(doc: UdmDocument, c: Companion): Definition[] {
-  const was = importedState(c, elementsOf(doc.definitions)), idsOf = (all: Definition[]) => all.flatMap(d => [d.id, ...objectOf(d)?.elements.map(e => e.id) ?? []]), there = new Set(idsOf(doc.definitions));
+  const was = importedState(c, elementsOf(doc.definitions)), there = new Set(idsOf(doc.definitions));
   const { ids } = compareVersions(was, doc.definitions, Object.fromEntries(idsOf(was).filter(id => there.has(id)).map(id => [id, id]))), now = new Map([...ids].map(([n, o]) => [o, n]));
   return withIds(was, id => now.get(id) ?? id);
 }
 /** These changes are taken back, and nothing else. Nothing if that is not possible for certain. */
 export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDocument | undefined {
   const from = before(doc, c), old = new Map(from.map(d => [d.id, d])), was = elementsOf(from), out: Definition[] = structuredClone(doc.definitions), here = (id: string) => out.find(d => d.id === id);
-  const bring = (t: Type) => { for (const d of parts(old, t)) { const x = here(d.id), [o, p] = [objectOf(d), objectOf(x)]; if (!x) out.push(structuredClone(d)); else { delete x.name; delete x.constraints; if (d.constraints) x.constraints = structuredClone(d.constraints); if (o && p) { delete p.composition; if (o.composition) p.composition = structuredClone(o.composition); } else x.type = structuredClone(d.type); } if (o) for (const e of o.elements) if (!x) bring(e.type); } };
+  const bring = (t: Type) => { for (const d of parts(old, t)) { const x = here(d.id), [o, p] = [objectOf(d), objectOf(x)]; if (!x) out.push(structuredClone(d)); else { delete x.name; delete x.constraints; if (d.constraints) x.constraints = structuredClone(d.constraints); if (o && p) { delete p.composition; if (o.composition) p.composition = structuredClone(o.composition); } else x.type = structuredClone(d.type); } if (o && p) { delete p.entries; if (o.entries) p.entries = structuredClone(o.entries); } if (o) for (const e of allParts(d.type)) if (!x) bring(e.type); } };
+  const owner = (all: Definition[], id: string) => all.find(x => allParts(x.type).some(e => e.id === id));
+  // A field that comes back is in its rule again, if nobody has changed the rule itself.
+  const ruled = new Set<string>(), there = elementsOf(doc.definitions);
   for (const id of ids) {
-    const e = was.get(id), d = old.get(id), holder = out.find(x => objectOf(x)?.elements.some(y => y.id === id));
+    const e = was.get(id), o = there.has(id) ? undefined : from.find(x => objectOf(x)?.composition?.some(c => c.options.some(y => y.includes(id)))), n = o && objectOf(doc.definitions.find(x => x.id === o.id));
+    if (e && o && n && JSON.stringify(n.composition ?? []) === JSON.stringify(leftOf(objectOf(o)!.composition, there))) ruled.add(o.id);
+  }
+  for (const id of ids) {
+    const e = was.get(id), d = old.get(id), holder = out.find(x => objectOf(x)?.elements.some(y => y.id === id)), role = (e ?? elementsOf(out).get(id))?.role;
+    if (role === 'entries' || role === 'entryKey' || role === 'entryValue') {
+      const old = owner(from, id), o = objectOf(owner(out, id) ?? here(old!.id)), was = objectOf(old)?.entries;
+      if (!o || (old && owner(out, id) && owner(out, id)!.id !== old.id)) return undefined;
+      if (role === 'entries') { if (!was) delete o.entries; else if (!o.entries) o.entries = structuredClone(was); else continue; } else {
+        const k = role === 'entryKey' ? 'key' : 'value', now = o.entries?.[k];
+        if (!was || !now || was[k].description === '…') return undefined;
+        Object.assign(o.entries!, { [k]: structuredClone({ ...was[k], ...now.sensitive !== undefined && { sensitive: now.sensitive } }) });
+      }
+      if (was) for (const t of role === 'entryKey' ? [was.key.type] : role === 'entryValue' ? [was.value.type] : [was.key.type, was.value.type]) bring(t);
+      continue;
+    }
     if (e) {
       if (e.description === '…') return undefined;
       const owner = from.find(x => objectOf(x)?.elements.some(y => y.id === id))!, list = objectOf(holder ?? here(owner.id))?.elements, i = list?.findIndex(y => y.id === id) ?? -1;
@@ -61,26 +81,38 @@ export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDoc
       bring(e.type);
     } else if (d) {
       const x = here(id), [o, p] = [objectOf(d), objectOf(x)];
-      if (!x) { out.push(structuredClone(d)); objectOf(d)?.elements.forEach(e => bring(e.type)); } else { if (d.name === undefined) delete x.name; else x.name = d.name; delete x.constraints; if (d.constraints) x.constraints = structuredClone(d.constraints); if (o && p) { delete p.composition; if (o.composition) p.composition = structuredClone(o.composition); } else x.type = structuredClone(d.type); }
+      if (!x) { out.push(structuredClone(d)); if (objectOf(d)) allParts(d.type).forEach(e => bring(e.type)); } else { if (d.name === undefined) delete x.name; else x.name = d.name; delete x.constraints; if (d.constraints) x.constraints = structuredClone(d.constraints); if (o && p) { delete p.composition; if (o.composition) p.composition = structuredClone(o.composition); } else x.type = structuredClone(d.type); }
       bring(d.type);
     } else if (holder) { const o = objectOf(holder)!; o.elements = o.elements.filter(y => y.id !== id); } else { const i = out.findIndex(x => x.id === id); if (i < 0) return undefined; out.splice(i, 1); }
   }
+  for (const id of ruled) { const o = objectOf(here(id)), left = o && leftOf(objectOf(old.get(id))!.composition, new Set(o.elements.map(e => e.id))); if (left?.length) o!.composition = left; else if (o) delete o.composition; }
   const definitions = tidy(out);
   if (!definitions) return undefined;
-  const next = { ...doc, definitions }, real = (x: UdmDocument) => changesSince(c, x).filter(y => !y.own).map(y => `${y.id} ${y.text}`).sort();
+  const but = (y: { id: string; text: string }) => { const text = ruled.has(y.id) ? y.text.split('; ').filter(t => !/^(oneOf|anyOf) /.test(t)).join('; ') : y.text; return text ? [`${y.id} ${text}`] : []; };
+  const next = { ...doc, definitions }, real = (x: UdmDocument) => changesSince(c, x).filter(y => !y.own).flatMap(but).sort();
   // What is left has to be exactly what the others said.
-  const left = changesSince(c, doc).filter(y => !y.own && !ids.has(y.id)).map(y => `${y.id} ${y.text}`).sort();
+  const left = changesSince(c, doc).filter(y => !y.own && !ids.has(y.id)).flatMap(but).sort();
   return JSON.stringify(real(next)) === JSON.stringify(left) ? next : undefined;
 }
 
 /** Fields of other objects that come from the same place of the original get the same change. */
 export function mirrored(doc: UdmDocument, c: Companion, id: string, required: boolean): { doc: UdmDocument; ids: string[] } | undefined {
-  const from = before(doc, c), was = elementsOf(from), now = elementsOf(doc.definitions), at = new Map(Object.values(c.imported).flatMap(d => Object.entries(d.fields ?? {}).map(([k, f]) => [k, f.at[0]] as const))), out = structuredClone(doc.definitions), all = new Map(doc.definitions.map(d => [d.id, d])), taken = new Set([...all.keys(), ...now.keys()]), ids: string[] = [];
+  const from = before(doc, c), was = elementsOf(from), now = elementsOf(doc.definitions), places = placesIn(c), at = new Map([...was.keys()].map(k => [k, places[k]?.[0]] as const)), out = structuredClone(doc.definitions), all = new Map(doc.definitions.map(d => [d.id, d])), taken = new Set([...all.keys(), ...now.keys()]), ids: string[] = [];
   const fresh = (base: string) => { let n = 2; while (taken.has(`${base}_${n}`)) n++; taken.add(`${base}_${n}`); return `${base}_${n}`; };
   const copy = (t: Type): Type => { const made = new Map(parts(all, t).map(d => [d.id, fresh(d.id)])), name = (x: string) => made.get(x) ?? x; for (const d of parts(all, t)) out.push(...withIds([structuredClone(d)], x => name(x) !== x ? name(x) : now.has(x) ? fresh(x) : x)); return withIds([{ id: '', type: t }], name)[0].type; };
   const a = was.get(id), b = now.get(id), twins = (x: string) => at.get(x) === undefined ? [] : [...at].filter(([k, p]) => k !== x && p === at.get(x) && now.has(k)).map(([k]) => k);
   const holder = (x: string) => out.map(objectOf).find(o => o?.elements.some(e => e.id === x));
+  if (a?.role === 'entries' || b?.role === 'entries') return undefined;
   if (a) for (const t of twins(id)) {
+    if (isPart(a) && was.get(t)?.role !== a.role) return undefined;
+    if (isPart(a) && b) {
+      const x = out.map(d => objectOf(d)?.entries).find(e => e?.key.id === t || e?.value.id === t)!, own = x.key.id === t ? x.key : x.value;
+      ids.push(t);
+      if ('nullable' in own && a.nullable !== b.nullable) own.nullable = b.nullable;
+      if (a.description !== b.description) { if (b.description === undefined) delete own.description; else own.description = b.description; }
+      if (JSON.stringify([a.type, parts(new Map(from.map(d => [d.id, d])), a.type)]) !== JSON.stringify([b.type, parts(all, b.type)])) own.type = copy(b.type);
+      continue;
+    }
     const o = holder(t)!, i = o.elements.findIndex(e => e.id === t), x = o.elements[i];
     ids.push(t);
     if (!b) { o.elements.splice(i, 1); continue; }
@@ -142,8 +174,8 @@ export function placeIn(doc: Pick<UdmDocument, 'definitions'>, id: string): stri
     seen.add(at);
     const d = all.get(at);
     if (d?.name) return [d.name, ...path].join(' / ');
-    const holder = doc.definitions.find(x => objectOf(x)?.elements.some(e => e.id === at)), user = holder ? undefined : doc.definitions.flatMap(x => objectOf(x)?.elements ?? []).find(e => parts(all, e.type).some(p => p.id === at));
-    if (holder) { path.unshift(objectOf(holder)!.elements.find(e => e.id === at)!.name); at = holder.id; } else if (user) at = user.id; else break;
+    const holder = doc.definitions.find(x => objectOf(x) && allParts(x.type).some(e => e.id === at)), user = holder ? undefined : [...elementsOf(doc.definitions).values()].find(e => parts(all, e.type).some(p => p.id === at));
+    if (holder) { path.unshift(allParts(holder.type).find(e => e.id === at)!.name); at = holder.id; } else if (user) at = user.id; else break;
   }
   return path.length ? path.join(' / ') : undefined;
 }

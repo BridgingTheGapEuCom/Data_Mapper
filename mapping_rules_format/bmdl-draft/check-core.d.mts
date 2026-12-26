@@ -23,6 +23,8 @@ export const functions: Record<string, FunctionInfo>;
 export const codes: string[];
 export const fallbackCases: string[];
 export const generated: Record<string, string>;
+/** The parts of an object, with its dynamic entries as one more part: a list of pairs with a name and a value. */
+export function partsOf<E>(object: { elements: E[] } | undefined): E[];
 export type Folder = { readonly dir: string };
 
 type Nested<C> = { calls?: C[] };

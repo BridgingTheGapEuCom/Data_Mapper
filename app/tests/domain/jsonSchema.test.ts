@@ -42,7 +42,7 @@ describe('every line of the tables, in', () => {
     ['another type per position', { type: 'array', prefixItems: [{ type: 'string' }, { type: 'integer' }], items: false }, { items: 'any', maxItems: 2 }, ['approximated! by-position', 'approximated! anyOf'].sort()], ['objects per position', { type: 'array', prefixItems: [obj({})] }, undefined, ['blocking by-position']],
     ['nothing', { allOf: [false] }, undefined, ['blocking nothing']], ['only null', { type: 'null' }, undefined, ['blocking only-null']], ['rules without a type', { minLength: 3 }, { is: 'string', minLength: 3 }, ['approximated! implied-type']], ['fields without a type', { properties: { a: {} } }, { fields: ['a'] }, ['approximated! implied-type']],
     ['rules for two types', { minLength: 1, minimum: 1 }, undefined, ['blocking no-type']], ['a rule for another type', { type: 'string', minimum: 1 }, 'string', ['lost no-effect']],
-    ['only free keys', { type: 'object', additionalProperties: { type: 'string' } }, undefined, ['blocking free-keys']], ['also free keys', obj({ a: {} }, { additionalProperties: { type: 'string' } }), { fields: ['a'] }, ['lost! free-keys']], ['an object about which nothing is said', { type: 'object' }, { fields: [] }, []],
+    ['only free keys', { type: 'object', additionalProperties: { type: 'string' } }, { free: true, fields: [] }, []], ['also free keys', obj({ a: {} }, { additionalProperties: { type: 'string' } }), { free: true, fields: ['a'] }, []], ['an object about which nothing is said', { type: 'object' }, { fields: [] }, []],
     ['a field that must not be there', obj({ a: false, b: {} }), { fields: ['b'] }, ['lost! forbidden']], ['something required that is not described', obj({}, { required: ['z'] }), { fields: [] }, ['lost! required-unknown']],
     ...['multipleOf', 'uniqueItems', 'not', 'contains', 'readOnly', 'writeOnly', 'minProperties'].map((k): [string, unknown, unknown, string[]] => {
       const [base, value] = ({ multipleOf: [{ type: 'number' }, 2], uniqueItems: [{ type: 'array' }, true], contains: [{ type: 'array' }, {}], minProperties: [{ type: 'object' }, 1] } as Record<string, [object, unknown]>)[k] ?? [{ type: 'string' }, k === 'not' ? {} : true];
@@ -251,7 +251,7 @@ describe('random schemas', () => {
       expect(checkSchema(withFiles(openProject([]), new Map([['x.udm.json', udm]])), 'x.udm.json').filter(f => f.severity === 'error'), where).toEqual([]);
       const out = write(definitions, {}, definitions[0].id), after = JSON.parse(out.result!);
       // Everything is said in the first trip, so the second one has nothing more to lose.
-      expect(significant((await read(out.result!)).conversion), where).toEqual([]);
+      expect(significant((await read(out.result!)).conversion).filter(n => !(n.code === 'closed' && codes(out).includes('approximated! names-closed'))), where).toEqual([]);
       if (significant(a.conversion).length + significant(out).length) continue;
       const messages = [...Array.from({ length: 20 }, () => near(r, schema, schema)), ...Array.from({ length: 10 }, () => near(r, after, after)), ...Array.from({ length: 5 }, () => message(r))];
       expect(await judge(after, messages), where).toEqual(await judge(schema, messages));
@@ -262,6 +262,7 @@ describe('random schemas', () => {
   test('UDM out and back: only the places that a report names are different', async () => {
     for (let i = 0; i < 600; i++) {
       const definitions = randomUdm(new Random(i)), out = write(definitions), back = await read(out.result!), a = places(definitions), b = places(back.conversion.result!), said = new Set([...out.notes, ...back.conversion.notes].map(n => n.at.replaceAll(' / (items)', '')));
+      for (const n of out.notes) if (n.code === 'any-entries') { const at = n.at.replace(/ \/ \(value\)$/, ''); said.add(at.replaceAll(' / (items)', '')).add(`${at} / (name)`); }
       for (const k of new Set([...a.keys(), ...b.keys()])) if (!said.has(k)) expect(b.get(k), `${i} ${k}`).toEqual(a.get(k));
     }
   }, 30_000);

@@ -79,7 +79,9 @@ if (testing) {
   expect('warning', 'reference', /^udm_eshop_batch: the links to the original cannot be used: links\.source\.json does not exist/, linked());
   expect('warning', 'reference', /cannot be used: the path must be relative and use "\/": \/a\.source\.json/, linked(links, '/a.source.json'));
   expect('warning', 'reference', /links\.source\.json is not a file with links/, linked([]));
-  expect('warning', 'reference', /has the version 0\.2, which is not known here/, linked({ ...links, sourceVersion: '0.2' }));
+  expect('warning', 'reference', /has the version 0\.3, which is not known here/, linked({ ...links, sourceVersion: '0.3' }));
+  clean('links of an import with a known reading', linked({ ...links, sourceVersion: '0.2', import: { reading: 3 } }));
+  for (const reading of [undefined, 0, 4, '3']) expect('warning', 'reference', /was made by another version of the import, which is not known here/, linked({ ...links, sourceVersion: '0.2', import: { reading } }));
   expect('warning', 'reference', /is for udm_other 0\.1, not for udm_eshop_batch 0\.1/, linked({ ...links, document: 'udm_other' }));
   expect('warning', 'reference', /links\.source\.json is not complete/, linked({ ...links, imported: undefined }));
   expect('warning', 'reference', /is about other files than the originals/, linked({ ...links, files: [] }));
@@ -193,11 +195,26 @@ if (testing) {
   expect('error', 'reference', /^def_o_tier: anonymous but used 2 times/, d => { elem(d, 'el_o_city').type = { ref: { definition: 'def_o_tier' } }; });
   // What the checker does not know is said, never left out in silence.
   const customerOf = d => every(d).flatMap(u => u.definitions).find(x => x.type.object);
-  expect('info', 'syntax', /object: "entries" is not known here/, d => { customerOf(d).type.object.entries = {}; });
+  expect('info', 'syntax', /object: "additional" is not known here/, d => { customerOf(d).type.object.additional = {}; });
   expect('info', 'syntax', /"deprecated" is not known here/, d => { customerOf(d).type.object.elements[0].deprecated = true; });
   expect('info', 'syntax', /the limit "multipleOf" is not known here/, d => { customerOf(d).constraints = [{ kind: 'multipleOf', value: 2 }]; });
   expect('info', 'syntax', /list: "uniqueItems" is not known here/, d => { every(d).flatMap(u => u.definitions).find(x => x.type.array).type.array.uniqueItems = true; });
-  expect('warning', 'syntax', /version 0.2 of UDM, and only 0.1 is known/, d => { every(d)[0].udmVersion = '0.2'; });
+  expect('warning', 'syntax', /version 0.3 of UDM, and only 0.1 and 0.2 are known/, d => { every(d)[0].udmVersion = '0.3'; });
+  // Dynamic entries: the fields of an object whose names nobody knows before.
+  const entries = (name, value = { builtin: 'string' }, key = { builtin: 'string' }) => ({ id: `el_${name}`, key: { id: `el_${name}_key`, type: key }, value: { id: `el_${name}_value`, type: value, nullable: false } });
+  const schemaWith = (d, id) => every(d).find(u => u.definitions.some(x => x.type.object?.elements.some(e => e.id === id)));
+  const free = (d, make = x => x) => { const u = schemaWith(d, 'el_o_city'); u.udmVersion = '0.2'; const o = u.definitions.find(x => x.type.object?.elements.some(e => e.id === 'el_o_city')).type.object; o.entries = make(entries('o_more')) ?? o.entries; return o; };
+  const known = run(() => {}).length;
+  assert.equal(run(d => { free(d); }).filter(f => !/^el_o_\S* is not in this copy|is optional and not mapped/.test(f.message.replace(/^\S+: /, ''))).length, known); console.log('ok  dynamic entries beside fields');
+  expect('warning', 'syntax', /has dynamic entries \("entries"\), so "udmVersion" has to be 0\.2/, d => { free(d); schemaWith(d, 'el_o_city').udmVersion = '0.1'; });
+  expect('error', 'syntax', /dynamic entries: "key" is missing/, d => { free(d, e => { delete e.key; }); free(d, e => { delete e.key; return e; }); });
+  expect('error', 'syntax', /dynamic entries: "value" has no "id"/, d => { free(d, e => { delete e.value.id; return e; }); });
+  expect('error', 'syntax', /^el_o_more: dynamic entries: "entries" is not an object|"entries" is not an object/, d => { free(d, () => []); });
+  expect('error', 'syntax', /^el_o_more_key: the name of a field is always a text/, d => { free(d, e => { e.key.type = { builtin: 'integer' }; return e; }); });
+  expect('error', 'syntax', /^el_o_more_value: "nullable" must be true or false/, d => { free(d, e => { delete e.value.nullable; return e; }); });
+  expect('error', 'syntax', /^el_o_more_value: has no type/, d => { free(d, e => { e.value.type = {}; return e; }); });
+  expect('error', 'reference', /def_nowhere/, d => { free(d, e => { e.value.type = { ref: { definition: 'def_nowhere' } }; return e; }); });
+  expect('info', 'syntax', /dynamic entries: "minimum" is not known here/, d => { free(d, e => ({ ...e, minimum: 1 })); });
   expect('info', 'reference', /^def_o_tier: anonymous and not used/, d => { elem(d, 'el_o_tier').type = { builtin: 'string' }; });
   expect('error', 'reference', /"pick.customer" is not defined here/, d => { shipments(d).by[0].value.from = 'pick.customer'; });
   assert.equal(run(d => { shipments(d).by[0].value.from = 'pick.customer'; }).filter(f => f.severity !== 'info').length, 1);

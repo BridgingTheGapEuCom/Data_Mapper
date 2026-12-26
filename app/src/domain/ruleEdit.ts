@@ -1,9 +1,9 @@
 import type { JSONPath } from 'jsonc-parser';
-import { functions, type Finding, type ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { functions, partsOf, type Finding, type ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { refuse, Refusal } from './change';
 import type { Relation } from './connections';
 import { conditionText, findingText } from './describe';
-import { added, cutOf, ends, freeId, goalOf, listAround, listAt, look, operationsAt, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
+import { added, cutOf, ends, freeId, goalOf, listAround, listAt, look, operationsAt, partsIn, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
 import type { BmdlDocument, Calculation, Condition, Element, Omission, Operand, Operation, Type } from './formats';
 import { append, cut, put, update } from './json';
 import { lineage, operand, type OperationList } from './lineage';
@@ -150,8 +150,8 @@ function valuesOf(type: Type | undefined, schemas: Schemas): unknown[] | undefin
   return undefined;
 }
 function fieldInfo(found: Found, target: string[], schemas: Schemas): FieldInfo {
-  const all = types(typeOf(found.mapping.output), target, schemas), l = look(all.at(-1), schemas), outer = look(all.at(-2) ?? typeOf(found.mapping.output), schemas);
-  return { builtin: l.builtin, list: l.list, object: l.object, values: valuesOf(all.at(-1), schemas), nullable: outer.definition ? elementsOf(schemas.definition(outer.definition)?.type, schemas).find(e => e.id === target.at(-1))?.nullable ?? false : false };
+  const all = types(typeOf(found.mapping.output), target, schemas), l = look(all.at(-1), schemas);
+  return { builtin: l.builtin, list: l.list, object: l.object, values: valuesOf(all.at(-1), schemas), nullable: partsIn(all.at(-2) ?? typeOf(found.mapping.output), schemas).find(e => e.id === target.at(-1))?.nullable ?? false };
 }
 function elementsOf(type: Type | undefined, schemas: Schemas): Element[] {
   for (const seen = new Set<string>(); type && 'ref' in type;) {
@@ -159,7 +159,7 @@ function elementsOf(type: Type | undefined, schemas: Schemas): Element[] {
     seen.add(type.ref.definition);
     type = schemas.definition(type.ref.definition)?.type;
   }
-  return type && 'object' in type ? type.object.elements : [];
+  return type && 'object' in type ? partsOf(type.object) : [];
 }
 
 /** What the operations of a list can read. */
@@ -195,7 +195,7 @@ export function readableIn(scope: Record<string, ValueType> | undefined, schemas
       seen = [...seen, id];
       now = schemas.definition(id)?.type ?? null;
     }
-    if (now && 'object' in now) for (const e of now.object.elements) visit(e.type as ValueType, from, [...path, e.id], seen);
+    if (now && 'object' in now) for (const e of partsOf(now.object)) visit(e.type as ValueType, from, [...path, e.id], seen);
   }
   for (const [name, type] of Object.entries(scope ?? {})) visit(type, name, [], []);
   return out;

@@ -32,7 +32,7 @@ const AT = 'schemas/it.udm.json';
 async function add(files: SourceFile[], project = openProject([])) {
   const a = await importSchema({ files, main: files[0].path, used: [...usedIds(project)] });
   if (!a.conversion.result) return { a };
-  const c = importedSchema(project, { name: 'It', file: AT, format: a.format!.id, definitions: a.conversion.result, originals: a.originals.map(o => ({ path: o.path, bytes: files.find(f => f.path === o.file)!.bytes })), links: { links: a.links, definitions: a.conversion.result, import: { chosen: a.choices.map(c => c.key) } } });
+  const c = importedSchema(project, { name: 'It', file: AT, format: a.format!.id, definitions: a.conversion.result, originals: a.originals.map(o => ({ path: o.path, bytes: files.find(f => f.path === o.file)!.bytes })), links: { links: a.links, definitions: a.conversion.result, import: { chosen: a.choices.map(c => c.key), ...a.reading !== undefined && { reading: a.reading } } } });
   return { a, project: applied(project, c), edit: edit(c) };
 }
 const companionIn = (p: Project, at = AT) => { const s = p.schemas.find(s => s.path === at)!, c = readCompanion(p.source.parse(linksOf(s)![0]), s.doc); if ('problem' in c) throw new Error(c.problem); return c; };
@@ -213,7 +213,7 @@ describe('changes since the import', async () => {
 describe('what is wrong with the file with the links', async () => {
   const { project } = await add(SETS[0][1]()), p = project!, at = 'schemas/it.source.json', text = p.files.get(at)!.text!, warnings = (q: Project) => checkSchema(q, AT).filter(f => f.severity !== 'info');
   const damaged: [string, string | undefined, RegExp][] = [
-    ['missing', undefined, /missing/], ['no JSON', '{', /missing, or cannot be read/], ['a list', '[]', /missing, or cannot be read/], ['newer', text.replace('"sourceVersion": "0.1"', '"sourceVersion": "0.2"'), /version 0\.2/],
+    ['missing', undefined, /missing/], ['no JSON', '{', /missing, or cannot be read/], ['a list', '[]', /missing, or cannot be read/], ['newer', text.replace('"sourceVersion": "0.2"', '"sourceVersion": "0.3"'), /version 0\.3/], ['read in a newer way', text.replace('"reading": 3', '"reading": 4'), /in a way/],
     ['another schema', text.replace(/"document": "[^"]*"/, '"document": "udm_x"'), /another schema/], ['another file', text.replace('types.yaml', 'other.yaml'), /other files/],
   ];
   test.each(damaged)('%s: a warning and a reason, and the schema works', (_, content, problem) => {
@@ -227,7 +227,8 @@ describe('what is wrong with the file with the links', async () => {
       const c = structuredClone(good);
       let x = c as unknown as Record<string, unknown>;
       for (;;) { const k = r.one(Object.keys(x)), v = x[k]; if (typeof v === 'object' && v !== null && Object.keys(v).length && !r.chance(0.15)) { x = v as Record<string, unknown>; continue; } if (r.chance(0.3)) delete x[k]; else x[k] = r.one([null, 3, 'x', [], {}, [null], { a: 1 }]); break; }
-      const got = readCompanion(c, p.schemas[0].doc);
+      // As it would be in a file: a list has no holes.
+      const got = readCompanion(JSON.parse(JSON.stringify(c)), p.schemas[0].doc);
       if (!('problem' in got)) expect(() => changesSince(got, p.schemas[0].doc), JSON.stringify(c)).not.toThrow();
     }
   });

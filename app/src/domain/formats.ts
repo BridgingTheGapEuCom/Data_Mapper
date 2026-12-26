@@ -8,8 +8,18 @@ export type Type =
   | { array: { items: Type; minItems?: number; maxItems?: number } }
   | { object: ObjectType };
 
+/** The fields of an object whose names nobody knows before. In a message, each of them is a field like the others. */
+export interface Entries {
+  id: string;
+  key: { id: string; type: Type; description?: string; sensitive?: boolean };
+  value: { id: string; type: Type; nullable: boolean; description?: string; sensitive?: boolean };
+}
+
 export interface ObjectType {
   elements: Element[];
+  entries?: Entries;
+  /** Never in a file: this object stands for one of the dynamic entries with this ID. See "partsOf" in the checker. */
+  pair?: string;
   composition?: { kind: string; required: boolean; options: string[][] }[];
 }
 
@@ -30,7 +40,7 @@ export interface Definition { id: string; name?: string; type: Type; constraints
 /** Where this version of a schema came from. The paths are relative to its file. */
 export interface Origin { format: string; main: string; others?: string[]; /** The file that says where each field comes from. */ links?: string }
 
-export interface UdmDocument { id: string; version: string; name?: string; source?: Origin; definitions: Definition[] }
+export interface UdmDocument { udmVersion?: string; id: string; version: string; name?: string; source?: Origin; definitions: Definition[] }
 
 export interface FileRef { document: string; version: string; path?: string }
 

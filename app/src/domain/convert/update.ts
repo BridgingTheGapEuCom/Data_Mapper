@@ -1,6 +1,6 @@
 import type { Definition, UdmDocument } from '../formats';
 import { decode, encode } from './bytes';
-import { changesSince, companionOf, elementsOf, importedState, type Change, type Companion, type Decision } from './companion';
+import { changesSince, companionOf, elementsOf, idsOf, importedState, placesIn, UNMARKED, type Change, type Companion, type Decision } from './companion';
 import { readSchema } from './convert';
 import { mirrored, resolved, undone, validDecisions } from './decide';
 import { references, visit } from './jsonDrafts';
@@ -40,7 +40,6 @@ interface Outcome extends UpdateAnswer { reasons: Map<string, Reason[]> }
 const DEFECT = 'The result was checked, and it is not what it should be. So it is not given out, and the original stays as it is. This is a defect of the application';
 const yaml = (path: string) => /\.ya?ml$/i.test(path);
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
-const idsOf = (all: Definition[]) => all.flatMap(d => [d.id, ...'object' in d.type ? d.type.object.elements.map(e => e.id) : []]);
 const placeOf = (at: string, files: string[]): At => { const [, n, pointer] = /^(\d+)#([^]*)$/.exec(at)!; return { file: files[Number(n)], pointer }; };
 
 export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnswer> {
@@ -94,25 +93,25 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   const none = new Map<string, Reason[]>(), changes = changesSince(companion, doc).filter(c => !c.own), all = (state: Row['state'], text: string): Row[] => changes.map(c => ({ ...c, state, reasons: [{ text }], notes: [] }));
   if (!changes.length) return { rows: [], files, reasons: none };
   if (doc.source?.format !== 'json-schema') return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
-  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), request = { main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {}, earlier: false };
+  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), request = { main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {}, reading: companion.import.reading ?? UNMARKED };
   const read = async (files: File[], chosen = companion.import.chosen, picked = request.picked): Promise<Stage | undefined> => { const { answer, sources, owners } = await readSchema({ ...request, files, chosen, picked }); return sources && owners && answer.conversion.result ? { files, sources, owners, answer } : undefined; };
   const YamlText = files.some(f => yaml(f.path)) ? (await import('./yamlText')).YamlText : undefined;
-  // The reading got better since some schemas were imported. Such a schema is read as it was then. Nothing says which way
-  // it was, but only one of them gives the imported state.
+  // The reading got better since some schemas were imported. Such a schema is read as it was then, and the file with the
+  // links says how. The oldest ones do not say it: it was one of the first two ways, and only one gives the imported state.
   const was = importedState(companion, elementsOf(doc.definitions)), b = idsOf(was), distance = (s?: Stage) => {
     const all = s?.answer.conversion.result, a = all ? idsOf(all) : [], own = new Map(a.map((id, i) => [id, b[i]]));
     return !all || a.length !== b.length ? Infinity : compareVersions(was, withIds(all, id => own.get(id) ?? id), Object.fromEntries(b.map(x => [x, x]))).different.length;
   };
   let start = await read(files);
-  const far = distance(start);
-  if (far) { request.earlier = true; const before = await read(files); if (distance(before) < far) start = before; else request.earlier = false; }
+  const far = companion.import.reading === undefined ? distance(start) : 0;
+  if (far) { request.reading = 1; const before = await read(files); if (distance(before) < far) start = before; else request.reading = UNMARKED; }
   if (!start) return stop('The original cannot be read any more');
   const names = [...start.sources.placed.keys()];
   const editor = (s: Stage) => (file: string, text?: string, value?: unknown): Text => new (yaml(file) ? YamlText! : JsonText)(text ?? decode(s.files[names.indexOf(file)].bytes), value ?? s.sources.placed.get(file)!.parsed.value);
 
   // ---- the same things in the import, in the imported state, and now ----
   const found = start.answer.conversion.result!, a = idsOf(found), name = new Map(a.map((id, i) => [id, b[i]]));
-  const places = (ids: string[], links: Record<string, string[]>) => ids.map(id => links[id] ?? []), at = Object.fromEntries(Object.entries(companion.imported).flatMap(([id, d]) => [[id, d.at] as const, ...Object.entries(d.fields ?? {}).map(([k, f]) => [k, f.at] as const)]));
+  const places = (ids: string[], links: Record<string, string[]>) => ids.map(id => links[id] ?? []), at = placesIn(companion);
   if (a.length !== b.length || !equal(places(a, start.answer.links), places(b, at))) return stop('This version of the application reads the original in another way than the one that imported it. So it is not certain which place belongs to which field. Connect the schema with its original again');
   const id = (x: string) => name.get(x) ?? x, imported = withIds(found, id), there = new Set(idsOf(doc.definitions));
   const { ids } = compareVersions(was, doc.definitions, Object.fromEntries(b.filter(x => there.has(x)).map(x => [x, x]))), back = new Map([...ids].map(([now, old]) => [old, now]));
@@ -134,7 +133,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   }
   const { sources } = base, links = Object.fromEntries(places(a, base.answer.links).map((all, i) => [b[i], all.map(l => placeOf(l, names))]));
   const owners = new Map([...base.owners].map(([k, v]) => { const [, own, items] = /^([^]*?)((?: item)*)$/.exec(k)!; return [id(own) + items, v]; }));
-  const decided = new Map(decisions.map(d => [`${old(d.on)} ${d.about} ${d.rule}`, d.choice as Choice])), planned = (now: Definition[]) => new Planner({ sources, owners, links, was, now, picked: request.picked, open: editor(base), decided: (on, p, rule) => decided.get(`${on} ${names.indexOf(p.file)}#${p.pointer} ${rule}`) }).run();
+  const decided = new Map(decisions.map(d => [`${old(d.on)} ${d.about} ${d.rule}`, d.choice as Choice])), planned = (now: Definition[]) => new Planner({ sources, owners, links, was, now, picked: request.picked, reading: request.reading, open: editor(base), decided: (on, p, rule) => decided.get(`${on} ${names.indexOf(p.file)}#${p.pointer} ${rule}`) }).run();
 
   // ---- the plan ----
   const plan = planned(now), line = (p?: At) => p && sources.placed.get(p.file)?.parsed.line(p.pointer);
@@ -175,8 +174,11 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   const facts = keptIn(base, again.sources, plan, was, now, links, names);
   if (facts.lost.length) { const { at, key } = facts.lost[0]; return wrong(`"${key}" of ${at.file}${line(at) ? `, line ${line(at)}` : ''} is not there any more, or is different`); }
   // Alternatives and conditions around the change still mean the same for everything else.
-  const files0 = await renamedOnly(base, was, now, planned, written, keys, readSchema, request);
+  const files0 = await renamedOnly(base, was, now, new Set(plan.cut), planned, written, keys, readSchema, request);
+  // A rule for all names is not a condition if UDM knows it: it is what the names of the dynamic entries look like.
+  const ofNames = new Set(was.flatMap(d => 'object' in d.type && d.type.object.entries ? links[d.type.object.entries.key.id] ?? [] : []).map(l => { const m = plan.moved(l); return `${m.file}#${m.pointer}`; }));
   for (const e of effects(files0, again.sources)) {
+    if (e.rule === 'condition' && e.place.pointer.endsWith('/propertyNames') && ofNames.has(`${e.place.file}#${e.place.pointer}`)) continue;
     const who = new Set(e.changed.flatMap(c => nearest(plan.touched.map(t => ({ ...t, at: plan.moved(t.at) })), c)));
     for (const x of who.size ? who : plan.touched.flatMap(t => t.ids)) if (!plan.reasons.get(x)?.some(r => r.text === e.text)) plan.reasons.set(x, [...plan.reasons.get(x) ?? [], { kind: 'conflict', text: e.text, place: valueAt(sources.placed.get(e.place.file)?.parsed.value, e.place.pointer) === undefined ? undefined : e.place }]);
   }
@@ -191,13 +193,13 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   if (rest.length) { rows = check(rows, rest); return answer(); }
   // What the import says about the result is what it said about the original. A new difference would be a loss that nobody planned.
   const said = (n: typeof again.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [first, next] = [base.answer, again.answer].map(x => said(x.conversion.notes));
-  for (const [code, list] of next) if (list.length > (first.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type') { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
+  for (const [code, list] of next) if (list.length > (first.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type' && !(plan.closes && code === 'closed')) { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
   return answer({ facts: facts.facts, files: made.map(({ path, bytes }, i) => { const w = plan.texts.get(names[i]), copy = base.files[i] !== files[i]; return { path, bytes, ...(w || copy) && { hunks: hunks(decode(files[i].bytes), { text: decode(bytes), edits: copy ? undefined : w?.edits }) } }; }) });
 }
 
-/** The files with only the new names. A name that is new everywhere changes no meaning, so the rest is compared with this. */
-async function renamedOnly(base: Stage, was: Definition[], now: Definition[], planned: (now: Definition[]) => Plan, written: (p: Plan) => File[], keys: (p: Plan) => readonly [string[], Record<string, number>], read: typeof readSchema, request: { main: string; used: string[]; version?: string }): Promise<Sources> {
-  const fields = elementsOf(now), names = new Map(now.map(d => [d.id, d.name])), renamed = was.map(d => ({ ...d, ...d.name && names.get(d.id) && { name: names.get(d.id) }, type: 'object' in d.type ? { object: { ...d.type.object, elements: d.type.object.elements.map(e => ({ ...e, name: fields.get(e.id)?.name ?? e.name })) } } : d.type }));
+/** The files with only the new names, and without the alternatives that go as a whole. A name that is new everywhere changes no meaning, so the rest is compared with this. */
+async function renamedOnly(base: Stage, was: Definition[], now: Definition[], cut: Set<string>, planned: (now: Definition[]) => Plan, written: (p: Plan) => File[], keys: (p: Plan) => readonly [string[], Record<string, number>], read: typeof readSchema, request: { main: string; used: string[]; version?: string; reading: number }): Promise<Sources> {
+  const fields = elementsOf(now), names = new Map(now.map(d => [d.id, d.name])), renamed = was.map(d => ({ ...d, ...d.name && names.get(d.id) && { name: names.get(d.id) }, type: 'object' in d.type ? { object: { ...d.type.object, ...d.type.object.composition && { composition: d.type.object.composition.map(c => ({ ...c, options: c.options.map(o => o.filter(i => !cut.has(i))).filter(o => o.length) })).filter(c => c.options.length > 1) }, elements: d.type.object.elements.filter(e => !cut.has(e.id)).map(e => ({ ...e, name: fields.get(e.id)?.name ?? e.name })) } } : d.type }));
   if (equal(renamed, was)) return base.sources;
   const plan = planned(renamed);
   if (plan.reasons.size || !plan.texts.size) return base.sources;

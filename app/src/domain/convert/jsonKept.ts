@@ -47,11 +47,11 @@ export function kept(before: Map<string, unknown>, after: Map<string, unknown>, 
           if (found === undefined) { if (!taken(at, k)) out.lost.push({ at: place, key: n }); } else if (Array.isArray(value)) { out.facts++; if (!renamed(value, (y as Record<string, unknown>)[found]) && !taken(at, k)) lose(k); } else walk(value, (y as Record<string, unknown>)[found], place);
         }
       } else if (LISTS.includes(k) && Array.isArray(x)) {
-        const all = Array.isArray(y) ? y : [], [m, n] = x.length === all.length ? [x.map((o, i) => ({ o, i })), all] : [x.map((o, i) => ({ o, i })).filter(e => !isNull(e.o)), all.filter(o => !isNull(o))];
+        const all = Array.isArray(y) ? y : [], stay = x.map((o, i) => ({ o, i })).filter(({ i }) => !gone({ file: at.file, pointer: `${inner.pointer}/${i}` })), [m, n] = stay.length === all.length ? [stay, all] : [stay.filter(e => !isNull(e.o)), all.filter(o => !isNull(o))];
         // One that is only there for null may go, if it was removed on purpose or says nothing else.
-        if (x.length !== all.length) x.forEach((o, i) => { if (isNull(o) && !gone({ file: at.file, pointer: `${inner.pointer}/${i}` }) && !all.some(z => plain(z) === plain(o)) && Object.keys(o as object).some(z => !SAID.has(z))) lose(k); });
+        if (stay.length !== all.length) x.forEach((o, i) => { if (isNull(o) && !gone({ file: at.file, pointer: `${inner.pointer}/${i}` }) && !all.some(z => plain(z) === plain(o)) && Object.keys(o as object).some(z => !SAID.has(z))) lose(k); });
         m.forEach(({ o, i }, j) => { if (n[j] === undefined) lose(k); else walk(o, n[j], { file: at.file, pointer: `${inner.pointer}/${i}` }); });
-      } else if (ONE.includes(k)) { out.facts++; if (y === undefined) { if (!gone(inner)) lose(k); } else walk(x, y, inner); } else if (k === 'dependentRequired' && isObject(x)) {
+      } else if (ONE.includes(k)) { out.facts++; if (y !== undefined && taken(at, k)) continue; if (y === undefined) { if (!gone(inner)) lose(k); } else walk(x, y, inner); } else if (k === 'dependentRequired' && isObject(x)) {
         for (const [n, value] of Object.entries(x)) { out.facts++; const found = [...names.get(n) ?? [], n].find(z => isObject(y) && own(y, z) && renamed(value, y[z])); if (found === undefined) lose(k); }
       } else if (k === 'format' || k === 'contentEncoding' || k === 'title') { out.facts++; if (!renamed(x, y)) lose(k); } else if (!SAID.has(k)) { out.facts++; if (plain(x) !== plain(y)) lose(k); }
     }

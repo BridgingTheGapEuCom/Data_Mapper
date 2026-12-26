@@ -124,7 +124,7 @@ function over(e: DragEvent, node: TreeNode) {
   e.dataTransfer!.dropEffect = 'copy';
 }
 const spoken = ({ node }: Row) => [node.label, cellWidth && node.kind === 'part' ? undefined : node.detail, info?.(node).cell, ...node.notes ?? [], ...info?.(node).notes ?? []].filter(Boolean).join(', ');
-const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', text: '', required: '' };
+const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', entries: '{…}', text: '', required: '' };
 </script>
 
 <template>

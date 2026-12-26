@@ -1,6 +1,6 @@
-import { check, open, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { check, open, partsOf, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { readable } from './convert/bytes';
-import type { BmdlDocument, Definition, FileRef, IntegrationDocument, Mapping, UdmDocument } from './formats';
+import type { BmdlDocument, Definition, Element, FileRef, IntegrationDocument, Mapping, Type, UdmDocument } from './formats';
 
 /** What a file is written with. An original of a schema is kept as bytes, so that nothing in it changes. */
 export type Content = string | Uint8Array;
@@ -57,7 +57,7 @@ const shapes = {
   integration: (d: unknown) => isObject(d) && isList(d.systems) && (d.systems as Record<string, unknown>[]).every(s => s.interfaces === undefined || (isList(s.interfaces) && (s.interfaces as Record<string, unknown>[]).every(i => isList(i.messages))))
     && isList(d.schemas) && isObject(d.flow) && isList(d.flow.calls),
   bmdl: (d: unknown) => isObject(d) && isList(d.mappings) && (d.mappings as Record<string, unknown>[]).every(m => isList(m.schemas) && isList(m.inputs) && isObject(m.output) && isList(m.operations)),
-  udm: (d: unknown) => isObject(d) && isList(d.definitions) && (d.definitions as Record<string, unknown>[]).every(x => isObject(x.type) && (x.type.object === undefined || (isObject(x.type.object) && isList(x.type.object.elements)))),
+  udm: (d: unknown) => isObject(d) && isList(d.definitions) && (d.definitions as Record<string, unknown>[]).every(x => isObject(x.type) && (x.type.object === undefined || (isObject(x.type.object) && isList(x.type.object.elements) && (x.type.object.entries === undefined || isObject(x.type.object.entries))))),
 };
 
 const links = new WeakMap<ProjectFile, unknown>();
@@ -128,6 +128,12 @@ export function find<T extends { path: string; doc: { id: string; version: strin
   return there ? [there] : ref.path !== undefined && same.length === 1 ? same : [];
 }
 
+/** The fields that a type has itself, with its dynamic entries, and with the name and the value of these. */
+export const allParts = (type: Type | undefined): Element[] => !type ? [] : 'array' in type ? allParts(type.array.items) : 'object' in type ? partsOf(type.object).flatMap(e => e.role === 'entries' ? [e, ...allParts(e.type)] : [e]) : [];
+
+/** Only a file that uses something new says so. Another tool can then still read all others. */
+export const usesNew = (all: Definition[]) => all.some(d => d.type && 'object' in d.type && d.type.object.entries !== undefined);
+
 /** The definitions of the schemas that a mapping or an integration lists, with the versions it pins. */
 export class Schemas {
   private readonly docs: UdmDocument[];
@@ -146,7 +152,7 @@ export class Schemas {
   definition(id: string) { return this.definitions.get(id); }
   /** The names of all elements and definitions, by ID. */
   names() {
-    return new Map(this.docs.flatMap(d => d.definitions.flatMap(x => [[x.id, x.name ?? x.id] as const, ...('object' in x.type ? x.type.object.elements : []).map(e => [e.id, e.role === 'text' ? '(text)' : e.name] as const)])));
+    return new Map(this.docs.flatMap(d => d.definitions.flatMap(x => [[x.id, x.name ?? x.id] as const, ...allParts(x.type).map(e => [e.id, e.role === 'text' ? '(text)' : e.name] as const)])));
   }
   document(id: string) { return this.docs.find(d => d.id === id); }
 }

@@ -131,7 +131,7 @@ test('a change is written into the original, and only there', async ({ page }) =
 });
 
 test('a change that a rule of the original stands against is refused with the reason and the line, and nothing else takes its place', async ({ page }) => {
-  await simple(page, { name: 'simple.json', mimeType: 'application/json', buffer: Buffer.from('{\n  "$schema": "https://json-schema.org/draft/2020-12/schema",\n  "type": "object",\n  "properties": { "a": { "type": "string" }, "b": { "type": "string" } },\n  "patternProperties": { "^x-": { "type": "integer" } }\n}') }, true);
+  await simple(page, { name: 'simple.json', mimeType: 'application/json', buffer: Buffer.from('{\n  "$schema": "https://json-schema.org/draft/2020-12/schema",\n  "type": "object",\n  "properties": { "a": { "type": "string" }, "b": { "type": "string" } },\n  "patternProperties": { "^x-": { "type": "integer" } }\n}') });
   await page.getByRole('treeitem', { name: /^simple/ }).last().press('ArrowRight');
   await rename(page, 'b', 'c');
   await rename(page, 'a', 'x-a');

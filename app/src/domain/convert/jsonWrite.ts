@@ -1,4 +1,4 @@
-import type { Definition, Element, ObjectType, Type, UdmDocument } from '../formats';
+import type { Definition, Element, Entries, ObjectType, Type, UdmDocument } from '../formats';
 import { elementName, SchemaModel } from '../schema';
 import { languageOf, toJson } from './pattern';
 import { step } from './read';
@@ -21,6 +21,12 @@ export const OPENAPI: Kind = {
   label: 'OpenAPI', at: '/components/schemas', not: /[^\w.-]/g, float: { type: 'number', format: 'double' },
   file: (doc, description, _, schemas) => ({ openapi: '3.1.0', info: { title: doc.name ?? doc.id, version: doc.version, description: `${description} It has only schemas, and describes no interface.` }, components: { schemas } }),
 };
+
+/** This name fits these limits for certain. */
+function fits(name: string, limits: Schema): boolean {
+  const n = [...name].length;
+  return Object.entries(limits).every(([k, v]) => k === 'minLength' ? n >= (v as number) : k === 'maxLength' ? n <= (v as number) : k === 'enum' ? (v as unknown[]).includes(name) : k === 'pattern' && new RegExp(v as string, 'u').test(name));
+}
 
 export const writer = (kind: Kind) => (doc: UdmDocument, start: string | undefined, report: Report) => write(kind, doc, start, report);
 function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: string | undefined, report: Report): string {
@@ -104,7 +110,7 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
   function object(o: ObjectType, look: Look, inside: string[]): Schema {
     const names = new Set<string>(), properties: [string, unknown][] = [], id = look.place.udm!.definition, owner = all.get(id)!, base = look.place.external!.pointer;
     const own = report.look(o as unknown as Schema, look.place);
-    own.skip('elements', 'composition');
+    own.skip('elements', 'composition', 'entries');
     for (const e of o.elements) {
       report.field();
       const place: Place = { at: `${model.nameOf(owner)} / ${elementName(e)}`, external: { pointer: `${base}/properties${step(e.name)}` }, udm: { definition: id, element: e.id } };
@@ -119,8 +125,7 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
         else l.note('sensitive', 'lost', 'not-sensitive', `${label} cannot say that a field is not sensitive`, false);
         if (names.has(e.name)) throw new Blocked('same-name', `Two fields of this object are called "${e.name}". JSON allows only one.`);
         names.add(e.name);
-        const s = type(e.type, l, inside), any = behind(e.type) === 'any';
-        const out = e.nullable ? any && !('$ref' in s) && !('enum' in s) ? s : orNull(s) : any && !('enum' in s) ? { ...s, type: NOT_NULL } : s;
+        const out = inValue(type(e.type, l, inside), e.type, e.nullable);
         properties.push([e.name, { ...out, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default } }]);
       });
     }
@@ -131,7 +136,51 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
       return [{ required: c.required, options: options as Element[][] }];
     });
     const grouped = new Set(groups.flatMap(g => g.options.flat())), required = o.elements.filter(e => e.required && !grouped.has(e)).map(e => e.name), rules = groups.map(alternatives);
-    return { type: 'object', properties: Object.fromEntries(properties), ...required.length && { required }, ...rules.length === 1 ? rules[0] : rules.length && { allOf: rules } };
+    return { type: 'object', properties: Object.fromEntries(properties), ...required.length && { required }, ...rules.length === 1 ? rules[0] : rules.length && { allOf: rules }, ...o.entries && entries(o.entries, o.elements, id, own, inside) };
+  }
+
+  /** Fields with any name. A pattern of the names says which fields are meant. Every other limit has to be a rule for all names. */
+  function entries({ key, value, ...rest }: Entries, elements: Element[], id: string, own: Look, inside: string[]): Schema {
+    const base = own.place.external!.pointer, name = model.nameOf(all.get(id)!), out: Schema = {}, of = (element: string, what: string, at: string): Place => ({ at: `${name} / ${what}`, external: { pointer: base + at }, udm: { definition: id, element } });
+    report.look(rest as unknown as Schema, of(rest.id, '(dynamic entries)', '')).skip('id');
+    let pattern: string | undefined;
+    const sensitive = (l: Look, x: { sensitive?: boolean }) => l.note('sensitive', 'lost', x.sensitive ? 'sensitive' : 'not-sensitive', `${label} cannot say that a field is ${x.sensitive ? '' : 'not '}sensitive`, x.sensitive === true);
+    report.attempt(of(key.id, '(name)', ''), () => {
+      const l = report.look(key as unknown as Schema, of(key.id, '(name)', '/propertyNames'));
+      l.skip('id'); l.take('type');
+      sensitive(l, key);
+      if (behind(key.type) !== 'string') throw new Blocked('name-type', 'The name of a field is a text, so its type has to be a "string"');
+      const { type: _, ...limits } = type(key.type, l, inside), kinds = Object.keys(limits);
+      if (kinds.length === 1 && kinds[0] === 'pattern' && key.description === undefined) { pattern = limits.pattern as string; return; }
+      l.take('description');
+      if (!kinds.length && key.description === undefined) return;
+      // The fields with a name are allowed too, whatever the others are called.
+      const own = { ...limits, ...key.description !== undefined && { description: key.description } }, fixed = elements.map(e => e.name).filter(n => !fits(n, limits));
+      out.propertyNames = kinds.length && fixed.length ? { anyOf: [{ enum: fixed }, own] } : own;
+      if (kinds.length) report.note({ outcome: 'approximated', code: 'names-closed', text: `The names of the dynamic entries have limits. ${label} then allows no other names, and UDM does not say this.`, significant: true, ...l.place });
+    });
+    // A pattern would also hold for a field that has a name of its own, and UDM says that it is never an entry.
+    const hit = pattern === undefined ? [] : elements.map(e => e.name).filter(n => new RegExp(pattern!, 'u').test(n));
+    if (hit.length) {
+      pattern = `^(?!(?:${hit.map(n => n.replace(/[\\^$.*+?()[\]{}|/]/g, '\\$&')).join('|')})$)${pattern!.slice(1)}`;
+      report.note({ outcome: 'approximated', code: 'pattern-aside', text: `The pattern of the names also fits ${hit.map(n => `"${n}"`).join(', ')}. The written pattern leaves ${hit.length > 1 ? 'these fields' : 'this field'} out.`, significant: false, ...of(key.id, '(name)', '') });
+    }
+    const at = pattern === undefined ? '/additionalProperties' : `/patternProperties${step(pattern)}`, place = of(value.id, '(value)', at);
+    report.attempt(place, () => {
+      report.field();
+      const l = report.look(value as unknown as Schema, place);
+      l.skip('id'); l.take('type', 'nullable', 'description');
+      sensitive(l, value);
+      const s = { ...inValue(type(value.type, l, inside), value.type, value.nullable), ...value.description !== undefined && { description: value.description } };
+      if (pattern === undefined && !Object.keys(s).length) report.note({ outcome: 'approximated', code: 'any-entries', text: `The entries can contain anything. ${label} allows this for every object, so an import of the result does not show them as dynamic entries.`, significant: true, ...place });
+      if (pattern === undefined) out.additionalProperties = s; else out.patternProperties = { [pattern]: s };
+    });
+    return out;
+  }
+  /** With or without null, for a type that says nothing about it itself. */
+  function inValue(s: Schema, t: Type, nullable: boolean): Schema {
+    const any = behind(t) === 'any';
+    return nullable ? any && !('$ref' in s) && !('enum' in s) ? s : orNull(s) : any && !('enum' in s) ? { ...s, type: NOT_NULL } : s;
   }
 
   /** Exactly one of the groups. Each forbids the fields of the others, because JSON Schema would allow a part of them. */

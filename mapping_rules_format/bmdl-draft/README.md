@@ -355,6 +355,43 @@ A UDM element can have two optional notes:
 
 The `order-to-invoice` example uses both.
 
+## Dynamic entries
+
+An object can have fields whose names nobody knows before, such as one label for each language. UDM 0.2 describes them with `entries`, beside the fields in `elements`.
+
+```json
+{ "id": "def_labels", "type": { "object": {
+  "elements": [{ "id": "el_default", "name": "default", "role": "property", "required": false, "nullable": false, "type": { "builtin": "string" } }],
+  "entries": {
+    "id": "el_label",
+    "key": { "id": "el_label_name", "type": { "builtin": "string" } },
+    "value": { "id": "el_label_value", "type": { "builtin": "string" }, "nullable": false }
+  }
+} } }
+```
+
+- This is a way to look at the object, for mappings. In a message, it stays an object with ordinary fields. An export never makes a list of it.
+- `key` is the name of a field. Its type is always a text. It can be a definition with limits, such as a `pattern`.
+- `value` is what each of these fields contains. It can have any type, a `description` and `sensitive`.
+- A field in `elements` is never one of the entries.
+- An object without `entries` does not forbid other fields. It says nothing about them.
+- The entry, its name and its value each have an ID, which stays the same like the ID of a field.
+- `udmVersion` is 0.2 in a file that uses `entries`, and stays 0.1 in all others.
+
+A mapping uses the operations that BMDL already has. The path to the entries is like the path to a list, and each entry has a name and a value:
+
+```json
+{ "id": "op_texts", "forEach": {
+  "source": { "from": "product", "path": ["el_labels", "el_label"] }, "as": "label", "target": ["el_texts", "el_text"],
+  "operations": [
+    { "id": "op_name", "map": { "source": { "from": "label", "path": ["el_label_name"] }, "target": ["el_text_name"] } },
+    { "id": "op_value", "map": { "source": { "from": "label", "path": ["el_label_value"] }, "target": ["el_text_value"] } }
+  ]
+} }
+```
+
+One entry with a known name is a `find` in a `let`, with the name in `where`.
+
 ## Schema versions
 
 Each UDM document has its own `version`. This is separate from `udmVersion`, the version of the UDM format. A published version does not change; a revision gets a new one, such as `0.1.1`.
@@ -472,6 +509,8 @@ A UDM document can say where it came from. The property belongs to this version 
 ### The file with the links
 
 The name of this file ends with `.source.json`. It has a version of its own, `sourceVersion`, because it can change without a change to UDM. A tool does not use or change a file with a version that it does not know.
+
+Version 0.2 adds `import.reading`: a number for the way in which the importer read the original. A newer importer can understand more, and then has to read an old import in its old way. Without the number, the schema was imported before it existed.
 
 ```json
 {
@@ -630,7 +669,7 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 - Every mapping file has its own ID and version, with the same rules as a schema.
 - Every schema is UDM inside the tool. Other formats are converted on import.
 - A UDM element can have a `description` and a `sensitive` flag; both are optional.
-- In a schema, a property or a limit that the checker does not know is reported as information, because it is not checked. A `udmVersion` other than 0.1 is a warning.
+- In a schema, a property or a limit that the checker does not know is reported as information, because it is not checked. A `udmVersion` other than 0.1 and 0.2 is a warning, and so is 0.1 in a file that uses something of 0.2.
 - One integration file describes the systems, their interfaces and the calls between them, as described under [The integration file](#the-integration-file). It refers to schemas and mappings and holds no rules.
 - Each message part is filled by a mapping, marked `unchanged`, or marked `notMapped` with a reason. A part with none of these is not done yet.
 - Schemas and mapping files can be in any folder, through an optional relative `path`. ID and version identify a file; the path only says where to look.

@@ -402,7 +402,7 @@ export class XsdReader {
   private attributes(n: Node, f: File, w: Where, before: Field[] = []): Field[] {
     let out = [...before];
     for (const x of n.nodes) {
-      if (isXs(x, 'anyAttribute')) { this.look(x, f, w, ['namespace', 'processContents', 'notNamespace', 'notQName']); this.say(x, f, w, 'lost', 'any-attribute', 'It can have other attributes with any name. UDM has only fields with a fixed name.'); }
+      if (isXs(x, 'anyAttribute')) { this.look(x, f, w, ['namespace', 'processContents', 'notNamespace', 'notQName']); this.say(x, f, w, 'lost', 'any-attribute', 'It can have other attributes with any name. Their type is not known, so UDM does not describe them.'); }
       if (isXs(x, 'attributeGroup')) {
         this.look(x, f, w, ['ref']);
         const g = this.find('attributeGroup', x.attrs.ref ?? '', x, f);
@@ -442,7 +442,7 @@ export class XsdReader {
   private once(n: Node, f: File, w: Where): Group {
     if (isXs(n, 'any')) {
       this.look(n, f, w, [...OCCURS, 'namespace', 'processContents', 'notNamespace', 'notQName']);
-      this.say(n, f, w, 'lost', 'any', 'It can have other elements with any name. UDM has only fields with a fixed name.');
+      this.say(n, f, w, 'lost', 'any', 'It can have other elements with any name. Their type is not known, so UDM does not describe them.');
       return { fields: [], choices: [] };
     }
     if (isXs(n, 'group')) {

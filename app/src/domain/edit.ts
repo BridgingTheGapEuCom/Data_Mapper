@@ -1,9 +1,9 @@
 import type { JSONPath } from 'jsonc-parser';
-import type { Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { partsOf, type Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { omissions } from './cells';
 import { words } from './change';
 import type { Relation } from './connections';
-import type { BmdlDocument, Mapping, Operation, PartRef, Type } from './formats';
+import type { BmdlDocument, Element, Mapping, Operation, PartRef, Type } from './formats';
 import { append, cut } from './json';
 import { lineage, type OperationList, type Scope } from './lineage';
 import { Schemas, checkUnit, fileOf, folderOf, mappingsOf, openProject, type Content, type Project, type Unit } from './project';
@@ -58,16 +58,17 @@ export interface Look { list: boolean; object: boolean; builtin?: string; defini
 export function look(type: Type | undefined, schemas: Schemas, seen: string[] = []): Look {
   if (!type) return { list: false, object: false };
   if ('builtin' in type) return { list: false, object: false, builtin: type.builtin };
-  if ('object' in type) return { list: false, object: true, definition: seen.at(-1) };
+  if ('object' in type) return { list: false, object: true, definition: type.object.pair ?? seen.at(-1) };
   if ('array' in type) return { ...look(type.array.items, schemas), list: true };
   const id = type.ref.definition;
   return seen.includes(id) ? { list: false, object: false } : look(schemas.definition(id)?.type, schemas, [...seen, id]);
 }
+/** The fields of a type; for a list, those of its items. */
+export const partsIn = (t: Type | undefined, schemas: Schemas): Element[] => !t || 'builtin' in t ? [] : 'object' in t ? partsOf(t.object) : 'array' in t ? partsIn(t.array.items, schemas) : partsIn(schemas.definition(t.ref.definition)?.type, schemas);
 /** The type of every element on a path. */
 export function types(type: Type, path: string[], schemas: Schemas): (Type | undefined)[] {
-  const elements = (t: Type | undefined): { id: string; type: Type }[] => !t || 'builtin' in t ? [] : 'object' in t ? t.object.elements : 'array' in t ? elements(t.array.items) : elements(schemas.definition(t.ref.definition)?.type);
   let now: Type | undefined = type;
-  return path.map(id => (now = elements(now).find(e => e.id === id)?.type));
+  return path.map(id => (now = partsIn(now, schemas).find(e => e.id === id)?.type));
 }
 
 // ---- a new copy or loop ----

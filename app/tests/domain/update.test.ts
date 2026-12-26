@@ -145,6 +145,49 @@ describe('what stands against a change', () => {
   });
 });
 
+// Since alternatives are read as "one of several", their fields are in a rule of UDM. The import stays as exact as it is:
+// what can be written safely is written, and everything else is refused with its reason.
+describe('fields of alternatives', () => {
+  const S0 = 'https://json-schema.org/draft/2020-12/schema', part = (properties: object, required: string[], more: object = {}) => ({ type: 'object', properties, required, ...more }), only = { additionalProperties: false };
+  const CLOSED = { $schema: S0, title: 'Pay', oneOf: [part({ iban: T, bic: T }, ['iban'], only), part({ card: T, expires: T, code: T }, ['card', 'expires'], { ...only, 'x-kept': 1 }), part({ cash: N }, ['cash'], only)] };
+  const OPEN = { $schema: S0, title: 'Pay', type: 'object', properties: { amount: N }, oneOf: [part({ iban: T, bic: T }, ['iban']), part({ card: T, expires: T }, ['card'], { 'x-kept': 1 })] };
+  const PLAIN = { $schema: S0, title: 'Pay', type: 'object', properties: { a: T, b: T, c: T }, oneOf: [{ required: ['a'] }, { required: ['b'] }, { required: ['c'] }] };
+  const REFS = { $schema: S0, title: 'Pay', type: 'object', oneOf: [{ $ref: '#/$defs/A' }, { $ref: '#/$defs/B' }], $defs: { A: part({ a: T }, ['a'], only), B: part({ b: T, b2: T }, ['b'], only) } };
+  type Alternatives = { oneOf: Record<string, any>[] } & Record<string, any>;
+  test.each<[string, object, (u: Udm) => void, (s: Alternatives) => void]>([
+    ['an optional field goes', CLOSED, u => u.drop('Pay/bic'), s => { delete s.oneOf[0].properties.bic; }],
+    ['a required one goes, and another one is still required', CLOSED, u => u.drop('Pay/card'), s => { delete s.oneOf[1].properties.card; s.oneOf[1].required = ['expires']; }],
+    ['another one is required instead', CLOSED, u => { u.field('Pay/bic').required = true; u.drop('Pay/iban'); }, s => { delete s.oneOf[0].properties.iban; s.oneOf[0].required = ['bic']; }],
+    ['all fields of the last alternative go', CLOSED, u => u.drop('Pay/cash'), s => { s.oneOf.splice(2, 1); }],
+    ['all fields of the first one go, and others change', CLOSED, u => { u.drop('Pay/iban', 'Pay/bic'); u.field('Pay/cash').name = 'coins'; u.field('Pay/code').required = true; }, s => { s.oneOf.splice(0, 1); s.oneOf[0].required.push('code'); s.oneOf[1] = part({ coins: N }, ['coins'], only); }],
+    ['only one alternative is left', CLOSED, u => u.drop('Pay/iban', 'Pay/bic', 'Pay/cash'), s => { s.oneOf = [s.oneOf[1]]; }],
+    ['no alternative is left', OPEN, u => u.drop('Pay/iban', 'Pay/bic', 'Pay/card', 'Pay/expires'), s => { delete (s as Partial<Alternatives>).oneOf; }],
+    ['an optional field becomes required', CLOSED, u => { u.field('Pay/bic').required = true; }, s => { s.oneOf[0].required.push('bic'); }],
+    ['one of two required fields becomes optional', CLOSED, u => { u.field('Pay/expires').required = false; }, s => { s.oneOf[1].required = ['card']; }],
+    ['an alternative that allows other fields goes', OPEN, u => u.drop('Pay/card', 'Pay/expires'), s => { s.oneOf.splice(1, 1); }],
+    ['an alternative that only names a field goes', PLAIN, u => u.drop('Pay/b'), s => { delete s.properties.b; s.oneOf.splice(1, 1); }],
+    ['an alternative in a definition goes, and the definition stays', REFS, u => u.drop('Pay/b', 'Pay/b2'), s => { s.oneOf.splice(1, 1); }],
+  ])('written: %s', async (_, schema, change, expected) => {
+    const want = structuredClone(schema) as Alternatives, r = await result(JSON.stringify(schema, null, 2), change);
+    expected(want);
+    expect(why(r)).toEqual([]);
+    expect(JSON.parse(r.text!)).toEqual(want);
+  });
+  test.each<[string, object, (u: Udm) => void, string]>([
+    ['the only required field goes', CLOSED, u => u.drop('Pay/iban'), 'unsupported: Without it, nothing tells this alternative of the original from the others. Make another field of it required first (bic), or remove this field too'],
+    ['the only required field becomes optional', CLOSED, u => { u.field('Pay/iban').required = false; }, 'unsupported: Nothing else in its alternative of the original is required, and this is what tells the alternatives apart. The field is only there if its alternative is used, so other messages do not need it'],
+    ['an optional field that keeps two alternatives apart goes', OPEN, u => u.drop('Pay/expires'), 'conflict: Exactly one of several alternatives of the original has to fit. It cannot be shown that a message never fits two of them, so messages of another alternative could be allowed or refused by this change'],
+    ['the rule itself goes', CLOSED, u => { delete u.object(u.named('Pay')).composition; }, 'unsupported: Which of its fields belong together ("one of several") cannot be changed in the original yet'],
+    ['the alternative has something that others refer to', { ...CLOSED, $defs: { X: { $ref: '#/oneOf/2/properties/cash' } } }, u => u.drop('Pay/cash'), 'conflict: The definition "cash" is inside of it in the original'],
+  ])('refused: %s', async (_, schema, change, reason) => {
+    const r = await result(JSON.stringify(schema, null, 2), change);
+    expect(r.text).toBeUndefined();
+    expect(why(r), why(r).join('\n')).toContain(reason);
+    // The original stays as it is, and the change can be taken back.
+    expect(r.rows.some(x => x.state !== 'updated' && x.options?.some(o => o.choice === 'undo'))).toBe(true);
+  });
+});
+
 describe('what goes with a change', () => {
   test('a rename also changes the rules that are understood', async () => {
     const text = with_({ a: N, b: T, c: { $ref: '#/properties/a' } }, { required: ['a'], dependentRequired: { a: ['b'], b: ['a'] }, dependentSchemas: { a: { required: ['b'] } }, if: { properties: { a: { minimum: 5 } }, required: ['a'] }, then: { required: ['b'] }, 'x-index': ['a'] });

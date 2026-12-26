@@ -1,8 +1,9 @@
-import type { Definition, Element, ObjectType, Type } from '../formats';
+import type { Definition, Element, Entries, ObjectType, Type } from '../formats';
 import { Origins, type Owners } from './adapter';
 import { fileName } from '../project';
 import { ABOUT, CANNOT, ignored, LISTS, means, NAMES, REFERENCES, REMARKS, RULES, says, type Draft, type Kind } from './jsonDrafts';
-import { fromJson } from './pattern';
+import { matches } from './jsonReach';
+import { fromJson, valid } from './pattern';
 import { isObject, step, steps } from './read';
 import { Blocked, LIMITS, type Look, type Place, type Report } from './report';
 import type { Sources, Target } from './sources';
@@ -19,7 +20,9 @@ interface Flat { looks: { look: Look; schema: Record<string, unknown>; part: Par
 interface Solved { type: Type; limits: Limits; nullable: boolean; /** It is anything, so null needs no word where null is allowed, and one where it is not. */ any: boolean; description?: string; default?: unknown; /** It contains itself, so it has to be a definition with a name. */ name?: string }
 /** What is being converted. "name" is there as soon as something in it leads back to it. */
 interface Working { where: Where; flat?: Flat; name?: string }
-interface Fields { properties: Map<string, Part[]>; required: Set<string>; composition: { kind: string; required: boolean; options: string[][] }[]; must: Set<string> }
+interface Fields { properties: Map<string, Part[]>; required: Set<string>; composition: { kind: string; required: boolean; options: string[][] }[]; must: Set<string>; /** The rules for fields with any name. */ dynamic: Dynamic[]; /** The rule for all names. */ names?: Part }
+/** "applies" says whether it also holds for a field that has a name of its own. */
+interface Dynamic { pattern?: string; part: Part; applies: (name: string) => boolean; /** It is the rule of only one of several alternatives. */ option?: true }
 
 const KINDS: Record<string, Kind> = { string: 'string', integer: 'integer', number: 'decimal', boolean: 'boolean', object: 'object', array: 'array' };
 const SIMPLE: Kind[] = ['string', 'integer', 'decimal', 'boolean'], ALL: Kind[] = ['string', 'decimal', 'boolean', 'object', 'array'];
@@ -43,11 +46,19 @@ const keyOf = (parts: Part[]): string => [...new Set(parts.map(p => p.mixed ? `(
 const placesOf = (parts: Part[]): { file: string; pointer: string }[] => parts.flatMap(p => [...p.mixed ? p.mixed.flatMap(placesOf) : [{ file: p.place, pointer: p.pointer }], ...placesOf(p.also ?? [])]);
 /** The entries of a list, as a step that no name can be. */
 export const ITEM = '/~item';
+/** The dynamic entries of an object, in the same way. */
+const ENTRIES = '/~entries', KEY = '/~key', VALUE = '/~value';
+/**
+ * The ways of reading. 1: before alternatives with fields of their own became "one of several". 2: before fields with any
+ * name became dynamic entries. A schema is always read in the way that made it, until somebody asks for the new one.
+ */
+export const READING = 3;
 /** How often something can be copied into itself, before it is certain that this does not end. */
 const AGAIN = 3;
 
 const contradiction = () => new Blocked('contradiction', 'Its rules contradict each other, so nothing is allowed');
 
+const named = (name: string, limits: Limits) => { const n = [...name].length, p = limits.get('pattern'), all = limits.get('enum'); return n >= ((limits.get('minLength') as number) ?? 0) && n <= ((limits.get('maxLength') as number) ?? Infinity) && (typeof p !== 'string' || matches(`^(?:${p})$`, name)) && (!Array.isArray(all) || all.includes(name)); };
 export const nameAt = (t: Target) => {
   const way = steps(t.pointer), last = way.at(-1);
   if (last === undefined) return (isObject(t.value) && typeof t.value.title === 'string' && t.value.title.trim()) || fileName(t.place).replace(/(\.schema)?\.[^.]*$/, '');
@@ -71,7 +82,7 @@ export class Reader {
   private readonly closed = new Map<string, number>();
   private readonly defaults: { element: Element; value: unknown; place: Place }[] = [];
   private readonly effective = new WeakMap<object, Record<string, unknown>>();
-  constructor(private readonly sources: Sources, private readonly report: Report, private readonly picked: Record<string, number>, private readonly tops: Set<string>, private readonly openapi = false, private readonly earlier = false) {}
+  constructor(private readonly sources: Sources, private readonly report: Report, private readonly picked: Record<string, number>, private readonly tops: Set<string>, private readonly openapi = false, private readonly reading = READING) {}
 
   private draft(p: Part): Draft { const a = this.sources.areaOf(p.place, p.pointer); if (a.unknown) throw a.unknown; return a.draft ?? 2020; }
 
@@ -96,7 +107,7 @@ export class Reader {
     const id = this.definition(target, wanted), waiting = this.open.at(-1)!;
     this.origins.set(id, [{ file: from.place, pointer: from.pointer }]);
     if (waiting.definition.id === id) waiting.make = w => {
-      const object = this.object({ properties: new Map(all.map(p => [p.name, [{ schema: p.schema, place: p.place, pointer: p.pointer }]])), required: new Set(all.filter(p => p.required).map(p => p.name)), composition: [], must: new Set() }, w);
+      const object = this.object({ properties: new Map(all.map(p => [p.name, [{ schema: p.schema, place: p.place, pointer: p.pointer }]])), required: new Set(all.filter(p => p.required).map(p => p.name)), composition: [], must: new Set(), dynamic: [] }, w);
       for (const e of object.elements) { const { description: said, from } = all.find(p => p.name === e.name)!; if (said !== undefined) e.description = said; this.origins.set(e.id, [{ file: from.place, pointer: from.pointer }]); }
       return { object };
     };
@@ -568,8 +579,8 @@ export class Reader {
   // ---- objects ----
 
   private fields(flat: Flat, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void): Fields {
-    const f: Fields = { properties: new Map(), required: new Set(), composition: [], must: new Set() };
-    if (flat.looks.some(({ schema: s }) => (isObject(s.additionalProperties) && Object.keys(s.additionalProperties).length) || 'patternProperties' in s) && !flat.looks.some(({ schema: s }) => isObject(s.properties) && Object.keys(s.properties).length) && !flat.alternatives.length) throw new Blocked('free-keys', 'It only has fields with any name. UDM has only fields with a fixed name.');
+    const f: Fields = { properties: new Map(), required: new Set(), composition: [], must: new Set(), dynamic: [] };
+    if (this.reading < 3 && flat.looks.some(({ schema: s }) => (isObject(s.additionalProperties) && Object.keys(s.additionalProperties).length) || 'patternProperties' in s) && !flat.looks.some(({ schema: s }) => isObject(s.properties) && Object.keys(s.properties).length) && !flat.alternatives.length) throw new Blocked('free-keys', 'It only has fields with any name. This schema is read as it was imported, and then UDM had only fields with a fixed name.');
     for (const { look, schema, part } of flat.looks) {
       look.take('type');
       const values = 'const' in schema ? [schema.const] : schema.enum;
@@ -591,17 +602,47 @@ export class Reader {
         if (!r) throw new Blocked('not-a-schema', '"required" is not a list of names');
         r.forEach(k => f.required.add(k)); look.take('required');
       }
+      if (this.reading > 2 && 'patternProperties' in schema) this.patterns(f, look, schema, part, note);
       for (const k of ['additionalProperties', 'unevaluatedProperties']) if (k in schema) {
         const v = schema[k];
         if (v === true || (isObject(v) && !Object.keys(v).length)) look.take(k);
         else if (v === false) { look.skip(k); this.closed.set(part.place, (this.closed.get(part.place) ?? 0) + 1); }
-        else look.note(k, 'lost', 'free-keys', 'It can have fields with any name. UDM has only fields with a fixed name.', true);
+        else if (this.reading > 2) this.rest(f, look, schema, part, k);
+        else look.note(k, 'lost', 'free-keys', 'It can have fields with any name. This schema is read as it was imported, and then UDM had only fields with a fixed name.', true);
       }
     }
     const groups = flat.alternatives.map(a => [a, a.options.map(o => this.group(o))] as const);
     for (const [a, g] of groups) if (g.some(x => !x)) this.merge(f, a, w, note);
     for (const [a, g] of groups) if (g.every(x => x !== undefined)) this.compose(f, a, g, w);
+    // A rule for all names is one for the dynamic ones. Beside a pattern, it would be a second one.
+    const names = flat.looks.filter(l => 'propertyNames' in l.schema);
+    if (f.dynamic.length && !w.copy && names.length === 1 && f.dynamic.every(d => d.pattern === undefined) && names[0].schema.propertyNames !== false) {
+      const { look, schema, part } = names[0];
+      look.skip('propertyNames');
+      if (schema.propertyNames !== true && !(isObject(schema.propertyNames) && !Object.keys(schema.propertyNames).length)) {
+        f.names = { schema: schema.propertyNames, place: part.place, pointer: `${part.pointer}/propertyNames`, way: part.way };
+        this.closed.set(part.place, (this.closed.get(part.place) ?? 0) + 1);
+      }
+    }
     return f;
+  }
+  private dynamic(f: Fields, d: Dynamic) { if (!f.dynamic.some(x => x.part.place === d.part.place && x.part.pointer === d.part.pointer)) f.dynamic.push(d); }
+  private patterns(f: Fields, look: Look, schema: Record<string, unknown>, part: Part, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void) {
+    if (!isObject(schema.patternProperties)) throw new Blocked('not-a-schema', '"patternProperties" is not an object');
+    look.skip('patternProperties');
+    for (const [p, s] of Object.entries(schema.patternProperties)) {
+      if (!valid(p)) note('lost', 'bad-pattern', `The pattern "${p}" is not valid`);
+      else if (s === false) note('lost', 'no-names', `Names that fit "${p}" are not allowed. UDM cannot say this.`);
+      else this.dynamic(f, { pattern: p, part: { schema: s, place: part.place, pointer: `${part.pointer}/patternProperties${step(p)}`, way: part.way }, applies: n => matches(p, n) });
+    }
+  }
+  /** What holds for all fields that the schema does not name. */
+  private rest(f: Fields, look: Look, schema: Record<string, unknown>, part: Part, k: string) {
+    if (k === 'unevaluatedProperties' && 'additionalProperties' in schema) { look.note(k, 'lost', 'no-effect', '"unevaluatedProperties" has no effect beside "additionalProperties"', false); return; }
+    look.skip(k);
+    const own = isObject(schema.properties) ? schema.properties : {}, patterns = isObject(schema.patternProperties) ? Object.keys(schema.patternProperties) : [];
+    // The fields of another part are other fields for this one. Only "unevaluatedProperties" knows them.
+    this.dynamic(f, { part: { schema: schema[k], place: part.place, pointer: `${part.pointer}/${k}`, way: part.way }, applies: n => k === 'additionalProperties' && !Object.hasOwn(own, n) && !patterns.some(p => matches(p, n)) });
   }
 
   /** An alternative that only says which fields have to be there, and which must not. */
@@ -643,6 +684,8 @@ export class Reader {
       if (flat.description !== undefined) note('lost', 'inner-description', 'Only the description of the field itself is kept', false);
       return { ...inner, flat };
     });
+    // Each alternative has its own fields, and the rule of another one says nothing about them.
+    for (const o of all) for (const d of o.dynamic) this.dynamic(f, { ...d, applies: () => false, option: true });
     const before = new Set(f.properties.keys()), names = [...new Set(all.flatMap(o => [...o.properties.keys()]))];
     if (all.length > 20 && !names.some(n => all.every(o => o.properties.has(n)))) throw new Blocked('too-many-alternatives', `These are ${all.length} alternatives without a common field. One object with all of them would only be a list of unrelated fields.`, a.key ? { key: a.key, options: a.options.map(o => this.title(o)) } : undefined);
     for (const n of names) {
@@ -659,7 +702,7 @@ export class Reader {
   }
   /** The fields that tell the alternatives apart, if the rule "one of several" says the same about them as the source. */
   private apart(f: Fields, a: OneOf, all: (Fields & { flat: Flat })[], before: Set<string>): { options: string[][]; must: string[]; exact: boolean } | undefined {
-    if (this.earlier || all.length < 2) return undefined;
+    if (this.reading < 2 || all.length < 2) return undefined;
     const times = (n: string) => all.filter(o => o.properties.has(n)).length, taken = new Set([...before, ...f.composition.flatMap(c => c.options.flat())]);
     const own = all.map(o => [...o.properties.keys()].filter(n => times(n) === 1)), must = all.map((o, i) => own[i].filter(n => o.required.has(n)));
     // Each alternative needs something that no other one has, and that nothing around them describes.
@@ -696,7 +739,53 @@ export class Reader {
     for (const n of f.required) if (!f.properties.has(n)) this.report.note({ outcome: 'lost', code: 'required-unknown', text: `"${n}" is required, but it is not described`, significant: true, at: w.label, udm: w.udm });
     // A field that was left out is in no group any more.
     const composition = f.composition.filter(c => c.options.flat().every(n => ids.has(n))).map(c => ({ ...c, options: c.options.map(o => o.map(n => ids.get(n)!)) }));
-    return { elements, ...composition.length && { composition } };
+    const entries = f.dynamic.length ? this.entries(f, w, depth, elements) : undefined;
+    return { elements, ...composition.length && { composition }, ...entries && { entries } };
+  }
+  /** The fields with any name: a list of names and values. */
+  private entries(f: Fields, w: Where, depth: number, elements: Element[]): Entries | undefined {
+    const { dynamic: all } = f, [first] = all, same = all.every(d => this.alike(d.part, first.part)), rest = all.some(d => d.pattern === undefined), patterns = [...new Set(all.flatMap(d => d.pattern ?? []))];
+    const [id, key, value] = [ENTRIES, KEY, VALUE].map(x => `el ${w.path}${x}`), udm = (element: string) => ({ definition: w.holder, element }), places = placesOf(all.map(d => d.part)), at = (element: string, what: string) => this.at(first.part, `${w.label} / ${what}`, udm(element));
+    const out: Entries = { id, key: { id: key, type: { builtin: 'string' } }, value: { id: value, type: { builtin: 'any' }, nullable: false } };
+    this.report.field(); this.report.preserved++;
+    this.origins.link(id, places); this.origins.link(value, places); this.origins.link(key, f.names ? placesOf([f.names]) : places);
+    for (const e of elements) {
+      const d = all.find(d => d.applies(e.name) && says(this.rules(d.part)) && !f.properties.get(e.name)!.some(p => this.alike(p, d.part)));
+      if (d) this.report.note({ outcome: 'approximated', code: 'rule-on-field', text: `${d.pattern === undefined ? 'Another part of the source has a rule for all fields that it does not name' : `The source also has a rule for all names that fit "${d.pattern}"`}, so it holds for this field too. UDM does not keep it for the field.`, significant: true, ...this.at(d.part, `${w.label} / ${e.name}`, udm(e.id)) });
+    }
+    // ---- the names ----
+    const where = (x: string, element: string, what: string): Where => ({ label: `${w.label} / ${what}`, path: w.path + x, holder: `def ${w.path}${x}`, udm: udm(element), depth });
+    const inner = where(KEY, key, '(name)'), index = this.definitions.length;
+    if (f.names) this.report.attempt(at(key, '(name)'), () => {
+      // A type for texts can be used here too, but it must not become another type because of that.
+      const r = this.solve([f.names!], { ...inner, base: new Set<Kind>(['string']), copy: REFERENCES.some(k => k in this.rules(f.names!)) }), text = 'builtin' in r.type && r.type.builtin === 'string';
+      if (!text) this.report.note({ outcome: 'approximated', code: 'name-type', text: 'The name of a field is a text. What else the source says about its type is not kept.', significant: true, ...at(key, '(name)') });
+      out.key.type = this.use({ ...r, type: { builtin: 'string' } }, inner, index, [f.names!]);
+      if (r.description !== undefined) out.key.description = r.description;
+      for (const e of elements) if (!named(e.name, r.limits)) this.report.note({ outcome: 'approximated', code: 'name-not-allowed', text: 'The source has a rule for all names, and this name does not fit it. So this field can never be there.', significant: true, ...this.at(f.names!, `${w.label} / ${e.name}`, udm(e.id)) });
+    }); else if (!rest) {
+      const joined = patterns.length === 1 ? patterns[0] : patterns.some(p => /\\[1-9k]|\(\?</.test(p)) ? undefined : patterns.map(p => `(?:${p})`).join('|'), p = joined === undefined ? undefined : fromJson(joined);
+      if (p === undefined) this.report.note({ outcome: 'lost', code: 'second-pattern', text: `The names have to fit one of ${patterns.length} patterns, which cannot be written as one`, significant: true, ...at(key, '(name)') });
+      else out.key.type = this.use({ type: { builtin: 'string' }, limits: new Map([['pattern', p]]), nullable: false, any: false }, inner, index, all.map(d => d.part));
+    }
+    // ---- the values ----
+    const place = at(value, '(value)'), it = where(VALUE, value, '(value)');
+    if (!same) {
+      // A name can fit several patterns, and then all of their rules hold. They are not alternatives, so only what they have in common can be said.
+      const kinds = all.map(d => { const k = this.kinds([d.part], false); return k?.size === 1 ? [...k][0] : undefined; }), one = kinds.every(k => k === kinds[0]) ? kinds[0] : kinds.every(k => k === 'integer' || k === 'decimal') ? 'decimal' : undefined, nulls = all.map(d => this.allowsNull([d.part]));
+      out.value.type = { builtin: one && SIMPLE.includes(one) ? one : 'any' };
+      out.value.nullable = nulls.some((n, i) => n ?? !this.kinds([all[i].part], true));
+      this.report.note({ outcome: 'approximated', code: 'several-patterns', text: all.some(d => d.option) ? `The alternatives have ${all.length} different rules for fields with any name. UDM only says what the values have in common.` : `There are ${all.length} different rules for fields with any name: ${[...patterns.map(p => `names that fit "${p}"`), ...rest ? ['all others'] : []].join(', ')}. A name can fit several of them, and then all of them hold. UDM only says what the values have in common.`, significant: true, ...place });
+      return out;
+    }
+    this.report.attempt(place, () => {
+      const parts: Part[] = [{ ...first.part, also: [...first.part.also ?? [], ...all.slice(1).map(d => d.part)] }], from = this.definitions.length, r = this.solve(w.copy ? parts : parts.map(({ way, ...p }) => p), it);
+      out.value.type = this.use(r, it, from, parts);
+      out.value.nullable = r.nullable;
+      if (r.description !== undefined) out.value.description = r.description;
+      if (r.default !== undefined) this.report.note({ outcome: 'lost', code: 'type-default', text: 'UDM has a default only for a field with a name', significant: false, ...place });
+    });
+    return out;
   }
   /** The rule of the checker for a default. Its type can lead to another definition, so this comes last. */
   private checkDefaults() {

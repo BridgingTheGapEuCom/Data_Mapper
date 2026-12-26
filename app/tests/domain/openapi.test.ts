@@ -158,7 +158,7 @@ describe('the independent validator agrees', () => {
       // Nothing is allowed beside a reference, and no empty list.
       if ('$ref' in o) return { $ref: o.$ref, ...o.$defs && { $defs: Object.fromEntries(Object.entries(o.$defs).map(([n, v]) => [n, fix(v)])) } };
       if (o.required?.length === 0) delete o.required;
-      for (const k of ['prefixItems', 'uniqueItems']) delete o[k];
+      for (const k of ['prefixItems', 'uniqueItems', 'patternProperties', 'propertyNames']) delete o[k];
       if ('const' in o) { o.enum = [o.const]; delete o.const; }
       if (Array.isArray(o.type)) { const [t] = o.type.filter((t: string) => t !== 'null'); if (o.type.includes('null')) o.nullable = true; if (t) o.type = t; else delete o.type; }
       for (const [k, x] of [['minimum', 'exclusiveMinimum'], ['maximum', 'exclusiveMaximum']]) if (x in o) { o[k] = o[x]; o[x] = true; }
@@ -270,7 +270,7 @@ describe('the export', () => {
       const r = new Random(i), { $schema: _, $defs, ...top } = randomSchema(r), at = (s: unknown) => JSON.parse(JSON.stringify(s).replaceAll('#/$defs/', '#/components/schemas/')) as Json, before = types('3.1', at({ Top: top, ...$defs as Json })), a = await read(before, { chosen: ['/components/schemas/Top'] });
       if (!a.conversion.result) continue;
       const out = exportSchema({ format: 'openapi', doc: doc(a.conversion.result, { source: { format: 'openapi', main: 'x' } }), start: a.conversion.result[0].id }), where = `${i} ${JSON.stringify(before)}`;
-      expect(significant((await read(out.result)).conversion), where).toEqual([]);
+      expect(significant((await read(out.result)).conversion).filter(n => !(n.code === 'closed' && codes(out).includes('approximated! names-closed'))), where).toEqual([]);
       if (significant(a.conversion).length + significant(out).length) continue;
       const after = JSON.parse(out.result!) as Json, messages = [...Array.from({ length: 12 }, () => near(r, at(top), before)), ...Array.from({ length: 6 }, () => near(r, after.components.schemas.Top, after)), ...Array.from({ length: 4 }, () => message(r))];
       expect(await judge(after, messages, '#/components/schemas/Top'), where).toEqual(await judge(before, messages, '#/components/schemas/Top'));
@@ -282,6 +282,7 @@ describe('the export', () => {
     for (let i = 0; i < 300; i++) {
       const all = randomUdm(new Random(i)), out = exportSchema({ format: 'openapi', doc: doc(all, { source: { format: 'openapi', main: 'x' } }) }), back = await read(out.result), names = new Map(out.notes.filter(n => n.code === 'renamed').map(n => [n.at, /"([^"]*)"\.$/.exec(n.text)![1]]));
       const a = places(all.map(d => ({ ...d, ...d.name && { name: names.get(d.name) ?? d.name } }))), b = places(back.conversion.result!), said = new Set([...out.notes, ...back.conversion.notes].filter(n => n.code !== 'renamed').map(n => { const at = n.at.replaceAll(' / (items)', ''), old = [...names.keys()].find(k => at === k || at.startsWith(`${k} / `)); return old ? names.get(old) + at.slice(old.length) : at; }));
+      for (const x of [...said]) if (x.endsWith(' / (value)')) { const at = x.slice(0, -' / (value)'.length); said.add(at).add(`${at} / (name)`); }
       for (const k of new Set([...a.keys(), ...b.keys()])) if (!said.has(k)) expect(b.get(k), `${i} ${k}`).toEqual(a.get(k));
     }
   }, 30_000);

@@ -1,10 +1,12 @@
-import type { Definition, Element, ObjectType, Type } from '../formats';
+import type { Definition, Element, Entries, ObjectType, Type } from '../formats';
+import { allParts } from '../project';
 import { elementName, SchemaModel } from '../schema';
+import { isPart } from '../tree';
 
 // What is the same in two versions of a schema. Only equal names and equal places count. Whatever is not certain is
 // left to the architect, because a wrong match would give a mapping another meaning without a word.
 
-export interface Thing { id: string; kind: 'field' | 'definition'; /** Where it is, in words. */ at: string }
+export interface Thing { id: string; kind: 'field' | 'definition' | 'entries'; /** Where it is, in words. */ at: string }
 export interface Comparison {
   /** Fields and reusable definitions. */
   unchanged: number;
@@ -18,9 +20,12 @@ export interface Comparison {
 }
 
 /** The same definitions with other IDs. */
+export interface Rule { kind: string; required: boolean; options: string[][] }
+/** The rules between fields without the fields that are gone. */
+export const leftOf = (rules: Rule[] | undefined, there: { has: (id: string) => boolean }) => rules?.map(c => ({ ...c, options: c.options.map(o => o.filter(i => there.has(i))).filter(o => o.length) })).filter(c => c.options.length > 1);
 export function withIds(definitions: Definition[], at: (id: string) => string): Definition[] {
   const type = (t: Type): Type => 'ref' in t ? { ref: { definition: at(t.ref.definition) } } : 'array' in t ? { array: { ...t.array, items: type(t.array.items) } }
-    : 'object' in t ? { object: { ...t.object, elements: t.object.elements.map(e => ({ ...e, id: at(e.id), type: type(e.type) })), ...t.object.composition && { composition: t.object.composition.map(c => ({ ...c, options: c.options.map(o => o.map(at)) })) } } } : t;
+    : 'object' in t ? { object: { ...t.object, elements: t.object.elements.map(e => ({ ...e, id: at(e.id), type: type(e.type) })), ...t.object.composition && { composition: t.object.composition.map(c => ({ ...c, options: c.options.map(o => o.map(at)) })) }, ...t.object.entries && { entries: { ...t.object.entries, id: at(t.object.entries.id), key: { ...t.object.entries.key, id: at(t.object.entries.key.id), type: type(t.object.entries.key.type) }, value: { ...t.object.entries.value, id: at(t.object.entries.value.id), type: type(t.object.entries.value.type) } } } } } : t;
   return definitions.map(d => ({ ...d, id: at(d.id), type: type(d.type) }));
 }
 
@@ -33,7 +38,7 @@ class Side {
   constructor(readonly list: Definition[]) {
     this.model = new SchemaModel({ id: '', version: '', definitions: list });
     this.definitions = new Map(list.map(d => [d.id, d]));
-    for (const owner of list) for (const element of objectOf(owner)?.elements ?? []) this.fields.set(element.id, { element, owner });
+    for (const owner of list) for (const element of allParts(objectOf(owner) && owner.type)) this.fields.set(element.id, { element, owner });
     this.names = Map.groupBy(list.filter(d => d.name), d => d.name!);
   }
   /** The lists around a type, and the definition of what is in them. */
@@ -52,9 +57,12 @@ class Side {
   }
   thing(id: string): Thing {
     const f = this.fields.get(id);
-    return f ? { id, kind: 'field', at: `${this.model.nameOf(f.owner)} / ${elementName(f.element)}` } : { id, kind: 'definition', at: this.model.nameOf(this.definitions.get(id)!) };
+    return f ? { id, kind: dynamic(f.element) ? 'entries' : 'field', at: `${this.model.nameOf(f.owner)} / ${elementName(f.element)}` } : { id, kind: 'definition', at: this.model.nameOf(this.definitions.get(id)!) };
   }
 }
+/** Dynamic entries, or the name or the value of them. */
+const dynamic = (e: Element) => e.role === 'entries' || isPart(e);
+const partsIn = (d: Definition): Element[] => objectOf(d) ? allParts(d.type) : [];
 const keyOf = (e: Element) => `${e.role} ${e.name}`;
 const known = new Set(['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive', 'constraints']);
 /** What the application does not know is not lost. */
@@ -80,14 +88,14 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
     if (!q.entry.name || (!a.names.has(q.entry.name) && b.model.usesOf(q.entry.id).length === 1)) link(p.entry.id, q.entry.id);
   }
   for (const [from, to] of Object.entries(same)) {
-    const fields = a.fields.has(from) && b.fields.has(to), definitions = a.definitions.has(from) && b.definitions.has(to);
+    const [x, y] = [a.fields.get(from)?.element, b.fields.get(to)?.element], fields = x && y && ((!dynamic(x) && !dynamic(y)) || x.role === y.role), definitions = a.definitions.has(from) && b.definitions.has(to);
     if ((fields || definitions) && link(from, to)) decided.add(from);
   }
   for (const [name, [d, ...more]] of a.names) { const all = b.names.get(name); if (!more.length && all?.length === 1) link(d.id, all[0].id); }
   for (const from of decided) if (a.fields.has(from)) inside(a.fields.get(from)!.element.type, b.fields.get(found.get(from)!)!.element.type);
   const unclear = new Set<string>(), unclearNew = new Set<string>();
   for (let pair = open.shift(); pair; pair = open.shift()) {
-    const [x, y] = pair, was = Map.groupBy(objectOf(x)?.elements ?? [], keyOf), is = Map.groupBy(objectOf(y)?.elements ?? [], keyOf);
+    const [x, y] = pair, was = Map.groupBy(partsIn(x), keyOf), is = Map.groupBy(partsIn(y), keyOf);
     if (!objectOf(x) || !objectOf(y)) inside(x.type, y.type);
     for (const [key, list] of was) {
       const all = is.get(key);
@@ -139,22 +147,27 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
   }
 
   // ---- what has no counterpart ----
-  const listed = (s: Side, has: { has: (id: string) => boolean }) => s.list.flatMap(d => [...d.name && !has.has(d.id) ? [s.thing(d.id)] : [], ...(objectOf(d)?.elements ?? []).filter(e => !has.has(e.id)).map(e => s.thing(e.id))]);
+  const listed = (s: Side, has: { has: (id: string) => boolean }) => s.list.flatMap(d => [...d.name && !has.has(d.id) ? [s.thing(d.id)] : [], ...partsIn(d).filter(e => !has.has(e.id)).map(e => s.thing(e.id))]);
   // The fields of something that is gone or new as a whole go with it.
-  const own = (s: Side, has: { has: (id: string) => boolean }) => (t: Thing) => t.kind === 'definition' || has.has(s.fields.get(t.id)!.owner.id);
+  const own = (s: Side, has: { has: (id: string) => boolean }) => (t: Thing) => {
+    if (t.kind === 'definition') return true;
+    const { element, owner } = s.fields.get(t.id)!, around = isPart(element) ? objectOf(owner)?.entries?.id : undefined;
+    return has.has(owner.id) && (around === undefined || has.has(around));
+  };
   const missing = listed(a, found), extra = listed(b, ids);
+  const kept = (e: { description?: string }, x: Element) => ({ ...e.description === undefined && x.description !== undefined && { description: x.description }, ...x.sensitive !== undefined && { sensitive: x.sensitive }, ...others(x) });
   const definitions = withIds(next.map(d => {
     const was = ids.has(d.id) ? a.definitions.get(ids.get(d.id)!)! : undefined, o = objectOf(d);
     const type: Type = !o ? d.type : { object: { ...o, elements: o.elements.map(e => {
       const x = ids.has(e.id) ? a.fields.get(ids.get(e.id)!)!.element : undefined;
       // What an architect has written stays, unless the source says something itself.
-      return x ? { ...e, ...e.description === undefined && x.description !== undefined && { description: x.description }, ...x.sensitive !== undefined && { sensitive: x.sensitive }, ...others(x) } : e;
-    }) } };
+      return x ? { ...e, ...kept(e, x) } : e;
+    }), ...o.entries && { entries: { ...o.entries, ...Object.fromEntries((['key', 'value'] as const).map(k => { const e = o.entries![k], x = ids.has(e.id) ? a.fields.get(ids.get(e.id)!)!.element : undefined; return [k, x ? { ...e, ...kept(e, x) } : e]; })) } as Entries } } };
     return { ...d, type, ...was && others(was) };
   }), id => ids.get(id) ?? id);
   return {
     unchanged, different, ids, definitions,
     unclear: missing.filter(t => unclear.has(t.id)), gone: missing.filter(t => !unclear.has(t.id)).map(t => ({ ...t, inside: !own(a, found)(t) })), added: extra.filter(t => !unclearNew.has(t.id)).filter(own(b, ids)),
-    free: [...extra, ...next.filter(d => !d.name && !ids.has(d.id) && !('array' in d.type)).map(d => b.thing(d.id))],
+    free: [...extra.filter(t => { const e = b.fields.get(t.id)?.element; return !e || !isPart(e); }), ...next.filter(d => !d.name && !ids.has(d.id) && !('array' in d.type)).map(d => b.thing(d.id))],
   };
 }

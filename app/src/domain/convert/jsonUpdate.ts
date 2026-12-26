@@ -1,4 +1,6 @@
-import type { Definition, Element } from '../formats';
+import type { Definition, Element, Entries } from '../formats';
+import { allParts } from '../project';
+import { leftOf, type Rule } from './versions';
 import { ABOUT, ADDRESS, LISTS, NAMES, RULES, visit, type Draft } from './jsonDrafts';
 import { Clash, type Text, type Written } from './jsonText';
 import { isNull, matches, Reach, shapeOf, spotKey, type Shape, type Spot } from './jsonReach';
@@ -31,12 +33,19 @@ const KIND: Record<string, string> = { string: 'string', date: 'string', time: '
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const list = (x: unknown): unknown[] => Array.isArray(x) ? x : [], own = (o: unknown, k: string) => isObject(o) && Object.hasOwn(o, k);
 const BESIDE = 'The limit stands beside the reference. If the result is imported again, the field gets a type of its own with all of the limits.';
+const SEVERAL = 'The original has several different rules for fields with any name, and UDM only knows what they have in common';
+/** Everything about the name or the value of an entry. */
+const said = (all: Map<string, Definition>, { type, ...e }: { type: Definition['type']; nullable?: boolean; description?: string }) => { const s = shapeOf(all, type); return JSON.stringify([e.nullable, e.description, s.form, s.builtin, s.ref, s.object?.id, s.items, [...s.limits].sort()]); };
+/** The rules for fields that have no name of their own. */
+const ANY_NAME = ['additionalProperties', 'unevaluatedProperties', 'patternProperties'];
 const short = (v: unknown) => { const t = JSON.stringify(v) ?? ''; return t.length > 60 ? `${t.slice(0, 60)}…` : t; };
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 
 /** One schema of the original with the changes that one value wants there. */
 interface Entry { key: string; value: unknown; was?: string }
 interface MapEdit { rename: Map<string, string>; drop: Set<string>; add: { key: string; value: unknown; after?: string }[]; lists: Map<string, unknown[]> }
+interface Parts { elements: Element[]; composition?: Rule[]; entries?: Entries }
+
 class Work {
   readonly entries: Entry[];
   readonly maps = new Map<string, MapEdit>();
@@ -63,8 +72,8 @@ export function nearest(touched: { at: At; ids: string[] }[], { file, pointer }:
   const all = touched.filter(t => t.at.file === file), inside = all.filter(t => t.at.pointer === pointer || t.at.pointer.startsWith(`${pointer}/`)), around = all.filter(t => pointer.startsWith(`${t.at.pointer}/`)), deepest = Math.max(...around.map(t => t.at.pointer.length));
   return [...new Set((inside.length ? inside : around.filter(t => t.at.pointer.length === deepest)).flatMap(t => t.ids))];
 }
-export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[] }
-interface Input { sources: Sources; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
+export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[] }
+interface Input { sources: Sources; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** How the original was read. */ reading: number; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
 
 export class Planner {
   private readonly reasons = new Map<string, Reason[]>();
@@ -82,12 +91,15 @@ export class Planner {
   private readonly gone: At[] = [];
   private readonly taken: { at: At; key: string }[] = [];
   private readonly emptied: At[] = [];
+  /** Whole alternatives that go, with the fields that they were for. */
+  private readonly cuts: { file: string; list: string; index: number; ids: string[] }[] = [];
+  private closes = false;
   private readonly fresh: { definition: Definition; value: unknown }[] = [];
   private readonly moves: { id: string; value: string; definition: Definition }[] = [];
   constructor(private readonly input: Input) {
     this.before = new Map(input.was.map(d => [d.id, d]));
     this.after = new Map(input.now.map(d => [d.id, d]));
-    const fields = (all: Definition[]) => new Set(all.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => e.id) : []));
+    const fields = (all: Definition[]) => new Set(all.flatMap(d => allParts(d.type).map(e => e.id)));
     this.fieldsNow = fields(input.now); this.fieldsBefore = fields(input.was);
     for (const [id, places] of Object.entries(input.links)) for (const p of places) this.at.set(spotKey(p), [...this.at.get(spotKey(p)) ?? [], id]);
     this.reach = new Reach(input.sources, input.was, input.owners, id => input.links[id]?.[0], input.picked);
@@ -111,7 +123,7 @@ export class Planner {
   private looks(value: string): Spot[] { const owners = new Map((this.input.owners.get(value) ?? []).map(o => [spotKey(o), o])); return this.reach.of(value).filter(s => owners.has(spotKey(s)) && !owners.get(spotKey(s))!.other); }
   private others(value: string): Spot[] { const mine = new Set(this.looks(value).map(spotKey)); return this.reach.of(value).filter(s => !mine.has(spotKey(s))); }
   private readonly nameOf = (id: string) => {
-    const field = [...this.before.values()].flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => ({ d, e })) : []).find(x => x.e.id === id.replace(/( item)+$/, ''));
+    const field = [...this.before.values()].flatMap(d => allParts(d.type).map(e => ({ d, e }))).find(x => x.e.id === id.replace(/( item)+$/, ''));
     return field ? `${field.d.name ?? 'an object without a name'} / ${field.e.name}` : this.before.get(id)?.name ?? 'something without a name';
   };
 
@@ -228,12 +240,14 @@ export class Planner {
         if (mapped) { if (want.format) w.set('format', want.format); else w.drop('format'); this.taken.push({ at: s, key: 'format' }); } else if (format !== undefined && (want.format || kind !== 'string')) this.takeOut(id, w, s, 'format', `The original says that it is a text in the format "${format}"`);
         if (w.get('contentEncoding') === 'base64' && was.builtin === 'binary' && !want.contentEncoding) { w.drop('contentEncoding'); this.taken.push({ at: s, key: 'contentEncoding' }); }
         if (types.length || !typed) this.setType(w, want.type as string | undefined, types, hasNull, isNow);
+        // What said nothing about its type could also be null.
+        if (!types.length && !typed && isNow && was.builtin === 'any' && want.type) w.set('type', [want.type, 'null']);
         if (!typed) for (const k of ['format', 'contentEncoding']) if (want[k] !== undefined) w.set(k, want[k], ['type']);
         typed = true;
       } else {
         // Its parts go with the old type. What UDM does not know about them is said.
-        const parts = was.form === 'ref' ? ['$ref'] : was.form === 'list' ? ['type', 'items', 'minItems', 'maxItems'] : was.form === 'object' ? ['type', 'properties', 'required', ...typeof w.get('additionalProperties') === 'boolean' ? ['additionalProperties'] : []] : ['type', ...LIMIT_KEYS, ...w.get('format') !== undefined && w.get('format') === TYPES[was.builtin!]?.format ? ['format'] : [], ...was.builtin === 'binary' ? ['contentEncoding'] : []];
-        if (was.form === 'list' || was.form === 'object') { this.free({ file: s.file, pointer: `${s.pointer}/${was.form === 'list' ? 'items' : 'properties'}` }, id); this.note(id, `Everything that the original says about ${was.form === 'list' ? 'its entries' : 'its fields'} goes with it`); }
+        const dynamic = was.object && 'object' in was.object.type && was.object.type.object.entries, parts = was.form === 'ref' ? ['$ref'] : was.form === 'list' ? ['type', 'items', 'minItems', 'maxItems'] : was.form === 'object' ? ['type', 'properties', 'required', ...dynamic ? [...ANY_NAME, 'propertyNames'] : typeof w.get('additionalProperties') === 'boolean' ? ['additionalProperties'] : []] : ['type', ...LIMIT_KEYS, ...w.get('format') !== undefined && w.get('format') === TYPES[was.builtin!]?.format ? ['format'] : [], ...was.builtin === 'binary' ? ['contentEncoding'] : []];
+        if (was.form === 'list' || was.form === 'object') { this.free({ file: s.file, pointer: `${s.pointer}/${was.form === 'list' ? 'items' : 'properties'}` }, id); for (const k of dynamic ? [...ANY_NAME, 'propertyNames'] : []) if (typeof w.get(k) === 'object') { this.free({ file: s.file, pointer: `${s.pointer}/${k}` }, id, true); this.emptied.push({ file: s.file, pointer: `${s.pointer}/${k}` }); } this.note(id, `Everything that the original says about ${was.form === 'list' ? 'its entries' : 'its fields'} goes with it`); }
         if (this.beside(now)) this.note(id, BESIDE);
         const made = Object.entries(this.make(now, s, hasNull) as object), at = w.entries.findIndex(e => parts.includes(e.key)), before = at > 0 ? [w.entries[at - 1].key] : at < 0 ? [...ADDRESS, 'title', 'description'] : [];
         w.drop(...parts);
@@ -351,9 +365,10 @@ export class Planner {
   // ---- objects ----
 
   private fields(value: string, was: Definition, now: Definition, id: string) {
-    const [a, b] = [was, now].map(d => 'object' in d.type ? d.type.object : { elements: [] as Element[] }), old = new Map(a.elements.map(e => [e.id, e])), next = new Map(b.elements.map(e => [e.id, e])), spots = this.reach.of(value);
-    const groups = (o: typeof a) => JSON.stringify((o.composition ?? []).map(c => [c.kind, c.required, c.options.map(x => x.toSorted()).toSorted()])), grouped = new Set([...a.composition ?? [], ...b.composition ?? []].flatMap(c => c.options.flat()));
-    if (groups(a) !== groups(b)) this.attempt(id, () => unsupported('Which of its fields belong together ("one of several") cannot be changed in the original yet'));
+    const [a, b] = [was, now].map(d => 'object' in d.type ? d.type.object as Parts : { elements: [] } as Parts), old = new Map(a.elements.map(e => [e.id, e])), next = new Map(b.elements.map(e => [e.id, e])), all = this.reach.of(value), cut = this.cutOut(value, a, next, all);
+    const spots = all.filter(s => !cut.some(c => c.file === s.file && (s.pointer === c.pointer || s.pointer.startsWith(`${c.pointer}/`))));
+    const groups = (o: { composition?: Rule[] }) => JSON.stringify((o.composition ?? []).map(c => [c.kind, c.required, c.options.map(x => x.toSorted()).toSorted()])), grouped = new Set([...a.composition ?? [], ...b.composition ?? []].flatMap(c => c.options.flat()));
+    if (groups({ ...a, composition: leftOf(a.composition, next) }) !== groups(b)) this.attempt(id, () => unsupported('Which of its fields belong together ("one of several") cannot be changed in the original yet'));
     const owned = new Set((this.input.owners.get(value) ?? []).map(spotKey)), mine = (s: Spot) => owned.has(spotKey(s)), rename = new Map<string, string>(), gone = new Map<string, string>();
     for (const e of a.elements) {
       const n = next.get(e.id);
@@ -366,7 +381,7 @@ export class Planner {
       if (!x) { if (!this.fieldsBefore.has(e.id)) this.attempt(e.id, () => this.addField(value, e, b.elements.slice(0, i), old, spots, grouped)); continue; }
       if (x.role !== e.role) this.attempt(e.id, () => unsupported(`JSON Schema has no ${e.role}`));
       if (x.required !== e.required) this.attempt(e.id, () => {
-        if (grouped.has(e.id)) unsupported('It is one of several fields that belong together in the original');
+        if (grouped.has(e.id)) { this.requireInside(value, e, x, b, spots); return; }
         this.require(value, e.name, e.required, e.id, x.name);
       });
       this.value(e.id, shapeOf(this.before, x.type), shapeOf(this.after, e.type), e.id, e.nullable, x.nullable);
@@ -376,6 +391,123 @@ export class Planner {
       });
       for (const key of ['description', 'default'] as const) if (!same(x[key], e[key])) this.attempt(e.id, () => this.remark(e.id, key, e[key]));
     }
+    this.dynamicEntries(value, a, b, spots);
+  }
+
+  // ---- fields with any name ----
+
+  private dynamicEntries(value: string, a: { elements: Element[]; entries?: Entries }, b: { elements: Element[]; entries?: Entries }, spots: Spot[]) {
+    const [x, y] = [a.entries, b.entries];
+    if (!x && !y) return;
+    if (!x) { this.attempt(y!.id, () => this.addEntries(y!, b.elements, value, spots)); return; }
+    if (!y) { this.attempt(x.id, () => this.dropEntries(x, a.elements, value, spots)); return; }
+    if (x.id !== y.id) { this.attempt(y.id, () => unsupported('It takes the place of other dynamic entries. Writing this into the original is not possible yet.')); return; }
+    // Of several rules, UDM only knows what they have in common.
+    const at = this.dynamicAt(spots), apart = at.length > 1 && !this.looks(y.value.id).length;
+    if (apart) {
+      for (const k of ['key', 'value'] as const) if (said(this.before, x[k]) !== said(this.after, y[k])) this.attempt(y[k].id, () => unsupported(SEVERAL, at[0].spot));
+      return;
+    }
+    this.value(y.value.id, shapeOf(this.before, x.value.type), shapeOf(this.after, y.value.type), y.value.id, y.value.nullable, x.value.nullable);
+    if (x.value.description !== y.value.description) this.attempt(y.value.id, () => this.remark(y.value.id, 'description', y.value.description));
+    this.nameRules(x, y, value, spots, b.elements);
+    if (x.key.description !== y.key.description) this.attempt(y.key.id, () => { if (!this.looks(y.key.id).length) unsupported('The original has no place for a description of the names'); this.remark(y.key.id, 'description', y.key.description); });
+  }
+  private misfit(names: string[], limits: Map<string, unknown>) {
+    const p = limits.get('pattern'), all = limits.get('enum'), low = limits.get('minLength') as number | undefined, high = limits.get('maxLength') as number | undefined;
+    return names.find(n => (p !== undefined && !matches(`^(?:${p})$`, n)) || (Array.isArray(all) && !all.includes(n)) || [...n].length < (low ?? 0) || [...n].length > (high ?? Infinity));
+  }
+  /** What the names have to look like: a rule for all names, or the pattern that says which fields are meant. */
+  private nameRules(x: Entries, y: Entries, value: string, spots: Spot[], elements: Element[]) {
+    const id = y.key.id, [was, now] = [shapeOf(this.before, x.key.type), shapeOf(this.after, y.key.type)], said = (s: Shape) => JSON.stringify([s.form, s.builtin, s.ref, [...s.limits].sort()]);
+    if (said(was) === said(now)) return;
+    if (this.looks(id).length) {
+      const wrong = this.misfit(elements.map(e => e.name), now.limits);
+      if (wrong !== undefined) { this.attempt(id, () => conflict(`The rule of the original is for all names, and the field "${wrong}" would not fit it`, this.looks(id)[0])); return; }
+      this.value(id, was, now, id);
+      return;
+    }
+    this.attempt(id, () => {
+      if (now.form !== 'builtin' || now.builtin !== 'string') unsupported('A reusable definition for the names cannot be written into the original yet');
+      const at = this.dynamicAt(spots), patterns = at.filter(p => p.pattern !== undefined), [first] = patterns, limit = now.limits.get('pattern');
+      if (first) {
+        if (at.length > 1) unsupported('The original has several rules for fields with any name', first.spot);
+        if (limit === undefined || now.limits.size > 1) unsupported('In the original, a pattern says which fields are meant. It can be another pattern, but not another sort of limit', first.spot);
+        const p = toJson(String(limit), 'json') ?? unsupported(`The pattern "${limit}" is not valid`), r = this.reach.rules(first.spot), hit = elements.find(e => matches(p.text, e.name));
+        if (hit) conflict(`The rule of the original would also hold for the field "${hit.name}", because its name fits the pattern`, first.spot);
+        this.apart(at, elements, 'would not hold for it any more');
+        if (own(r.patternProperties, p.text)) conflict(`The original has a rule for "${p.text}" already`, first.spot);
+        this.work(value, first.spot, id).map('patternProperties').rename.set(first.pattern!, p.text);
+        this.renamed.push({ file: first.spot.file, pointer: `${first.spot.pointer}/patternProperties${step(first.pattern!)}`, name: p.text });
+        return;
+      }
+      this.limitNames(at.length === 1 ? at[0].spot : unsupported('The original has several rules for fields with any name', spots[0]), y, value, now, elements);
+    });
+  }
+  /** Where the original has a rule for fields with any name. */
+  private dynamicAt(spots: Spot[]): { spot: Spot; key: string; pattern?: string }[] {
+    return spots.flatMap(spot => { const r = this.reach.rules(spot); return ANY_NAME.flatMap(key => key === 'patternProperties' ? Object.keys(isObject(r[key]) ? r[key] : {}).map(pattern => ({ spot, key, pattern })) : isObject(r[key]) && Object.keys(r[key]).length ? [{ spot, key }] : []); });
+  }
+  /** A rule for names can also hold for a field that has a name of its own. UDM does not know this. */
+  private apart(at: { spot: Spot; key: string; pattern?: string }[], elements: Element[], what: string) {
+    for (const { spot, key, pattern } of at) {
+      const place = `${spot.pointer}/${key}${pattern === undefined ? '' : step(pattern)}`, hit = elements.find(e => this.fieldsNow.has(e.id) && this.reach.of(e.id).some(s => s.file === spot.file && s.pointer === place));
+      if (hit) conflict(`The rule of the original also holds for the field "${hit.name}", and ${what}`, { file: spot.file, pointer: place });
+    }
+  }
+  private limitNames(s: Spot, y: Entries, value: string, now: Shape, elements: Element[]) {
+    if (this.reach.draft(s) < 6) unsupported('This draft of JSON Schema has no rule for names', s);
+    const wrong = this.misfit(elements.map(e => e.name), now.limits);
+    if (wrong !== undefined) conflict(`In JSON Schema, a rule for names is for all of them, and the field "${wrong}" would not fit it`, s);
+    const { type: _, ...limits } = this.make(now, { file: s.file, pointer: `${s.pointer}/propertyNames` }, false);
+    this.work(value, s, y.key.id).set('propertyNames', { ...limits, ...y.key.description !== undefined && { description: y.key.description } }, ['type', 'properties', 'required', ...ANY_NAME]);
+    this.closes = true;
+    this.note(y.key.id, 'The original then allows no other names');
+  }
+  private addEntries(y: Entries, elements: Element[], value: string, spots: Spot[]) {
+    if (this.input.reading < 3) unsupported('This schema was imported before dynamic entries were known, so its original is still read in the old way. They cannot be written into it');
+    const looks = this.looks(value), s = looks.find(s => isObject(this.reach.rules(s).properties)) ?? looks[0] ?? unsupported('The original describes this object only with alternatives', spots[0]), key = shapeOf(this.after, y.key.type), id = y.id;
+    for (const x of spots) {
+      const r = this.reach.rules(x), k = [...ANY_NAME, 'propertyNames'].find(k => k in r && !(x === s && k === 'additionalProperties') && r[k] !== true);
+      if (k) conflict(`The original has a rule for fields with any name already ("${k}")`, x);
+    }
+    if (key.form !== 'builtin' || key.builtin !== 'string') unsupported('A reusable definition for the names cannot be written into the original yet');
+    // "additionalProperties" only knows the fields beside it, and a pattern holds for all fields.
+    const known = this.reach.rules(s).properties, strange = elements.find(e => !own(known, e.name) && !this.works.get(value)?.get(spotKey(s))?.map('properties').add.some(a => a.key === e.name) && ![...this.works.get(value)?.get(spotKey(s))?.map('properties').rename.values() ?? []].includes(e.name));
+    if (strange) unsupported(`The original describes "${strange.name}" in another part, and a rule here would hold for it too`, s);
+    const w = this.work(value, s, id), pattern = key.limits.size === 1 && y.key.description === undefined ? key.limits.get('pattern') : undefined, closed = w.get('additionalProperties') === false;
+    const content = { ...this.make(shapeOf(this.after, y.value.type), { file: s.file, pointer: `${s.pointer}/additionalProperties` }, y.value.nullable, true), ...y.value.description !== undefined && { description: y.value.description } }, after = ['type', 'properties', 'required', 'additionalProperties'];
+    if (pattern !== undefined) {
+      const p = toJson(String(pattern), 'json') ?? unsupported(`The pattern "${pattern}" is not valid`), hit = elements.find(e => matches(p.text, e.name));
+      if (this.reach.draft(s) < 4) unsupported('This version has no patterns for names', s);
+      if (hit) conflict(`The rule would also hold for the field "${hit.name}", because its name fits the pattern`, s);
+      w.set('patternProperties', { [p.text]: content }, after);
+      return;
+    }
+    if (closed) this.takeOut(id, w, s, 'additionalProperties', 'The original allows no other fields');
+    w.set('additionalProperties', content, after.slice(0, 3));
+    if (key.limits.size || y.key.description !== undefined) {
+      if (this.reach.draft(s) < 6) unsupported('This draft of JSON Schema has no rule for names', s);
+      const wrong = this.misfit(elements.map(e => e.name), key.limits);
+      if (wrong !== undefined) conflict(`In JSON Schema, a rule for names is for all of them, and the field "${wrong}" would not fit it`, s);
+      const { type: _, ...limits } = this.make(key, { file: s.file, pointer: `${s.pointer}/propertyNames` }, false);
+      w.set('propertyNames', { ...limits, ...y.key.description !== undefined && { description: y.key.description } }, after);
+    }
+  }
+  private dropEntries(x: Entries, elements: Element[], value: string, spots: Spot[]) {
+    const at = this.dynamicAt(spots);
+    this.apart(at, elements, 'would be gone for it too');
+    if (!at.length) unsupported('It is not known where the original describes it');
+    if (at.some(p => p.spot.how !== 'rule')) unsupported('The original has several alternatives for fields with any name', at.find(p => p.spot.how !== 'rule')!.spot);
+    if (at.length > 1 && !this.looks(x.value.id).length) unsupported(SEVERAL, at[0].spot);
+    for (const { spot, key, pattern } of at) {
+      const w = this.work(value, spot, x.id), place = { file: spot.file, pointer: `${spot.pointer}/${key}${pattern === undefined ? '' : step(pattern)}` };
+      this.free(place, x.id, true);
+      this.emptied.push(place);
+      if (pattern !== undefined && Object.keys(this.reach.rules(spot)[key] as object).length > at.filter(p => p.spot === spot && p.key === key).length) w.map(key).drop.add(pattern); else { w.drop(key); this.taken.push({ at: spot, key }); }
+    }
+    for (const s of this.looks(x.key.id).filter(s => s.pointer.endsWith('/propertyNames'))) { const spot = spots.find(o => o.file === s.file && `${o.pointer}/propertyNames` === s.pointer); if (spot) { this.work(value, spot, x.id).drop('propertyNames'); this.emptied.push(s); this.taken.push({ at: spot, key: 'propertyNames' }); } }
+    this.note(x.id, 'The original then says nothing about other fields. Unless it forbids them, they can be there and contain anything');
   }
 
   private renamable(from: string, to: string, spots: Spot[], all: Element[], next: Map<string, Element>) {
@@ -391,7 +523,8 @@ export class Planner {
   private mentions(r: Record<string, unknown>, name: string) { return own(r.properties, name) || list(r.required).includes(name) || ['dependentRequired', 'dependencies'].some(k => own(r[k], name) || (isObject(r[k]) && Object.values(r[k]).some(v => list(v).includes(name)))) || own(r.dependentSchemas, name); }
 
   private removable(e: Element, spots: Spot[], mine: (s: Spot) => boolean, grouped: Set<string>) {
-    if (grouped.has(e.id)) unsupported('It is one of several fields that belong together in the original');
+    const alone = grouped.has(e.id) && !this.reasons.has(e.id) ? spots.find(s => s.how === 'alternative' && list(this.reach.rules(s).required).includes(e.name) && !this.needed(s).length) : undefined;
+    if (alone) { const others = this.named(alone).filter(x => x !== e.name); unsupported(`Without it, nothing tells this alternative of the original from the others.${others.length ? ` Make another field of it required first (${others.join(', ')}), or remove ${others.length > 1 ? 'these fields' : 'this field'} too` : ''}`, alone); }
     for (const s of spots) {
       const { properties, required, dependentRequired, dependencies, ...others } = this.reach.rules(s), rest = { ...others, ...isObject(dependencies) && { dependencies: Object.fromEntries(Object.entries(dependencies).filter(([, v]) => !Array.isArray(v))) } };
       // A rule that only lists names can go without this one.
@@ -400,10 +533,54 @@ export class Planner {
         this.taken.push({ at: s, key: rule });
         this.note(e.id, `It is taken out of "${rule}" too`);
       }
-      if (this.mentions(mine(s) ? rest : { ...rest, required, ...s.how !== 'alternative' && { properties } }, e.name)) conflict(`${s.how === 'condition' ? 'A condition' : 'Another rule'} of the original names it`, s);
+      if (this.mentions(mine(s) ? rest : { ...rest, required, ...s.how !== 'alternative' && { properties } }, e.name) && !(grouped.has(e.id) && s.how === 'alternative' && !this.mentions(rest, e.name))) conflict(`${s.how === 'condition' ? 'A condition' : 'Another rule'} of the original names it`, s);
       if (own(properties, e.name)) this.free({ file: s.file, pointer: `${s.pointer}/properties${step(e.name)}` }, e.id);
     }
     if (!spots.some(s => mine(s) && (this.reach.rules(s).additionalProperties === false || this.reach.rules(s).unevaluatedProperties === false))) this.note(e.id, 'The original allows other fields, so a message can still have it');
+  }
+  /** The fields of an alternative that are still there. */
+  private named(s: Spot) { const p = this.reach.rules(s).properties; return isObject(p) ? Object.keys(p).filter(n => this.stays(s, n)) : []; }
+  private stays(s: Spot, name: string) { return this.input.was.some(d => 'object' in d.type && d.type.object.elements.some(e => e.name === name && this.fieldsNow.has(e.id) && this.reach.of(e.id).some(p => p.file === s.file && p.pointer === `${s.pointer}/properties${step(name)}`))); }
+  /** What an alternative still requires, or requires now. */
+  private needed(s: Spot) {
+    const r = this.reach.rules(s), now = new Map(this.input.now.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e] as const) : [])), here = this.input.was.flatMap(d => 'object' in d.type ? d.type.object.elements : []).filter(e => own(r.properties, e.name) ? this.reach.of(e.id).some(p => p.file === s.file && p.pointer === `${s.pointer}/properties${step(e.name)}`) : list(r.required).includes(e.name));
+    return here.filter(e => now.get(e.id)?.required).map(e => e.name);
+  }
+  /**
+   * The alternatives that go as a whole. If all fields go that only this one has, and it needs one of them, then every
+   * message that fits it has something to do with the change. The other alternatives stay as they are.
+   */
+  private cutOut(value: string, a: Parts, next: Map<string, Element>, spots: Spot[]): At[] {
+    const out: At[] = [], option = (a.composition ?? []).flatMap(c => c.options), gone = new Map(a.elements.filter(e => !next.has(e.id) && !this.fieldsNow.has(e.id)).map(e => [e.name, e.id]));
+    if (![...gone.values()].some(id => option.some(o => o.includes(id)))) return out;
+    for (const s of spots) for (const k of ['oneOf', 'anyOf']) {
+      const all = list(this.reach.rules(s)[k]).map((_, index) => {
+        const at = { file: s.file, pointer: `${s.pointer}/${k}/${index}` }, to = this.reach.references.find(r => r.file === at.file && r.at === at.pointer && r.key === '$ref')?.target, places = [at, ...to ? [to] : []], rules = places.map(p => this.reach.rules(p));
+        return { at, places, index, needs: rules.flatMap(r => list(r.required) as string[]), names: new Set(rules.flatMap(r => [...isObject(r.properties) ? Object.keys(r.properties) : [], ...list(r.required) as string[]])) };
+      });
+      const cut = all.filter(x => { const own = [...x.names].filter(n => !all.some(y => y !== x && y.names.has(n))); return own.length && own.every(n => gone.has(n)) && x.needs.some(n => own.includes(n) && option.some(o => o.includes(gone.get(n)!))); });
+      if (!cut.length) continue;
+      const ids = cut.flatMap(x => [...x.names].flatMap(n => gone.get(n) ?? [])), id = ids[0];
+      this.attempt(id, () => {
+        for (const x of cut) this.free(x.at, id, true);
+        const w = this.work(value, s, id), left = list(w.get(k)).filter((_, i) => !cut.some(x => x.index === i));
+        for (const x of ids) w.why.add(x);
+        if (left.length) w.set(k, left); else w.drop(k);
+        if (!left.length) this.taken.push({ at: s, key: k });
+        for (const x of cut) { this.cuts.push({ file: s.file, list: `${s.pointer}/${k}`, index: x.index, ids }); this.emptied.push(x.at); out.push(...x.places); }
+        this.note(id, `${cut.length > 1 ? 'Whole alternatives' : 'The whole alternative'} of the original ${cut.length > 1 ? 'go' : 'goes'} with it, and everything else that is said there`);
+      });
+    }
+    return out;
+  }
+  /** A field of one of several options is required inside of its alternative, and only there. */
+  private requireInside(value: string, e: Element, was: Element, now: Parts, spots: Spot[]) {
+    const mates = now.composition?.flatMap(c => c.options).find(o => o.includes(e.id)) ?? [], at = spots.filter(s => s.how === 'alternative' && (e.required ? own(this.reach.rules(s).properties, was.name) : list(this.reach.rules(s).required).includes(was.name)));
+    if (!e.required && !now.elements.some(x => x !== e && x.required && mates.includes(x.id))) unsupported('Nothing else in its alternative of the original is required, and this is what tells the alternatives apart. The field is only there if its alternative is used, so other messages do not need it');
+    if (at.length !== 1) unsupported('The original says in another way which of these fields are there', at[0]);
+    const w = this.work(value, at[0], e.id), names = list(w.get('required'));
+    if (e.required) { if (!names.includes(e.name)) w.set('required', [...names, e.name], ['type', 'properties']); } else w.set('required', names.filter(n => n !== e.name));
+    this.note(e.id, `It is ${e.required ? 'required' : 'optional'} inside of its alternative in the original`);
   }
   /** Names in one schema: all at once, so that two fields can also exchange their names. */
   private rewrite(value: string, s: Spot, rename: Map<string, string>, gone: Map<string, string>, all: Element[]) {
@@ -506,13 +683,22 @@ export class Planner {
     }
     if (s.form === 'builtin') { const t = TYPES[s.builtin!] ?? unsupported(`The type "${s.builtin}" is not known`); return done({ ...t, ...s.builtin === 'any' && field && !orNull && !('enum' in limits) && { type: NOT_NULL }, ...limits }); }
     if (s.form === 'list') return done({ type: 'array', items: this.make(shapeOf(this.after, s.items), from, false, false, depth + 1), ...limits });
-    const o = (s.object!.type as { object: { elements: Element[]; composition?: unknown[] } }).object, names = o.elements.map(e => e.name);
+    const o = (s.object!.type as { object: { elements: Element[]; composition?: unknown[]; entries?: Entries } }).object, names = o.elements.map(e => e.name);
     if (o.composition?.length) unsupported('Fields of which only one can be there cannot be written into the original yet');
     if (new Set(names).size < names.length) unsupported('Two of its fields have the same name');
+    const free = o.entries, key = free && shapeOf(this.after, free.key.type), any = !free ? {} : ((): Record<string, unknown> => {
+      const content = { ...this.make(shapeOf(this.after, free.value.type), from, free.value.nullable, true, depth + 1), ...free.value.description !== undefined && { description: free.value.description } }, { type: _, ...limits } = this.make(key!, from, false, false, depth + 1);
+      if (key!.form !== 'builtin' || key!.builtin !== 'string') unsupported('A reusable definition for the names cannot be written into the original yet');
+      if (key!.limits.size === 1 && 'pattern' in limits && free.key.description === undefined && names.some(n => matches(limits.pattern as string, n))) unsupported('The pattern for the names also fits a field that has a name of its own');
+      if (key!.limits.size === 1 && 'pattern' in limits && free.key.description === undefined) return { patternProperties: { [limits.pattern as string]: content } };
+      const said = { ...limits, ...free.key.description !== undefined && { description: free.key.description } };
+      if (Object.keys(said).length && (draft < 6 || this.misfit(names, key!.limits) !== undefined)) unsupported('A rule for the names cannot be written here, because JSON Schema has it only for all names');
+      return { additionalProperties: content, ...Object.keys(said).length && { propertyNames: said } };
+    })();
     return done({ type: 'object', properties: Object.fromEntries(o.elements.map(e => {
       if (e.role !== 'property') unsupported(`JSON Schema has no ${e.role}`);
       return [e.name, { ...this.make(shapeOf(this.after, e.type), from, e.nullable, true, depth + 1), ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default } }];
-    })), ...o.elements.some(e => e.required) && { required: o.elements.filter(e => e.required).map(e => e.name) } });
+    })), ...o.elements.some(e => e.required) && { required: o.elements.filter(e => e.required).map(e => e.name) }, ...any });
   }
 
   // ---- writing ----
@@ -540,7 +726,7 @@ export class Planner {
     for (const r of this.renamed.filter(r => LISTS.includes(steps(r.pointer).at(-2)!))) { const id = this.at.get(spotKey(r))?.find(k => this.after.get(k)?.name); if (id) this.loose(id, this.before.get(id)!.name!); }
     const names = new Map(this.input.now.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e.name] as const) : []));
     for (const d of this.input.was) if ('object' in d.type) for (const e of d.type.object.elements) if (names.has(e.id) && names.get(e.id) !== e.name) this.loose(e.id, e.name);
-    const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), taken: this.taken, emptied: this.emptied };
+    const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), taken: this.taken, emptied: this.emptied, cut: this.cuts.flatMap(c => c.ids), closes: this.closes };
     if (this.reasons.size) return plan;
     const open = (file: string) => { const t = texts.get(file) ?? this.input.open(file); texts.set(file, t); return t; };
     this.names = new Map(this.renamed.map(x => [spotKey(x), x.name]));
@@ -636,6 +822,7 @@ export class Planner {
   private moved({ file, pointer }: At): At {
     const way = pointer.split('/');
     for (const r of this.renamed) if (r.file === file && (pointer === r.pointer || pointer.startsWith(`${r.pointer}/`))) way[steps(r.pointer).length] = step(r.name).slice(1);
+    for (const c of this.cuts) if (c.file === file && pointer.startsWith(`${c.list}/`)) { const i = steps(c.list).length + 1, n = Number(pointer.split('/')[i]); way[i] = String(n - this.cuts.filter(x => x.file === file && x.list === c.list && x.index < n).length); }
     return { file, pointer: way.join('/') };
   }
   /** What nobody can understand, but what has the old name in it. */

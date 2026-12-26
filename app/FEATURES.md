@@ -241,6 +241,20 @@ A text is applied with Enter or when you leave it, and Escape takes it back.
 - An anonymous definition is removed together with its field.
 - Before something is removed that a mapping or integration uses, a question names them. The same goes for a new version. The mappings are never changed.
 
+### Dynamic entries
+
+Some objects have fields whose names nobody knows before, such as one label for each language. The trees show them as **(dynamic entries)** with the mark `{…}`, and below it **(name)** and **(value)**. The fields with a name stay beside them.
+
+| To do this | Use |
+| --- | --- |
+| Describe them, or take the description out | **Dynamic entries** in the properties of the object |
+| Change what each of them contains | The type of **(value)** |
+| Limit the names, such as with a pattern | The limits of **(name)** |
+| Map all of them | Map **(dynamic entries)** to a list or to other dynamic entries. This makes a loop. Then map **(name)** and **(value)** inside of it |
+| Read the one with a known name | **Named values**, with `find` and a test of its **(name)**. Then map the **(value)** of the named value |
+
+In a message and in an exported schema, they are ordinary fields of the object, not a list. XSD cannot say this, and an export to XSD reports it.
+
 ## Importing and exporting schemas
 
 The rules are in the [design](./PLAN_5_DESIGN.md).
@@ -269,7 +283,7 @@ The rules are in the [design](./PLAN_5_DESIGN.md).
 
 | | Cases |
 | --- | --- |
-| **By design:** UDM cannot say it | An object that only has free names, such as labels; a field that is a text or an object, depending on another field. If a field is simply of several kinds, you choose one in the report |
+| **By design:** UDM cannot say it | A field that is a text or an object, depending on another field. If a field is simply of several kinds, you choose one in the report |
 | **On purpose** | Files from the internet. Add them yourself |
 | **Not built yet** | A `$schema` without a version (`http://json-schema.org/schema#`); allowed values that are objects or lists |
 
@@ -300,7 +314,9 @@ An import also writes a file `….source.json` beside the schema. It says where 
 - **Updated** lists what was written. Below it are things to look at, such as an `x-` keyword that still contains an old name.
 - **Conflict** means that a rule of the original stands against the change, such as `multipleOf` for a text. **Not possible** means that the change cannot be written. Both say why, and in which line.
 - If one change cannot be written, no file is made. Take that change back, change it in the schema, or decide the conflict.
-- A change inside of `oneOf` is only written if it is certain that messages of the other alternatives are not concerned. If not, it is a conflict.
+- A change inside of `oneOf` is only written if it is certain that messages of the other alternatives are not concerned. If not, it is a conflict or not possible. Removing all fields of an alternative removes the alternative.
+- For [dynamic entries](#dynamic-entries), the rule for other names is changed. If the original has several different rules for names, they stay as they are, and only the fields with a name can be changed.
+- A schema that was imported with an older version is read as it was then.
 - Before you can save it, the result is read again and compared with your schema. What only the original says is compared with the original.
 
 **Deciding a conflict.** Below a conflict are the ways out that work for it. Each opens what it would do, and only **Apply** does it:

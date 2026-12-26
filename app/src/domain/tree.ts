@@ -1,3 +1,4 @@
+import { partsOf } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import type { DefinitionRef, Element, ObjectType, Type } from './formats';
 import type { Schemas } from './project';
 
@@ -22,10 +23,10 @@ export interface TreeNode {
 /** What a tree needs to let its rows be dragged onto each other. "over" says whether this row takes the one that is dragged. */
 export interface Drag { can: (node: TreeNode) => boolean; start: (node: TreeNode) => void; over: (node: TreeNode) => boolean; drop: (node: TreeNode) => void; end: () => void }
 
-export type Badge = 'required' | 'sensitive' | 'attribute' | 'text' | 'oneOf';
+export type Badge = 'required' | 'sensitive' | 'attribute' | 'text' | 'oneOf' | 'entries';
 
 const badgeText: Record<Badge, string> = {
-  required: 'required', sensitive: 'sensitive', attribute: 'XML attribute', text: 'text of the XML element', oneOf: 'one of several options',
+  required: 'required', sensitive: 'sensitive', attribute: 'XML attribute', text: 'text of the XML element', oneOf: 'one of several options', entries: 'properties with names that are not known before'
 };
 
 interface Shape { label: string; object?: ObjectType; inside: string[] }
@@ -48,15 +49,24 @@ export function shape(type: Type | undefined, schemas: Schemas, inside: string[]
 
 export function fields(type: Type | undefined, schemas: Schemas, key: string, path: string[] = [], inside: string[] = []): TreeNode[] {
   const { object, inside: within } = shape(type, schemas, inside);
-  return (object?.elements ?? []).map(e => field(e, object!, schemas, key, path, within));
+  return partsOf(object).map(e => field(e, object!, schemas, key, path, within));
+}
+
+/** The name or the value of dynamic entries. It is not a field that a message has by this name. */
+export const isPart = (e: Element) => e.role === 'entryKey' || e.role === 'entryValue';
+/** "any name → string" */
+export function entriesText(e: Element, text: (t: Type) => string): string {
+  const value = 'array' in e.type && 'object' in e.type.array.items ? e.type.array.items.object.elements.find(x => x.role === 'entryValue') : undefined;
+  return `any name → ${value ? text(value.type) : 'unknown'}`;
 }
 
 function field(e: Element, parent: ObjectType, schemas: Schemas, key: string, path: string[], inside: string[]): TreeNode {
-  const s = shape(e.type, schemas, inside), here = [...path, e.id];
+  const s = shape(e.type, schemas, inside), dynamic = e.role === 'entries', here = [...path, e.id];
   const choice = parent.composition?.some(c => c.kind === 'oneOf' && c.options.flat().includes(e.id));
   const badges: Badge[] = [
-    ...e.required ? ['required' as const] : [],
+    ...e.required && !isPart(e) ? ['required' as const] : [],
     ...choice ? ['oneOf' as const] : [],
+    ...dynamic ? ['entries' as const] : [],
     ...e.role === 'attribute' || e.role === 'text' ? [e.role as Badge] : [],
     ...e.sensitive ? ['sensitive' as const] : [],
   ];
@@ -64,18 +74,19 @@ function field(e: Element, parent: ObjectType, schemas: Schemas, key: string, pa
     key: `${key}/${e.id}`,
     kind: 'field',
     label: e.role === 'text' ? '(text)' : e.name,
-    detail: s.label,
+    detail: dynamic ? entriesText(e, t => shape(t, schemas).label) : s.label,
     badges,
     notes: [
       ...badges.map(b => badgeText[b]),
-      ...e.required ? [] : ['optional'],
+      ...e.role === 'entryKey' ? ['the name of one of these properties'] : e.role === 'entryValue' ? ['the value of one of these properties'] : [],
+      ...e.required || dynamic ? [] : ['optional'],
       ...e.nullable ? ['can be null'] : [],
       ...e.default === undefined ? [] : [`schema default ${JSON.stringify(e.default)}`],
       ...e.description ? [e.description] : [],
     ],
     path: here,
     inside: s.inside,
-    ...s.object?.elements.length && { children: () => fields(e.type, schemas, `${key}/${e.id}`, here, inside) },
+    ...partsOf(s.object).length > 0 && { children: () => fields(e.type, schemas, `${key}/${e.id}`, here, inside) },
   };
 }
 
@@ -84,7 +95,7 @@ export const typeOf = (ref: DefinitionRef): Type => ({ ref: { definition: ref.de
 /** The element IDs of a path exist in this type. */
 export function reaches(type: Type, path: string[], schemas: Schemas): boolean {
   if (!path.length) return true;
-  const e = shape(type, schemas).object?.elements.find(x => x.id === path[0]);
+  const e = partsOf(shape(type, schemas).object).find(x => x.id === path[0]);
   return Boolean(e) && reaches(e!.type, path.slice(1), schemas);
 }
 

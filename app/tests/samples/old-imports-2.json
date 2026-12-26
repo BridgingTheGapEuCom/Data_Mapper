@@ -1,0 +1,2517 @@
+[
+ {
+  "name": "free names, nothing changed",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Item\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\"\n    },\n    \"tags\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"main\": {\n          \"type\": \"string\"\n        }\n      },\n      \"additionalProperties\": {\n        \"type\": \"string\",\n        \"maxLength\": 9\n      },\n      \"x-kept\": 1\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ],\n  \"patternProperties\": {\n    \"^x-\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"propertyNames\": {\n    \"maxLength\": 20\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_item",
+     "name": "Item",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_item_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_tags"
+          }
+         }
+        },
+        {
+         "id": "el_item_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_tags",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_tags_main",
+         "name": "main",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "b95a3fd1629cbc1755201ad5fb930a85817658166c8ae7ecb95f1618f6a34a29"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ]
+   },
+   "imported": {
+    "def_item": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Item",
+      "type": "object"
+     },
+     "fields": {
+      "el_item_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_item_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_tags"
+         }
+        }
+       }
+      },
+      "el_item_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_item_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": "object"
+     },
+     "fields": {
+      "el_item_tags_main": {
+       "at": [
+        "0#/properties/tags/properties/main"
+       ],
+       "was": {
+        "name": "main",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_item_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Item\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\"\n    },\n    \"tags\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"main\": {\n          \"type\": \"string\"\n        }\n      },\n      \"additionalProperties\": {\n        \"type\": \"string\",\n        \"maxLength\": 9\n      },\n      \"x-kept\": 1\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ],\n  \"patternProperties\": {\n    \"^x-\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"propertyNames\": {\n    \"maxLength\": 20\n  }\n}\n"
+ },
+ {
+  "name": "free names beside a field with another name",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Item\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\"\n    },\n    \"tags\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"main\": {\n          \"type\": \"string\"\n        }\n      },\n      \"additionalProperties\": {\n        \"type\": \"string\",\n        \"maxLength\": 9\n      },\n      \"x-kept\": 1\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ],\n  \"patternProperties\": {\n    \"^x-\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"propertyNames\": {\n    \"maxLength\": 20\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_item",
+     "name": "Item",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_item_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_tags"
+          }
+         }
+        },
+        {
+         "id": "el_item_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_tags",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_tags_main",
+         "name": "first",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "b95a3fd1629cbc1755201ad5fb930a85817658166c8ae7ecb95f1618f6a34a29"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ]
+   },
+   "imported": {
+    "def_item": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Item",
+      "type": "object"
+     },
+     "fields": {
+      "el_item_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_item_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_tags"
+         }
+        }
+       }
+      },
+      "el_item_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_item_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": "object"
+     },
+     "fields": {
+      "el_item_tags_main": {
+       "at": [
+        "0#/properties/tags/properties/main"
+       ],
+       "was": {
+        "name": "main",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_item_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "is called first now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Item\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\"\n    },\n    \"tags\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"first\": {\n          \"type\": \"string\"\n        }\n      },\n      \"additionalProperties\": {\n        \"type\": \"string\",\n        \"maxLength\": 9\n      },\n      \"x-kept\": 1\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ],\n  \"patternProperties\": {\n    \"^x-\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"propertyNames\": {\n    \"maxLength\": 20\n  }\n}\n"
+ },
+ {
+  "name": "free names beside a new field",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Item\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\"\n    },\n    \"tags\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"main\": {\n          \"type\": \"string\"\n        }\n      },\n      \"additionalProperties\": {\n        \"type\": \"string\",\n        \"maxLength\": 9\n      },\n      \"x-kept\": 1\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ],\n  \"patternProperties\": {\n    \"^x-\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"propertyNames\": {\n    \"maxLength\": 20\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_item",
+     "name": "Item",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_item_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_tags"
+          }
+         }
+        },
+        {
+         "id": "el_item_code",
+         "name": "code",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_code"
+          }
+         },
+         "description": "The code"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_tags",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_tags_main",
+         "name": "main",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "b95a3fd1629cbc1755201ad5fb930a85817658166c8ae7ecb95f1618f6a34a29"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ]
+   },
+   "imported": {
+    "def_item": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Item",
+      "type": "object"
+     },
+     "fields": {
+      "el_item_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_item_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_tags"
+         }
+        }
+       }
+      },
+      "el_item_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_item_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": "object"
+     },
+     "fields": {
+      "el_item_tags_main": {
+       "at": [
+        "0#/properties/tags/properties/main"
+       ],
+       "was": {
+        "name": "main",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_item_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "is required now; has a description now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Item\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\"\n    },\n    \"tags\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"main\": {\n          \"type\": \"string\"\n        }\n      },\n      \"additionalProperties\": {\n        \"type\": \"string\",\n        \"maxLength\": 9\n      },\n      \"x-kept\": 1\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5,\n      \"description\": \"The code\"\n    }\n  },\n  \"required\": [\n    \"id\",\n    \"code\"\n  ],\n  \"patternProperties\": {\n    \"^x-\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"propertyNames\": {\n    \"maxLength\": 20\n  }\n}\n"
+ },
+ {
+  "name": "free names, a limit",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Item\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\"\n    },\n    \"tags\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"main\": {\n          \"type\": \"string\"\n        }\n      },\n      \"additionalProperties\": {\n        \"type\": \"string\",\n        \"maxLength\": 9\n      },\n      \"x-kept\": 1\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ],\n  \"patternProperties\": {\n    \"^x-\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"propertyNames\": {\n    \"maxLength\": 20\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_item",
+     "name": "Item",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_item_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_tags"
+          }
+         }
+        },
+        {
+         "id": "el_item_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_tags",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_tags_main",
+         "name": "main",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 8
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "b95a3fd1629cbc1755201ad5fb930a85817658166c8ae7ecb95f1618f6a34a29"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ]
+   },
+   "imported": {
+    "def_item": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Item",
+      "type": "object"
+     },
+     "fields": {
+      "el_item_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_item_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_tags"
+         }
+        }
+       }
+      },
+      "el_item_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_item_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": "object"
+     },
+     "fields": {
+      "el_item_tags_main": {
+       "at": [
+        "0#/properties/tags/properties/main"
+       ],
+       "was": {
+        "name": "main",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_item_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "maxLength was 5, is 8"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Item\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\"\n    },\n    \"tags\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"main\": {\n          \"type\": \"string\"\n        }\n      },\n      \"additionalProperties\": {\n        \"type\": \"string\",\n        \"maxLength\": 9\n      },\n      \"x-kept\": 1\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 8\n    }\n  },\n  \"required\": [\n    \"id\"\n  ],\n  \"patternProperties\": {\n    \"^x-\": {\n      \"type\": \"integer\"\n    }\n  },\n  \"propertyNames\": {\n    \"maxLength\": 20\n  }\n}\n"
+ },
+ {
+  "name": "one of several, another name",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Pay\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"amount\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.01\n    }\n  },\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"iban\": {\n          \"type\": \"string\"\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"iban\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"card\": {\n          \"type\": \"string\"\n        },\n        \"expires\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"card\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_pay",
+     "name": "Pay",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_pay_amount",
+         "name": "amount",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_pay_iban",
+         "name": "account",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_card",
+         "name": "card",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_expires",
+         "name": "expires",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ],
+       "composition": [
+        {
+         "kind": "oneOf",
+         "required": true,
+         "options": [
+          [
+           "el_pay_iban"
+          ],
+          [
+           "el_pay_card"
+          ]
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "ce3f625074aabfde9a144ba61b8cd9c139886c13031040470ef347a8947965bf"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ]
+   },
+   "imported": {
+    "def_pay": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Pay",
+      "type": "object",
+      "composition": [
+       {
+        "kind": "oneOf",
+        "required": true,
+        "options": [
+         [
+          "el_pay_iban"
+         ],
+         [
+          "el_pay_card"
+         ]
+        ]
+       }
+      ]
+     },
+     "fields": {
+      "el_pay_amount": {
+       "at": [
+        "0#/properties/amount"
+       ],
+       "was": {
+        "name": "amount",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_pay_iban": {
+       "at": [
+        "0#/oneOf/0/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_pay_bic": {
+       "at": [
+        "0#/oneOf/0/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_pay_card": {
+       "at": [
+        "0#/oneOf/1/properties/card"
+       ],
+       "was": {
+        "name": "card",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_pay_expires": {
+       "at": [
+        "0#/oneOf/1/properties/expires"
+       ],
+       "was": {
+        "name": "expires",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "is called account now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Pay\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"amount\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.01\n    }\n  },\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"account\": {\n          \"type\": \"string\"\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"account\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"card\": {\n          \"type\": \"string\"\n        },\n        \"expires\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"card\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "one of several, a field that is not in the rule",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Pay\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"amount\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.01\n    }\n  },\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"iban\": {\n          \"type\": \"string\"\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"iban\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"card\": {\n          \"type\": \"string\"\n        },\n        \"expires\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"card\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_pay",
+     "name": "Pay",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_pay_amount",
+         "name": "amount",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_pay_iban",
+         "name": "iban",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_card",
+         "name": "card",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_expires",
+         "name": "expires",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ],
+       "composition": [
+        {
+         "kind": "oneOf",
+         "required": true,
+         "options": [
+          [
+           "el_pay_iban"
+          ],
+          [
+           "el_pay_card"
+          ]
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "ce3f625074aabfde9a144ba61b8cd9c139886c13031040470ef347a8947965bf"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ]
+   },
+   "imported": {
+    "def_pay": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Pay",
+      "type": "object",
+      "composition": [
+       {
+        "kind": "oneOf",
+        "required": true,
+        "options": [
+         [
+          "el_pay_iban"
+         ],
+         [
+          "el_pay_card"
+         ]
+        ]
+       }
+      ]
+     },
+     "fields": {
+      "el_pay_amount": {
+       "at": [
+        "0#/properties/amount"
+       ],
+       "was": {
+        "name": "amount",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_pay_iban": {
+       "at": [
+        "0#/oneOf/0/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_pay_bic": {
+       "at": [
+        "0#/oneOf/0/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_pay_card": {
+       "at": [
+        "0#/oneOf/1/properties/card"
+       ],
+       "was": {
+        "name": "card",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_pay_expires": {
+       "at": [
+        "0#/oneOf/1/properties/expires"
+       ],
+       "was": {
+        "name": "expires",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "is required now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Pay\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"amount\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.01\n    }\n  },\n  \"required\": [\n    \"amount\"\n  ],\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"iban\": {\n          \"type\": \"string\"\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"iban\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"card\": {\n          \"type\": \"string\"\n        },\n        \"expires\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"card\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "one of several, a decision",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Pay\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"amount\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.01\n    }\n  },\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"iban\": {\n          \"type\": \"string\"\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"iban\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"card\": {\n          \"type\": \"string\"\n        },\n        \"expires\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"card\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_pay",
+     "name": "Pay",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_pay_amount",
+         "name": "amount",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_iban",
+         "name": "iban",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_card",
+         "name": "card",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_expires",
+         "name": "expires",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ],
+       "composition": [
+        {
+         "kind": "oneOf",
+         "required": true,
+         "options": [
+          [
+           "el_pay_iban"
+          ],
+          [
+           "el_pay_card"
+          ]
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "ce3f625074aabfde9a144ba61b8cd9c139886c13031040470ef347a8947965bf"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ]
+   },
+   "imported": {
+    "def_pay": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Pay",
+      "type": "object",
+      "composition": [
+       {
+        "kind": "oneOf",
+        "required": true,
+        "options": [
+         [
+          "el_pay_iban"
+         ],
+         [
+          "el_pay_card"
+         ]
+        ]
+       }
+      ]
+     },
+     "fields": {
+      "el_pay_amount": {
+       "at": [
+        "0#/properties/amount"
+       ],
+       "was": {
+        "name": "amount",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_pay_iban": {
+       "at": [
+        "0#/oneOf/0/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_pay_bic": {
+       "at": [
+        "0#/oneOf/0/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_pay_card": {
+       "at": [
+        "0#/oneOf/1/properties/card"
+       ],
+       "was": {
+        "name": "card",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_pay_expires": {
+       "at": [
+        "0#/oneOf/1/properties/expires"
+       ],
+       "was": {
+        "name": "expires",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_pay_amount",
+     "about": "0#/properties/amount",
+     "rule": "multipleOf",
+     "choice": "take-out",
+     "for": "fd95e9d38ca887ac"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "was decimal, is string"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Pay\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"amount\": {\n      \"type\": \"string\"\n    }\n  },\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"iban\": {\n          \"type\": \"string\"\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"iban\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"card\": {\n          \"type\": \"string\"\n        },\n        \"expires\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"card\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "free names at a shared place, decided: for-all",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"additionalProperties\": {\n        \"type\": \"integer\"\n      },\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\",\n          \"maxLength\": 5\n        }\n      }\n    },\n    \"Order\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ship\": {\n          \"$ref\": \"#/$defs/Address\"\n        },\n        \"pay\": {\n          \"oneOf\": [\n            {\n              \"type\": \"object\",\n              \"properties\": {\n                \"iban\": {\n                  \"type\": \"string\"\n                },\n                \"bic\": {\n                  \"type\": \"string\"\n                }\n              },\n              \"required\": [\n                \"iban\"\n              ]\n            },\n            {\n              \"type\": \"object\",\n              \"properties\": {\n                \"card\": {\n                  \"type\": \"string\"\n                },\n                \"expires\": {\n                  \"type\": \"string\"\n                }\n              },\n              \"required\": [\n                \"card\"\n              ]\n            }\n          ]\n        }\n      },\n      \"required\": []\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_address",
+     "name": "Address",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_address_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_person_zip_2"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_ship",
+         "name": "ship",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_address"
+          }
+         }
+        },
+        {
+         "id": "el_order_pay",
+         "name": "pay",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_pay"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person",
+     "name": "Person",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_person_name",
+         "name": "name",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_person_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_person_zip"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_pay",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_pay_iban",
+         "name": "iban",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_pay_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_pay_card",
+         "name": "card",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_pay_expires",
+         "name": "expires",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ],
+       "composition": [
+        {
+         "kind": "oneOf",
+         "required": true,
+         "options": [
+          [
+           "el_order_pay_iban"
+          ],
+          [
+           "el_order_pay_card"
+          ]
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person_zip",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_person_zip_2",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "269c398156d2ce9096680f58fa860104f698f50ab151555b5d68219e5fed498a"
+    }
+   ],
+   "import": {
+    "chosen": [
+     "/$defs/Address",
+     "/$defs/Order",
+     "/$defs/Person"
+    ]
+   },
+   "imported": {
+    "def_address": {
+     "at": [
+      "0#/$defs/Address"
+     ],
+     "was": {
+      "name": "Address",
+      "type": "object"
+     },
+     "fields": {
+      "el_address_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_address_zip"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order": {
+     "at": [
+      "0#/$defs/Order"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_ship": {
+       "at": [
+        "0#/$defs/Order/properties/ship"
+       ],
+       "was": {
+        "name": "ship",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_address"
+         }
+        }
+       }
+      },
+      "el_order_pay": {
+       "at": [
+        "0#/$defs/Order/properties/pay"
+       ],
+       "was": {
+        "name": "pay",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_pay"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_person": {
+     "at": [
+      "0#/$defs/Person"
+     ],
+     "was": {
+      "name": "Person",
+      "type": "object"
+     },
+     "fields": {
+      "el_person_name": {
+       "at": [
+        "0#/$defs/Person/properties/name"
+       ],
+       "was": {
+        "name": "name",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_person_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_person_zip"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_address_zip": {
+     "at": [
+      "0#/$defs/Address/properties/zip"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_pay": {
+     "at": [
+      "0#/$defs/Order/properties/pay"
+     ],
+     "was": {
+      "type": "object",
+      "composition": [
+       {
+        "kind": "oneOf",
+        "required": true,
+        "options": [
+         [
+          "el_order_pay_iban"
+         ],
+         [
+          "el_order_pay_card"
+         ]
+        ]
+       }
+      ]
+     },
+     "fields": {
+      "el_order_pay_iban": {
+       "at": [
+        "0#/$defs/Order/properties/pay/oneOf/0/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_pay_bic": {
+       "at": [
+        "0#/$defs/Order/properties/pay/oneOf/0/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_order_pay_card": {
+       "at": [
+        "0#/$defs/Order/properties/pay/oneOf/1/properties/card"
+       ],
+       "was": {
+        "name": "card",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_pay_expires": {
+       "at": [
+        "0#/$defs/Order/properties/pay/oneOf/1/properties/expires"
+       ],
+       "was": {
+        "name": "expires",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_person_zip": {
+     "at": [
+      "0#/$defs/Address/properties/zip"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_person_zip",
+     "about": "0#/$defs/Address",
+     "rule": "shared",
+     "choice": "for-all",
+     "for": "7e0b11ea176ab122"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "is called code now"
+   ],
+   [
+    "updated",
+    "is called code now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"additionalProperties\": {\n        \"type\": \"integer\"\n      },\n      \"properties\": {\n        \"code\": {\n          \"type\": \"string\",\n          \"maxLength\": 5\n        }\n      }\n    },\n    \"Order\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ship\": {\n          \"$ref\": \"#/$defs/Address\"\n        },\n        \"pay\": {\n          \"oneOf\": [\n            {\n              \"type\": \"object\",\n              \"properties\": {\n                \"iban\": {\n                  \"type\": \"string\"\n                },\n                \"bic\": {\n                  \"type\": \"string\"\n                }\n              },\n              \"required\": [\n                \"iban\"\n              ]\n            },\n            {\n              \"type\": \"object\",\n              \"properties\": {\n                \"card\": {\n                  \"type\": \"string\"\n                },\n                \"expires\": {\n                  \"type\": \"string\"\n                }\n              },\n              \"required\": [\n                \"card\"\n              ]\n            }\n          ]\n        }\n      },\n      \"required\": []\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n"
+ },
+ {
+  "name": "free names at a shared place, decided: only-here",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"additionalProperties\": {\n        \"type\": \"integer\"\n      },\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\",\n          \"maxLength\": 5\n        }\n      }\n    },\n    \"Order\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ship\": {\n          \"$ref\": \"#/$defs/Address\"\n        },\n        \"pay\": {\n          \"oneOf\": [\n            {\n              \"type\": \"object\",\n              \"properties\": {\n                \"iban\": {\n                  \"type\": \"string\"\n                },\n                \"bic\": {\n                  \"type\": \"string\"\n                }\n              },\n              \"required\": [\n                \"iban\"\n              ]\n            },\n            {\n              \"type\": \"object\",\n              \"properties\": {\n                \"card\": {\n                  \"type\": \"string\"\n                },\n                \"expires\": {\n                  \"type\": \"string\"\n                }\n              },\n              \"required\": [\n                \"card\"\n              ]\n            }\n          ]\n        }\n      },\n      \"required\": []\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_address",
+     "name": "Address",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_address_zip",
+         "name": "zip",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_address_zip"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_ship",
+         "name": "ship",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_address"
+          }
+         }
+        },
+        {
+         "id": "el_order_pay",
+         "name": "pay",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_pay"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person",
+     "name": "Person",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_person_name",
+         "name": "name",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_person_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_person_zip"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_address_zip",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_pay",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_pay_iban",
+         "name": "iban",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_pay_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_pay_card",
+         "name": "card",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_pay_expires",
+         "name": "expires",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ],
+       "composition": [
+        {
+         "kind": "oneOf",
+         "required": true,
+         "options": [
+          [
+           "el_order_pay_iban"
+          ],
+          [
+           "el_order_pay_card"
+          ]
+         ]
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person_zip",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "269c398156d2ce9096680f58fa860104f698f50ab151555b5d68219e5fed498a"
+    }
+   ],
+   "import": {
+    "chosen": [
+     "/$defs/Address",
+     "/$defs/Order",
+     "/$defs/Person"
+    ]
+   },
+   "imported": {
+    "def_address": {
+     "at": [
+      "0#/$defs/Address"
+     ],
+     "was": {
+      "name": "Address",
+      "type": "object"
+     },
+     "fields": {
+      "el_address_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_address_zip"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order": {
+     "at": [
+      "0#/$defs/Order"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_ship": {
+       "at": [
+        "0#/$defs/Order/properties/ship"
+       ],
+       "was": {
+        "name": "ship",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_address"
+         }
+        }
+       }
+      },
+      "el_order_pay": {
+       "at": [
+        "0#/$defs/Order/properties/pay"
+       ],
+       "was": {
+        "name": "pay",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_pay"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_person": {
+     "at": [
+      "0#/$defs/Person"
+     ],
+     "was": {
+      "name": "Person",
+      "type": "object"
+     },
+     "fields": {
+      "el_person_name": {
+       "at": [
+        "0#/$defs/Person/properties/name"
+       ],
+       "was": {
+        "name": "name",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_person_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_person_zip"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_address_zip": {
+     "at": [
+      "0#/$defs/Address/properties/zip"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_pay": {
+     "at": [
+      "0#/$defs/Order/properties/pay"
+     ],
+     "was": {
+      "type": "object",
+      "composition": [
+       {
+        "kind": "oneOf",
+        "required": true,
+        "options": [
+         [
+          "el_order_pay_iban"
+         ],
+         [
+          "el_order_pay_card"
+         ]
+        ]
+       }
+      ]
+     },
+     "fields": {
+      "el_order_pay_iban": {
+       "at": [
+        "0#/$defs/Order/properties/pay/oneOf/0/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_pay_bic": {
+       "at": [
+        "0#/$defs/Order/properties/pay/oneOf/0/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_order_pay_card": {
+       "at": [
+        "0#/$defs/Order/properties/pay/oneOf/1/properties/card"
+       ],
+       "was": {
+        "name": "card",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_pay_expires": {
+       "at": [
+        "0#/$defs/Order/properties/pay/oneOf/1/properties/expires"
+       ],
+       "was": {
+        "name": "expires",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_person_zip": {
+     "at": [
+      "0#/$defs/Address/properties/zip"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_person_zip",
+     "about": "0#/$defs/Person/allOf/0",
+     "rule": "shared",
+     "choice": "only-here",
+     "for": "7e0b11ea176ab122"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "is called code now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"additionalProperties\": {\n        \"type\": \"integer\"\n      },\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\",\n          \"maxLength\": 5\n        }\n      }\n    },\n    \"Order\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ship\": {\n          \"$ref\": \"#/$defs/Address\"\n        },\n        \"pay\": {\n          \"oneOf\": [\n            {\n              \"type\": \"object\",\n              \"properties\": {\n                \"iban\": {\n                  \"type\": \"string\"\n                },\n                \"bic\": {\n                  \"type\": \"string\"\n                }\n              },\n              \"required\": [\n                \"iban\"\n              ]\n            },\n            {\n              \"type\": \"object\",\n              \"properties\": {\n                \"card\": {\n                  \"type\": \"string\"\n                },\n                \"expires\": {\n                  \"type\": \"string\"\n                }\n              },\n              \"required\": [\n                \"card\"\n              ]\n            }\n          ]\n        }\n      },\n      \"required\": []\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"type\": \"object\",\n          \"additionalProperties\": {\n            \"type\": \"integer\"\n          },\n          \"properties\": {\n            \"code\": {\n              \"type\": \"string\",\n              \"maxLength\": 5\n            }\n          }\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n"
+ },
+ {
+  "name": "YAML, free names and a decision",
+  "original": "# Payments\n$schema: https://json-schema.org/draft/2020-12/schema\ntitle: Pay\ntype: object\nproperties:\n  amount: { type: number, multipleOf: 0.01 } # in EUR\nadditionalProperties: { type: string } # anything else\noneOf:\n  - { type: object, properties: { iban: { type: string } }, required: [iban] }\n  - { type: object, properties: { card: { type: string } }, required: [card] }\n",
+  "file": "originals/it-0.1/o.yaml",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.yaml",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_pay",
+     "name": "Pay",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_pay_amount",
+         "name": "amount",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_iban",
+         "name": "iban",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_card",
+         "name": "card",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         },
+         "description": "The number"
+        }
+       ],
+       "composition": [
+        {
+         "kind": "oneOf",
+         "required": true,
+         "options": [
+          [
+           "el_pay_iban"
+          ],
+          [
+           "el_pay_card"
+          ]
+         ]
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.1",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.yaml",
+     "sha256": "0a042c29134898646646e60214b1184c59f52d4ea82414a2010a025a1ac84bec"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ]
+   },
+   "imported": {
+    "def_pay": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Pay",
+      "type": "object",
+      "composition": [
+       {
+        "kind": "oneOf",
+        "required": true,
+        "options": [
+         [
+          "el_pay_iban"
+         ],
+         [
+          "el_pay_card"
+         ]
+        ]
+       }
+      ]
+     },
+     "fields": {
+      "el_pay_amount": {
+       "at": [
+        "0#/properties/amount"
+       ],
+       "was": {
+        "name": "amount",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_pay_iban": {
+       "at": [
+        "0#/oneOf/0/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_pay_card": {
+       "at": [
+        "0#/oneOf/1/properties/card"
+       ],
+       "was": {
+        "name": "card",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      }
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_pay_amount",
+     "about": "0#/properties/amount",
+     "rule": "multipleOf",
+     "choice": "take-out",
+     "for": "fd95e9d38ca887ac"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "was decimal, is string"
+   ],
+   [
+    "updated",
+    "has a description now"
+   ]
+  ],
+  "exported": "# Payments\n$schema: https://json-schema.org/draft/2020-12/schema\ntitle: Pay\ntype: object\nproperties:\n  amount: { type: string } # in EUR\nadditionalProperties: { type: string } # anything else\noneOf:\n  - { type: object, properties: { iban: { type: string } }, required: [iban] }\n  - { type: object, properties: { card: { type: string, description: The number } }, required: [card] }\n"
+ }
+]
