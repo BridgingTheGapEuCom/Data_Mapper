@@ -1,6 +1,6 @@
 # UDM coverage: assessment
 
-**Status:** the assessment (checkpoint 0) and its [seven decisions](#10-decisions) are approved, with [clarifications](#clarifications). [Checkpoint 1](#11-what-checkpoint-1-has) is built and approved. [Checkpoints 2](#12-what-checkpoint-2-has), [3](#13-what-checkpoint-3-has), [4](#14-what-checkpoint-4-has) and [5](#15-what-checkpoint-5-has) are built and approved.
+**Status:** the assessment (checkpoint 0) and its [seven decisions](#10-decisions) are approved, with [clarifications](#clarifications). [Checkpoint 1](#11-what-checkpoint-1-has) is built and approved. [Checkpoints 2](#12-what-checkpoint-2-has), [3](#13-what-checkpoint-3-has), [4](#14-what-checkpoint-4-has) and [5](#15-what-checkpoint-5-has) are built and approved. [Checkpoint 6](#16-what-checkpoint-6-has) is built and approved.
 
 Sections 1 to 10 describe the state before checkpoint 1. They say what UDM cannot say, how often that matters in real schemas, and what to do about it.
 
@@ -897,3 +897,81 @@ The first report of checkpoint 5 used another set of files than the one of check
 - **Changes of a rule in the original:** other values, a field in another case, a new rule and another "at least one of" are refused.
 - **A second deciding field** for one field can be changed, but not added in the Schema Editor. `oneOf` between fields is still only shown.
 - **XSD** loses both kinds of rules.
+
+## 16. What checkpoint 6 has
+
+"Read the original again" for schemas that an older version imported, and a complete comparison of versions. UDM, BMDL and the companion file have no new format.
+
+### How the two states are brought together
+
+Three states are compared for each fact of each field:
+
+| State | Where it comes from |
+| --- | --- |
+| **Imported** | The original, read in the old way |
+| **Now** | The schema of the project, with the changes of the architect |
+| **New** | The same original, read in the way of today |
+
+| What is found | What happens |
+| --- | --- |
+| Only the new reading is different | The new fact is taken |
+| Only the architect changed it | The change stays |
+| Both say the same now | Nothing to do |
+| Both are different | A question |
+| The structure changes of something that a mapping or integration uses | A question |
+| The new reading does not have a thing that was changed or is used, needs a definition that was removed, or has a definition with the name of one made by hand | A question |
+| A new rule names a field that the architect removed | A question |
+
+- **No answer is chosen.** "Apply" stays off until every question is answered. An answer counts only for what was asked. If the schema changes in the meantime, it is asked again.
+- **"Required" belongs to the rules.** If a field gets into a rule such as "one of several", "required" means something else for it. So both are decided together.
+- **The preview does not trust the plan.** It compares the schema before and after. A second check, which does not know how the result was made, looks at all references, rules and IDs.
+
+### IDs
+
+Two things are the same if they have the same place in the original and the same name in the same object. A name that is there twice, or a similar structure, is never enough. Then the thing is new, and the old one is shown as removed or asked about. A field that was made by hand, and that the original has too, is connected with it and listed.
+
+The comparison of versions had one guess: a kind of a value with another name was taken for the same if it was the only one with this type. This is gone. The architect can connect the two.
+
+### Saving
+
+A browser cannot write two files in one step. So this is not called atomic:
+
+1. The new links are written into a **new file**. The old one is never overwritten.
+2. Then the schema is written. Its file names the links that belong to it, and it is the only file that is replaced.
+
+| If saving ends | What is in the folder |
+| --- | --- |
+| Before step 2 | The old schema with its old links, and one file that nothing uses |
+| After step 2 | The new schema with its new links |
+
+If a file with the name of the new links is there already, saving stops with the reason, and the schema is not written. Before "Apply", the originals are read from the folder again and have to be the ones of the preview.
+
+If the file with the links is missing, cut off or damaged when a project is opened, the schema says so, nothing is exported into the original, and "Connect with the original" makes the links again. The parts of the file are compared with each other, and before each export also with the original. The schema itself can be used as before.
+
+### Decisions about the original
+
+A decision stays if the change that it was made for is still the same. If the difference is another one now, it does not count any more, and the preview says why. If it is still needed, the export asks again. In all frozen imports with a decision about a limit that was not known before, this is the case, because the new reading knows the limit.
+
+### How it was tested
+
+| Test | Result |
+| --- | --- |
+| Test suite | 1,534 tests, 6 of them are left out |
+| In the browser | 212 tests, among them: edit, save, open again, read again, undo, redo, save and export; saving that ends in the middle; both themes and the keyboard |
+| 56 frozen imports of all five older versions, with changes and decisions | All IDs and all changes stay. The export gives the same bytes as the older version in 54. Two are refused, see below |
+| 163 files with each older way of reading, without changes: 502 schemas | 500 are the same as a new import. In 2, only the order of the fields is another one. No question, and nothing looks like a change afterwards |
+| 69,205 IDs in these schemas | 31 are gone, all in one file, where the new reading has a reference in place of an object. The preview lists them, and asks if a mapping uses them |
+| 1,912 runs with 5,541 random changes | No change and no used ID is lost without an answer. The checks of the result find nothing. No export is wrong |
+| *Updated original* of 474 of these | Possible in 377 before, and in 387 afterwards. 3 that were possible are refused now |
+| An independent validator, with the original and with an export of the new state | Everything that the original allows is allowed |
+
+The refused ones are correct: the older version did not see a rule of the original that stands against the change.
+
+### What is left
+
+- **Not in the original format, but in UDM:** some new facts can be read but not written back, as described for checkpoints 2 to 5. The export says which.
+- **An answer is for one place.** There is no "keep mine for all".
+- **A companion file with entries under `changes`** is refused. Nothing writes them so far, and their meaning would be a guess.
+- **Files with old links stay** in the folder. The application deletes nothing.
+- **An original that was changed** cannot be read again. "Connect with the original" and "Import a newer version" are for this.
+- **The order of the fields** stays as it is in the schema, also if the original has another one.

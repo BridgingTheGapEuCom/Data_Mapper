@@ -88,16 +88,11 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
   return answer;
 }
 
-/** The files as they are after a local copy, or after the change. */
-interface Stage { files: File[]; sources: Sources; owners: NonNullable<Awaited<ReturnType<typeof readSchema>>['owners']>; answer: Awaited<ReturnType<typeof readSchema>>['answer'] }
-
-async function attempt({ doc, companion, files }: UpdateRequest, decisions: Decision[]): Promise<Outcome & { names?: string[] }> {
-  const none = new Map<string, Reason[]>(), changes = changesSince(companion, doc).filter(c => !c.own), all = (state: Row['state'], text: string): Row[] => changes.map(c => ({ ...c, state, reasons: [{ text }], notes: [] }));
-  if (!changes.length) return { rows: [], files, reasons: none };
-  if (doc.source?.format !== 'json-schema') return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
-  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), request = { main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {}, reading: companion.import.reading ?? UNMARKED };
+/** The originals, read in the way that made the schema. It is certain which place belongs to which field, or it is a problem. */
+const no = (problem: string): { problem: string } => ({ problem });
+export async function asImported({ doc, companion, files }: UpdateRequest) {
+  const request = { main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {}, reading: companion.import.reading ?? UNMARKED };
   const read = async (files: File[], chosen = companion.import.chosen, picked = request.picked): Promise<Stage | undefined> => { const { answer, sources, owners } = await readSchema({ ...request, files, chosen, picked }); return sources && owners && answer.conversion.result ? { files, sources, owners, answer } : undefined; };
-  const YamlText = files.some(f => yaml(f.path)) ? (await import('./yamlText')).YamlText : undefined;
   // The reading got better since some schemas were imported. Such a schema is read as it was then, and the file with the
   // links says how. The oldest ones do not say it: it was one of the first two ways, and only one gives the imported state.
   let was = importedState(companion, elementsOf(doc.definitions), doc.definitions), b = idsOf(was), distance = (s?: Stage) => {
@@ -107,17 +102,37 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   let start = await read(files);
   const far = companion.import.reading === undefined ? distance(start) : 0;
   if (far) { request.reading = 1; const before = await read(files); if (distance(before) < far) start = before; else request.reading = UNMARKED; }
-  if (!start) return stop('The original cannot be read any more');
+  if (!start) return no('The original cannot be read any more');
+  const found = start.answer.conversion.result!, a = idsOf(found), name = new Map(a.map((id, i) => [id, b[i]]));
+  const places = (ids: string[], links: Record<string, string[]>) => ids.map(id => links[id] ?? []), at = placesIn(companion);
+  if (a.length !== b.length || !equal(places(a, start.answer.links), places(b, at))) return no('The links do not fit the original. Either their file is damaged, or this version of the application reads the original in another way than the one that imported it. So it is not certain which place belongs to which field. Connect the schema with its original again');
+  const id = (x: string) => name.get(x) ?? x, imported = withIds(found, id);
+  // Long texts are only a checksum in the file with the links. The original still has them.
+  was = importedState(companion, elementsOf(imported), imported);
+  return { request, start, read, a, b, id, imported, was };
+}
+
+/** The files as they are after a local copy, or after the change. */
+interface Stage { files: File[]; sources: Sources; owners: NonNullable<Awaited<ReturnType<typeof readSchema>>['owners']>; answer: Awaited<ReturnType<typeof readSchema>>['answer'] }
+
+async function attempt({ doc, companion, files }: UpdateRequest, decisions: Decision[]): Promise<Outcome & { names?: string[] }> {
+  const none = new Map<string, Reason[]>(), changes = changesSince(companion, doc).filter(c => !c.own), all = (state: Row['state'], text: string): Row[] => changes.map(c => ({ ...c, state, reasons: [{ text }], notes: [] }));
+  if (!changes.length) {
+    // Also without a change, the links have to be the ones of the import. If a field is missing in them that the
+    // architect took out, there would seem to be no change, and it would be exported as if nothing had been done.
+    const as = await asImported({ doc, companion, files });
+    return 'problem' in as ? { rows: [], problem: as.problem, reasons: none } : { rows: [], files, reasons: none };
+  }
+  if (doc.source?.format !== 'json-schema') return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
+  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), as = await asImported({ doc, companion, files });
+  if ('problem' in as) return stop(as.problem);
+  const { request, start, read, a, b, id, imported, was } = as;
+  const YamlText = files.some(f => yaml(f.path)) ? (await import('./yamlText')).YamlText : undefined;
   const names = [...start.sources.placed.keys()];
   const editor = (s: Stage) => (file: string, text?: string, value?: unknown): Text => new (yaml(file) ? YamlText! : JsonText)(text ?? decode(s.files[names.indexOf(file)].bytes), value ?? s.sources.placed.get(file)!.parsed.value);
 
   // ---- the same things in the import, in the imported state, and now ----
-  const found = start.answer.conversion.result!, a = idsOf(found), name = new Map(a.map((id, i) => [id, b[i]]));
-  const places = (ids: string[], links: Record<string, string[]>) => ids.map(id => links[id] ?? []), at = placesIn(companion);
-  if (a.length !== b.length || !equal(places(a, start.answer.links), places(b, at))) return stop('This version of the application reads the original in another way than the one that imported it. So it is not certain which place belongs to which field. Connect the schema with its original again');
-  const id = (x: string) => name.get(x) ?? x, imported = withIds(found, id), there = new Set(idsOf(doc.definitions));
-  // Long texts are only a checksum in the file with the links. The original still has them.
-  was = importedState(companion, elementsOf(imported), imported);
+  const there = new Set(idsOf(doc.definitions));
   const { ids } = compareVersions(was, doc.definitions, Object.fromEntries(b.filter(x => there.has(x)).map(x => [x, x]))), back = new Map([...ids].map(([now, old]) => [old, now]));
   // Something new can have an ID that something else had.
   const now = withIds(doc.definitions, x => ids.get(x) ?? (b.includes(x) ? `new ${x}` : x)), old = (x: string) => ids.get(x) ?? x;
@@ -135,7 +150,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
     copies.push({ ids: old(d.on), text: `"${copy.from}" is copied to this use of it. Later changes of "${copy.from}" do not come here any more` });
     base = next;
   }
-  const { sources } = base, links = Object.fromEntries(places(a, base.answer.links).map((all, i) => [b[i], all.map(l => placeOf(l, names))]));
+  const { sources } = base, links = Object.fromEntries(a.map(x => base.answer.links[x] ?? []).map((all, i) => [b[i], all.map(l => placeOf(l, names))]));
   const owners = new Map([...base.owners].map(([k, v]) => { const [, own, items] = /^([^]*?)((?: item)*)$/.exec(k)!; return [id(own) + items, v]; }));
   const decided = new Map(decisions.map(d => [`${old(d.on)} ${d.about} ${d.rule}`, d.choice as Choice])), planned = (now: Definition[]) => new Planner({ sources, owners, links, was, now, picked: request.picked, reading: request.reading, open: editor(base), decided: (on, p, rule) => decided.get(`${on} ${names.indexOf(p.file)}#${p.pointer} ${rule}`) }).run();
 

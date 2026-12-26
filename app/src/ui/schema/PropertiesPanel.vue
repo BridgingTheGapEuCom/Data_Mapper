@@ -11,6 +11,7 @@ import { elementName, type Item, type SchemaModel, type Use } from '../../domain
 import type { SchemaUser } from '../../domain/schemaUse';
 import type { Change, SchemaEditor } from '../../domain/schemaEdit';
 import DecisionList from '../convert/DecisionList.vue';
+import { older } from '../../domain/convert/reread';
 import { changesText, type Original } from '../convert/original';
 import Icon from '../Icon.vue';
 import PropertiesFrame from '../properties/PropertiesFrame.vue';
@@ -19,7 +20,7 @@ import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
 const { model, editor, selected, findings, names, path, copies, users, change, origin } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined>; /** The files that the schema was imported from. */ originals: { path: string; there: boolean }[]; origin: Original }>();
 /** "definition" shows a definition; "place" shows a field, or a definition that uses another one. */
-const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: []; newer: []; compare: []; connect: []; kind: [definition: string] }>();
+const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: []; newer: []; compare: []; connect: []; again: []; kind: [definition: string] }>();
 
 interface Line { label: string; text: string; definition?: Definition; quiet?: boolean; input?: Input }
 interface Section { title: string; note?: string; definition?: Definition; lines: Line[]; uses?: Use[]; /** The kinds of a value of several kinds. */ kinds?: { id: string; name: string; text: string }[]; /** The definition that can get one more. */ more?: string }
@@ -401,6 +402,7 @@ const about = computed((): Line[] => {
           <p v-else class="note muted">It is not known where each field comes from, so nothing can be said about changes since the import.</p></template>
         </section>
         <p v-if="origin.state === 'apart'" class="give"><button class="bordered" title="Find out where each field comes from in the file that this schema was made from. The schema stays as it is." @click="emit('connect')">Connect with the original</button></p>
+        <p v-if="origin.state === 'connected' && older(origin.companion)" class="give"><button class="bordered" title="The application understands more of the original now than at the import. See what the schema would get. Your changes and all IDs stay." @click="emit('again')">Read the original again</button></p>
         <p v-if="originals.length && originals.every(o => o.there)" class="give"><button class="bordered" title="See what the import changed or lost, and what was changed since" @click="emit('compare')">Compare with the original</button></p>
         <p class="give"><button class="bordered" title="Make a new version from a newer file in another format. The IDs of what is the same stay." @click="emit('newer')">Import a newer version</button></p>
         <p class="give"><button class="bordered" title="Make a file in another format, without changing the project" @click="emit('export')">Export this schema</button></p>

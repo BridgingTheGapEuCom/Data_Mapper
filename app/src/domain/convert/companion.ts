@@ -79,6 +79,13 @@ const isWas = (d: Record<string, unknown>) => {
     && (d.entries === undefined || (isObject(d.entries) && isText(d.entries.id) && isList(d.entries.at, isText) && [d.entries.key, d.entries.value].every(x => isObject(x) && isText(x.id) && isList(x.at, isText) && isObject(x.was) && isType(x.was.type) && isWords(x.was.description))))
     && (d.options === undefined || (isObject(d.options) && Object.values(d.options).every(o => isList(o, isText))));
 };
+/** Nothing is missing that something else in the file leads to: a definition of a type, or a field or a kind of a rule. */
+function isWhole(imported: Companion['imported']): boolean {
+  const refs = (t: Type): string[] => 'ref' in t ? [t.ref.definition] : 'array' in t ? refs(t.array.items) : 'union' in t ? t.union.options.flatMap(o => refs(o.type)) : [], all = Object.values(imported), kinds = new Set(all.flatMap(({ was: { type: t } }) => t !== 'object' && 'union' in t ? t.union.options.map(o => o.id) : []));
+  return all.length > 0 && all.every(({ was: { type: t, composition = [] }, fields = {}, entries: e }) =>
+    [...t === 'object' ? [] : refs(t), ...Object.values(fields).flatMap(f => refs(f.was.type)), ...e ? [e.key, e.value].flatMap(p => refs(p.was.type)) : []].every(r => Object.hasOwn(imported, r))
+    && composition.every(c => 'cases' in c ? [c.by, ...c.only ?? [], ...c.cases.flatMap(x => [...x.elements ?? [], ...x.required ?? [], ...Object.keys(x.options ?? {})])].every(id => Object.hasOwn(fields, id)) && c.cases.every(x => Object.values(x.options ?? {}).every(o => kinds.has(o))) : c.options.flat().every(id => Object.hasOwn(fields, id))));
+}
 /** The companion file of a schema, or why it cannot be used. The checker says the same as a warning. */
 export function readCompanion(value: unknown, doc: UdmDocument): Companion | { problem: string } {
   const no = (problem: string) => ({ problem }), c = value as Companion;
@@ -88,7 +95,7 @@ export function readCompanion(value: unknown, doc: UdmDocument): Companion | { p
   if (value.sourceVersion === VERSIONS.plain ? reading !== undefined : !Number.isInteger(reading) || (reading as number) < 1 || (reading as number) > READING) return no('The original was read in a way that this application does not know');
   if (value.document !== doc.id || value.version !== doc.version) return no('The file with the links to the original belongs to another schema, or to another version of this one');
   const paths = [doc.source?.main, ...doc.source?.others ?? []];
-  if (!isList(value.files, f => isObject(f) && isText(f.path) && isText(f.sha256)) || !isObject(value.import) || !isMap(value.imported, isWas) || !Array.isArray(value.decisions ?? []) || !Array.isArray(value.changes ?? [])) return no('The file with the links to the original is damaged');
+  if (!isList(value.files, f => isObject(f) && isText(f.path) && isText(f.sha256)) || !isObject(value.import) || !isMap(value.imported, isWas) || (value.import.chosen !== undefined && !isList(value.import.chosen, isText)) || !isList(value.decisions ?? [], isObject) || !Array.isArray(value.changes ?? []) || !isWhole(c.imported)) return no('The file with the links to the original is damaged');
   if (c.files.length !== paths.length || c.files.some((f, i) => f.path !== paths[i])) return no('The file with the links is about other files than the originals of this schema');
   return c.decisions && c.changes ? c : { ...c, decisions: c.decisions ?? [], changes: c.changes ?? [] };
 }

@@ -336,6 +336,26 @@ An import also writes a file `….source.json` beside the schema. It says where 
 - If the file is missing, or if an original was changed, everything else still works. The reason is shown, and the checker has a warning.
 - **Connect with the original** is there for a schema without this file, such as one from before. It makes the import again and compares. Fields with the same name in the same place are connected. For the others, **Comes from…** says it. The schema itself stays as it is.
 
+### Read the original again
+
+The application understands more of a JSON Schema or OpenAPI file, or of an XSD, than earlier versions did. A schema that an earlier version imported stays as it is until you choose **Read the original again**, in **About this schema** or in the export. It opens a tab and changes nothing before **Apply**.
+
+| Part of the preview | What it shows |
+| --- | --- |
+| **To decide** | You changed something, and the new reading says something else about it. Or a mapping uses something whose structure would change. No answer is chosen for you |
+| **Mappings and integrations** | What the checker says about the schema and everything that uses it, only where it is different from before. No mapping is changed |
+| **New reading** | New fields, types, limits, rules between fields, and remarks |
+| **Your changes that stay** | They are still changes since the import, and the export writes them |
+| **Changes only from now on**, **No changes any more** | Where the schema and the original differ in another way than before |
+| **Decisions about the original** | Which ones stay, and which ones do not count any more, with the reason |
+| **Report** | What the import keeps and loses now, and what is new in it |
+
+- What was there keeps its ID. If it is not certain that two things are the same, they are not taken for the same.
+- Everything is one step, so one undo takes all of it back, also after saving.
+- The links to the original go into a new file, such as `order-2.source.json`. The old file stays in the folder. If saving is interrupted, the schema still has the links that belong to it.
+- It is not possible if an original is missing or was changed outside of the application. Then connect the schema with its original again, or import a newer version.
+- You do not have to do it. An older import can be edited, mapped and exported as before.
+
 ### Exporting
 
 **Export this schema**, in **About this schema**, opens a tab. **Save a copy** gives the result to the browser as a download. The project does not change.
@@ -354,7 +374,7 @@ An import also writes a file `….source.json` beside the schema. It says where 
 - A change inside of `oneOf` is only written if it is certain that messages of the other alternatives are not concerned. If not, it is a conflict or not possible. Removing all fields of an alternative removes the alternative.
 - For [several kinds](#several-kinds), a kind is changed, added or removed in the list of alternatives or types. In a list of types, a kind has no name of its own.
 - For [dynamic entries](#dynamic-entries), the rule for other names is changed. If the original has several different rules for names, they stay as they are, and only the fields with a name can be changed.
-- A schema that was imported with an older version is read as it was then. Formats, digits, examples and the like were not known then, so they cannot be written into its original.
+- A schema that was imported with an older version of the application is read as it was then. What was not known then cannot be written into its original. [Read the original again](#read-the-original-again) changes this.
 - Before you can save it, the result is read again and compared with your schema. What only the original says is compared with the original.
 
 **Deciding a conflict.** Below a conflict are the ways out that work for it. Each opens what it would do, and only **Apply** does it:

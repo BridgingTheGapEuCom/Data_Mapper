@@ -1,4 +1,6 @@
 import { choicesOf } from '../../src/domain/formats';
+import { updateOriginal } from '../../src/domain/convert/update';
+import { imported } from './updating';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -278,5 +280,41 @@ describe('a schema from before', () => {
     const c = companionOf(doc, [], { links: {}, definitions, import: { chosen: [] } }), text = companionText(c), start = performance.now();
     expect(changesSince(JSON.parse(text) as Companion, doc)).toEqual([]);
     expect(performance.now() - start).toBeLessThan(3000);
+  });
+});
+
+describe('a file with links that is damaged', () => {
+  const text = JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema', title: 'Pay', type: 'object', properties: { kind: { enum: ['card', 'iban'] }, amount: { type: 'number' }, to: { $ref: '#/$defs/Party' }, ref: { type: ['string', 'integer'] } }, if: { properties: { kind: { const: 'card' } }, required: ['kind'] }, then: { properties: { number: { type: 'string' } }, required: ['number'] }, $defs: { Party: { type: 'object', properties: { name: { type: 'string' } } } } }, null, 1);
+  const start = async () => (await imported([{ path: 'pay.json', bytes: bytes(text) }]))!;
+  type Raw = { imported: Record<string, { at: string[]; fields?: Record<string, { at: string[] }>; options?: Record<string, string[]> }>; files: unknown[]; import: { chosen: unknown }; decisions: unknown };
+  /** Everything that can go away or lead somewhere else, one at a time. */
+  function* damaged(c: Companion): Generator<[string, unknown]> {
+    const change = (f: (c: Raw) => void) => { const x = JSON.parse(companionText(c)) as Raw; f(x); return x; };
+    yield ['nothing imported', change(x => { x.imported = {}; })]; yield ['no files', change(x => { x.files = []; })]; yield ['other choices', change(x => { x.import.chosen = 'all'; })]; yield ['a decision that is nothing', change(x => { x.decisions = [null]; })];
+    for (const [id, d] of Object.entries(JSON.parse(companionText(c)).imported as Raw['imported'])) {
+      yield [`without ${id}`, change(x => { delete x.imported[id]; })]; yield [`${id} from nowhere`, change(x => { x.imported[id].at = []; })];
+      for (const f of Object.keys(d.fields ?? {})) { yield [`without ${f}`, change(x => { delete x.imported[id].fields![f]; })]; yield [`${f} from another place`, change(x => { x.imported[id].fields![f].at = ['0#/nowhere']; })]; }
+      for (const o of Object.keys(d.options ?? {})) yield [`without the place of ${o}`, change(x => { delete x.imported[id].options![o]; })];
+    }
+  }
+  test('is always noticed, and nothing is exported with it, with or without changes', async () => {
+    const i = await start(), id = i.doc.definitions.flatMap(d => 'object' in d.type ? d.type.object.elements : []).find(e => e.name === 'amount')!.id, without = structuredClone(i.doc);
+    for (const d of without.definitions) if ('object' in d.type) d.type.object.elements = d.type.object.elements.filter(e => e.id !== id);
+    let n = 0;
+    for (const doc of [i.doc, without]) for (const [what, value] of damaged(i.companion)) {
+      n++;
+      const c = readCompanion(value, doc);
+      if ('problem' in c) { expect(c.problem, what).toMatch(/links/); continue; }
+      const u = await updateOriginal({ doc, companion: c, files: i.files });
+      expect([what, u.files, Boolean(u.problem)]).toEqual([what, undefined, true]);
+    }
+    expect(n).toBeGreaterThan(40);
+  });
+  test('half of the file, or nothing of it, cannot be read', async () => {
+    const i = await start(), all = companionText(i.companion);
+    for (const part of ['', all.slice(0, 40), all.slice(0, all.length / 2), all.slice(0, -4)]) {
+      let value: unknown; try { value = JSON.parse(part); } catch { /* as the project reads it */ }
+      expect(readCompanion(value, i.doc)).toEqual({ problem: 'The file with the links to the original is missing, or cannot be read' });
+    }
   });
 });

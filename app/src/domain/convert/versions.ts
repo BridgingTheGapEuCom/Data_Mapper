@@ -106,17 +106,14 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
       if (!all) continue;
       if (list.length === 1 && all.length === 1) { if (link(list[0].id, all[0].id)) inside(list[0].type, all[0].type); } else { list.forEach(e => unclear.add(e.id)); all.forEach(e => unclearNew.add(e.id)); }
     }
-    // A kind has a name that somebody made. With another one, it is the same if its type is the only one of this sort.
-    const kinds = (s: Side, d: Definition, has: { has: (id: string) => boolean }) => objectOf(d)?.union === undefined ? new Map<string, Element[]>() : Map.groupBy(partsIn(d).filter(e => !has.has(e.id)), e => JSON.stringify([...said(s, e.type)].sort()));
-    const left = kinds(b, y, ids);
-    for (const [type, [e, ...more]] of kinds(a, x, found)) { const all = left.get(type); if (!more.length && all?.length === 1 && link(e.id, all[0].id)) { unclear.delete(e.id); unclearNew.delete(all[0].id); inside(e.type, all[0].type); } }
+    // A kind with another name could be the same, but nothing says so. The architect can.
   }
   for (const [name, list] of a.names) { const all = b.names.get(name); if (all && (list.length > 1 || all.length > 1)) { list.forEach(d => unclear.add(d.id)); all.forEach(d => unclearNew.add(d.id)); } }
 
   // ---- what is different ----
   function said(s: Side, t: Type, d?: Definition): Map<string, string> {
     const out = new Map<string, string>(), add = (k: string, v: unknown) => { if (v !== undefined) out.set(k, typeof v === 'string' ? v : JSON.stringify(v)); };
-    const limits = (x: Definition) => { if (x !== d) add('the description of its type', x.description); for (const c of x.constraints ?? []) add(c.kind, c.value); if (objectOf(x)?.union !== undefined) { add('choice', { types: 'one of several kinds', oneOf: 'exactly one of several kinds', anyOf: 'one or more of several kinds' }[objectOf(x)!.union!] ?? objectOf(x)!.union); return; } for (const c of objectOf(x)?.composition ?? []) for (const [k, text] of ruleTexts(c, i => fieldName(s, i))) add(out.has(k) ? `${k} ${[...out.keys()].filter(o => o.startsWith(k)).length + 1}` : k, text); };
+    const limits = (x: Definition) => { if (x !== d) add('the description of its type', x.description); for (const c of x.constraints ?? []) add(c.kind, c.value); if (objectOf(x)?.union !== undefined) { add('choice', { types: 'one of several kinds', oneOf: 'exactly one of several kinds', anyOf: 'one or more of several kinds' }[objectOf(x)!.union!] ?? objectOf(x)!.union); add('kinds', 'union' in x.type ? x.type.union.options.map(o => o.name).sort().join(', ') : undefined); return; } for (const c of objectOf(x)?.composition ?? []) for (const [k, text] of ruleTexts(c, i => fieldName(s, i))) add(out.has(k) ? `${k} ${[...out.keys()].filter(o => o.startsWith(k)).length + 1}` : k, text); };
     const { lists, entry, end } = s.chain(t), last = entry && !entry.name ? entry : undefined, words = entry?.name ? nameOf(s, entry) : last && 'ref' in last.type ? said(s, last.type).get('type')! : ((x: Type) => 'builtin' in x ? x.builtin : 'object' in x ? 'object' : 'union' in x ? 'several kinds' : 'missing definition')(last?.type ?? end);
     add('type', `${lists.map(() => 'list of ').join('')}${words}`);
     lists.forEach(l => { if (l.nulls) add('entries', 'can be null'); if (l.unique) add('twice', 'no'); add('minimum entries', l.min); add('maximum entries', l.max); if (l.definition && l.definition !== d) limits(l.definition); });
@@ -126,7 +123,7 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
   }
   function changes(was: Map<string, string>, is: Map<string, string>) {
     const cut = (v: string) => v.length > 80 ? `${v.slice(0, 80)}…` : v;
-    return [...new Set([...was.keys(), ...is.keys()])].filter(k => was.get(k) !== is.get(k)).map(k => k === 'twice' ? (is.has(k) ? 'no entry can be there twice now' : 'an entry can be there twice now') : !was.has(k) ? `${k} ${cut(is.get(k)!)} is new` : !is.has(k) ? `${k} ${cut(was.get(k)!)} is gone` : k === 'pattern' ? `pattern is written in another way: was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)} (this can still mean the same)` : k === 'type' ? `was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}` : `${k} was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}`);
+    return [...new Set([...was.keys(), ...is.keys()])].filter(k => was.get(k) !== is.get(k) && !(k === 'kinds' && was.has(k) && is.has(k))).map(k => k === 'kinds' ? is.has(k) ? `its kinds are ${cut(is.get(k)!)}` : `its kinds were ${cut(was.get(k)!)}` : k === 'twice' ? (is.has(k) ? 'no entry can be there twice now' : 'an entry can be there twice now') : !was.has(k) ? `${k} ${cut(is.get(k)!)} is new` : !is.has(k) ? `${k} ${cut(was.get(k)!)} is gone` : k === 'pattern' ? `pattern is written in another way: was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)} (this can still mean the same)` : k === 'type' ? `was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}` : `${k} was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}`);
   }
   const different: Comparison['different'] = [];
   let unchanged = 0;

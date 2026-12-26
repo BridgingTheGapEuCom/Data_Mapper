@@ -17,7 +17,7 @@ export type Kind = 'integration' | 'mapping' | 'schema' | 'payload';
 
 /** An open document. A mapping definition is a document of its own, although a file can hold several. */
 /** An import, an export and a comparison are tabs too, but not files of the project. Their path is that of the schema that they are about. */
-export interface Doc { id: string; kind: Kind | 'import' | 'export' | 'compare' | 'connect'; path: string; mapping?: string }
+export interface Doc { id: string; kind: Kind | 'import' | 'export' | 'compare' | 'connect' | 'again'; path: string; mapping?: string }
 
 export const docId = (kind: Doc['kind'], path: string, mapping?: string) => [kind, path, mapping].filter(Boolean).join(':');
 
@@ -61,6 +61,9 @@ function save(key: string, value: unknown) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* only a preference is lost */ }
 }
 
+/** The files that say where the fields of a schema come from. */
+const LINKS = /\.source\.json$/i;
+
 export function createSession(platform: Platform) {
   const layout = reactive(load<Layout>('btg:layout', { theme: 'system', connections: 'all', problems: false, properties: { open: true, width: 340 }, systems: { open: false, width: 260 }, sidebar: { open: true, width: 280, list: 'integration' } }));
   watch(layout, () => save('btg:layout', layout));
@@ -93,7 +96,7 @@ export function createSession(platform: Platform) {
     project.value = undefined;
     folder.value = next;
     const saved = load<Saved>(key(), { tabs: [], views: {} });
-    const tabs = saved.tabs.filter(d => d.kind !== 'import' && d.kind !== 'connect' && exists(opened, d)); // the files of an import are not remembered
+    const tabs = saved.tabs.filter(d => d.kind !== 'import' && d.kind !== 'connect' && d.kind !== 'again' && exists(opened, d)); // the files of an import are not remembered
     Object.assign(docs, { ...saved, tabs, active: tabs.some(d => d.id === saved.active) ? saved.active : tabs[0]?.id });
     project.value = opened;
     // The examples need no permission, so they can open by themselves next time.
@@ -205,7 +208,10 @@ export function createSession(platform: Platform) {
   const saveAll = () => attempt('Saving', async () => {
     const f = folder.value!;
     if (!f.write) return;
-    for (const path of unsaved.value) {
+    // What a schema names comes before the schema. So if this ends too early, no schema leads to a file that is not there,
+    // and the one in the folder still belongs to its own links.
+    const turn = (path: string) => contentOf(project.value!.files.get(path)) instanceof Uint8Array ? 0 : LINKS.test(path) ? 1 : 2;
+    for (const path of unsaved.value.toSorted((a, b) => turn(a) - turn(b))) {
       const original = contentOf(project.value!.files.get(path));
       if (original instanceof Uint8Array) {
         // Comes before the schema that names it. What is in the folder is never overwritten, not even after a question.
@@ -216,7 +222,9 @@ export function createSession(platform: Platform) {
       let expected = changes.value.get(path)!.saved as string | undefined;
       for (;;) {
         const text = project.value!.files.get(path)!.text!, result = await f.write(path, text, expected);
-        if (result.done) { setText(path, project.value!.files.get(path)!.text!, { saved: text }); break; }
+        // A new file with links is never the one that is there. The schema that names it is not written either.
+        if (!result.done && expected === undefined && LINKS.test(path) && result.found !== text) throw new Error(`${path} is in the folder already, and it is not overwritten. Nothing that belongs to it was saved. Undo the change, reload, and make it again.`);
+        if (result.done || (expected === undefined && LINKS.test(path))) { setText(path, project.value!.files.get(path)!.text!, { saved: text }); break; }
         const [mine, theirs] = ['Overwrite it with my version', 'Load it and lose my changes'];
         const answer = await ask(`${path} ${result.found === undefined ? 'is no longer in the folder' : expected === undefined ? 'is in the folder already' : 'was changed by something else since it was opened'}. It was not saved.`, mine, ...result.found === undefined ? [] : [theirs]);
         if (folder.value !== f || answer === undefined) return;
@@ -363,7 +371,7 @@ export function createSession(platform: Platform) {
   function titleOf(d: Doc) {
     const p = project.value;
     return (d.kind === 'integration' ? unitOf(d)?.integration?.doc.name : d.kind === 'mapping' ? mappingOf(d)?.mapping.name ?? d.mapping
-      : d.kind === 'import' && !d.path ? 'Import schema' : d.kind === 'export' || d.kind === 'import' || d.kind === 'compare' || d.kind === 'connect' ? `${{ export: 'Export', import: 'New version', compare: 'Original', connect: 'Connect' }[d.kind]}: ${p?.schemas.find(s => s.path === d.path)?.doc.name ?? fileName(d.path)}` : d.kind === 'schema' ? p?.schemas.find(s => s.path === d.path)?.doc.name : undefined) ?? fileName(d.path);
+      : d.kind === 'import' && !d.path ? 'Import schema' : d.kind === 'export' || d.kind === 'import' || d.kind === 'compare' || d.kind === 'connect' || d.kind === 'again' ? `${{ export: 'Export', import: 'New version', compare: 'Original', connect: 'Connect', again: 'Read again' }[d.kind]}: ${p?.schemas.find(s => s.path === d.path)?.doc.name ?? fileName(d.path)}` : d.kind === 'schema' ? p?.schemas.find(s => s.path === d.path)?.doc.name : undefined) ?? fileName(d.path);
   }
   /** The findings and progress of a document: all of an integration, or only one mapping. */
   function resultOf(d: Doc) {

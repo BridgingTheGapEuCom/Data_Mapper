@@ -1,5 +1,6 @@
 import { Text, words, type Change, type FileEdit } from './change';
 import { companionOf, companionText, type Companion, type Imported as Links } from './convert/companion';
+import { rewritten } from './convert/decide';
 import { sha256 } from './convert/sha256';
 import type { BmdlDocument, Definition, DefinitionRef, FileRef, Mapping, UdmDocument } from './formats';
 import { fileName, folderOf, join, LARGE_SCHEMA, originalsOf, relative, usesNew, type Project } from './project';
@@ -124,6 +125,19 @@ export function connectedSchema(project: Project, { path, format, originals, lin
 }
 
 /** A definition of a schema file. */
+/**
+ * The schema and its links after the original was read again. The links are a new file, and the old one stays. So the
+ * schema file is the only one that is replaced: before it is written, the old two belong together, and afterwards the new two.
+ */
+export function rereadSchema(project: Project, path: string, { doc, companion }: { doc: UdmDocument; companion: Companion }): Change {
+  const text = project.files.get(path)?.text, c = linksFile(project, path, companion);
+  if (text === undefined || !doc.source) return { refused: 'The schema is not there any more' };
+  if ('refused' in c) return c;
+  const next = rewritten(text, { ...doc, source: { ...doc.source, links: c.name } });
+  if (tooLarge(next)) return { refused: `The schema would have more than ${LARGE_SCHEMA / 1e6} MB` };
+  return { edit: { path, text: next, label: 'new reading of the original', also: [c.also] } };
+}
+
 export interface Typed { path: string; definition: string }
 export interface NewMapping { name: string; /** A mapping file that is there, or the path of a new one. */ file: string; output?: Typed; inputs: { name: string; type?: Typed }[] }
 /** A mapping without rules, in a new file or at the end of one that is there. "select" is its ID. */

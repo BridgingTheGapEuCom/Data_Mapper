@@ -1,7 +1,9 @@
 import { omissions } from './cells';
 import { mappingRelations } from './connections';
 import { IntegrationModel } from './integration';
-import { fileName, find, folderOf, mappingsOf, Schemas, type Project } from './project';
+import type { Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { checkUnit, fileName, find, folderOf, mappingsOf, Schemas, type Project } from './project';
+import { checkSchema } from './schema';
 
 // What uses a field or a definition of a schema outside of the schema: the rules that name it, the mappings that read or
 // make it, and the message parts that it describes. A copy of a whole object names the object, and not the fields inside.
@@ -28,6 +30,22 @@ export function usedIn(project: Project, path: string): Map<string, SchemaUser[]
     if (unit.integration && own(unit.integration.doc.schemas, unit.folder)) for (const part of unit.integration.doc.systems.flatMap(s => s.interfaces ?? []).flatMap(f => f.messages).flatMap(m => m.parts ?? [])) if (part.schema?.document === doc.id) add(part.schema.definition, by);
   }
   return new Map([...out].map(([id, by]) => [id, [...by]]));
+}
+/** What the checker says about a schema and everything that uses it, before and after a change of it. */
+export interface Consequence { finding: Finding; name: string; path: string; mapping?: string }
+export function consequences(project: Project, next: Project, path: string): { added: Consequence[]; gone: Consequence[] } {
+  const all = (p: Project) => {
+    const id = p.schemas.find(s => s.path === path)?.doc.id, out = new Map<string, Consequence>(), add = (c: Consequence) => out.set([c.path, c.mapping, c.finding.severity, c.finding.rule, c.finding.message].join('\n'), c);
+    for (const finding of checkSchema(p, path)) add({ finding, path, name: p.schemas.find(s => s.path === path)?.doc.name ?? fileName(path) });
+    for (const unit of p.units) {
+      const uses = (refs: { document: string; version: string; path?: string }[], folder: string) => refs.some(r => r.document === id && find(r, folder, p.schemas)[0]?.path === path), mappings = mappingsOf(unit);
+      if (!mappings.some(m => uses(m.mapping.schemas, folderOf(m.path))) && !(unit.integration && uses(unit.integration.doc.schemas, unit.folder))) continue;
+      for (const finding of checkUnit(p, unit)) { const m = mappings.find(m => m.mapping.id === finding.at.mapping); add({ finding, path: m?.path ?? unit.integration?.path ?? unit.folder, mapping: m?.mapping.id, name: m ? m.mapping.name ?? m.mapping.id : unit.integration?.doc.name ?? fileName(unit.folder) }); }
+    }
+    return out;
+  };
+  const [before, after] = [project, next].map(all), without = (a: Map<string, Consequence>, b: Map<string, Consequence>) => [...a].filter(([k]) => !b.has(k)).map(([, c]) => c);
+  return { added: without(after, before), gone: without(before, after) };
 }
 export function schemaUsers(project: Project, path: string, id: string): SchemaUser[] {
   const doc = project.schemas.find(s => s.path === path)?.doc, out = new Map<string, SchemaUser>();

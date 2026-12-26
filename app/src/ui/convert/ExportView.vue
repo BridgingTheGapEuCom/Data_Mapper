@@ -3,6 +3,7 @@
 // the two never takes the place of the other: what is not possible is said.
 import { computed, nextTick, ref, useTemplateRef, onMounted, watch } from 'vue';
 import { companionText } from '../../domain/convert/companion';
+import { older } from '../../domain/convert/reread';
 import { optionText, resolved, rewritten, undone } from '../../domain/convert/decide';
 import type { Option } from '../../domain/convert/update';
 import { readable } from '../../domain/convert/bytes';
@@ -157,7 +158,7 @@ function save() {
           <h2 ref="heading" tabindex="-1">{{ waiting.length ? [changesText(waiting), ...groups.map(g => `${g.rows.length.toLocaleString('en')} ${g.title.toLowerCase()}`)].join(' · ') : 'Nothing is changed' }}</h2>
           <p v-if="!waiting.length">{{ files.length === 1 ? 'The file is the original' : 'The files are the originals' }}, byte for byte.</p>
           <template v-else>
-            <p v-if="!update.busy.value && update.answer.value?.problem" class="warn">{{ update.answer.value.problem }}</p>
+            <p v-if="!update.busy.value && update.answer.value?.problem" class="warn">{{ update.answer.value.problem }} <button class="bordered" @click="session.openDoc('connect', doc.path)">Connect with the original</button></p>
             <p v-if="!update.busy.value && update.answer.value && !ready">No file is made while one of the changes cannot be written. Take it back or change it in the schema, or choose "Another format".{{ update.answer.value.unfinished ? ' There was no time to try out what could be done about all of them.' : '' }}</p>
             <p v-if="ready" class="muted">The result was read again, and it gives this schema. What only the original says was compared too: {{ (update.answer.value?.facts ?? 0).toLocaleString('en') }} rules, remarks and extensions are as they were, except for what is listed here.</p>
             <details v-for="g in groups" :key="g.state" :open="g.state !== 'updated' || g.rows.length <= 20 || undefined"><summary><Icon name="chevron" /><strong :class="{ [g.state]: true }">{{ g.title }}: {{ g.rows.length.toLocaleString('en') }}</strong><span class="muted">{{ g.about }}</span></summary>
@@ -179,6 +180,7 @@ function save() {
               </li><li v-if="g.rows.length > 200" class="muted">and {{ (g.rows.length - 200).toLocaleString('en') }} more</li></ul>
             </details>
           </template>
+          <p v-if="older(link.companion)">This schema was imported with an earlier version of the application, and its original is still read as it was then. <button class="link" @click="session.openDoc('again', doc.path)">Read the original again</button> to write more kinds of changes into it.</p>
           <DecisionList :companion="link.companion" :path="doc.path" @back="back" />
           <p v-if="onlyUdm" class="muted">{{ onlyUdm.toLocaleString('en') }} {{ onlyUdm === 1 ? 'change is' : 'changes are' }} only in UDM, such as "sensitive". No other format has {{ onlyUdm === 1 ? 'it' : 'them' }}, so the file does not contain {{ onlyUdm === 1 ? 'it' : 'them' }}.</p>
         </template>

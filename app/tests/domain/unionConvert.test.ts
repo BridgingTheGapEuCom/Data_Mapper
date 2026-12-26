@@ -107,8 +107,8 @@ describe('between two versions', () => {
   test('the order of the kinds does not matter', () => {
     expect(compare(doc('o', 'oneOf', [['string', s], ['number', n]]), doc('n', 'oneOf', [['number', n], ['string', s]]))).toEqual({ ids: ['o:number', 'o:string'], gone: [], added: [], different: '' });
   });
-  test('a kind with a new name is found by its type', () => {
-    expect(compare(doc('o', 'oneOf', [['string', s], ['number', n]]), doc('n', 'oneOf', [['Words', s], ['number', n]]))).toMatchObject({ ids: ['o:string', 'o:number'], gone: [], added: [] });
+  test('a kind with a new name is not guessed from its type, also if it is the only one', () => {
+    expect(compare(doc('o', 'oneOf', [['string', s], ['number', n]]), doc('n', 'oneOf', [['Words', s], ['number', n]]))).toMatchObject({ ids: ['n:Words', 'o:number'], gone: ['R / f / (as string)'], added: ['R / f / (as Words)'] });
   });
   test('two that could both be meant are not guessed', () => {
     const c = compare(doc('o', 'oneOf', [['one', s], ['two', s]]), doc('n', 'oneOf', [['three', s], ['four', s]]));

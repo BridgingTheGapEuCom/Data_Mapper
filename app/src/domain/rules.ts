@@ -29,7 +29,7 @@ export const leftOf = (rules: Composition[] | undefined, there: { has: (id: stri
 export const valuesText = (values: unknown[]) => { const all = values.map(v => typeof v === 'string' ? v : JSON.stringify(v)); return all.length > 1 ? `${all.slice(0, -1).join(', ')} or ${all.at(-1)}` : all[0] ?? ''; };
 /** A rule in words, with the names of the fields: for each value by itself, or as one text. The order of what it lists does not matter. */
 export function ruleTexts(c: Composition, name: (id: string) => string): [string, string][] {
-  if (isWhen(c)) return [...c.only?.length ? [[`what is there only in its cases of ${name(c.by)}`, c.only.map(name).sort().join(', ')] as [string, string]] : [], ...c.cases.flatMap(x => {
+  if (isWhen(c)) return [...c.only?.length ? [[`what must not be there outside of its cases of ${name(c.by)}:`, c.only.map(name).sort().join(', ')] as [string, string]] : [], ...c.cases.flatMap(x => {
     const required = x.required ?? [], there = x.elements ?? [], text = [
       ...required.map(i => `${name(i)} is ${there.includes(i) ? 'described and required' : 'required'}`), ...there.filter(i => !required.includes(i)).map(i => `${name(i)} is described`), ...Object.entries(x.options ?? {}).map(([f, o]) => `${name(f)} is "${name(o)}"`),
     ].sort().join(', ');

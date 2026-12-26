@@ -211,3 +211,43 @@ describe('in the project', () => {
     expect([nextVersion(p('1.0', '1.1'), { id: 'a', version: '1.0', definitions: [] }), nextVersion(p('x'), { id: 'a', version: 'x', definitions: [] }), nextVersion(p('9'), { id: 'a', version: '9', definitions: [] })]).toEqual(['1.2', 'x.1', '10']);
   });
 });
+
+describe('rules, kinds of a value, dynamic entries and lists are compared', () => {
+  const S: Type = { builtin: 'string' }, field = (n: string, type: Type = S): Element => ({ id: `el_${n}`, name: n, role: 'property', required: false, nullable: false, type });
+  type Body = { composition?: object[]; entries?: object };
+  const doc = (body: Body = {}, change: (d: Definition[]) => void = () => {}): Definition[] => {
+    const all = [{ id: 'def_p', name: 'Pay', type: { object: { elements: [field('kind'), field('number'), field('bic'), field('tags', { ref: { definition: 'def_l' } }), field('ref', { ref: { definition: 'def_u' } })], ...body } } }, { id: 'def_l', type: { array: { items: S } } },
+      { id: 'def_u', type: { union: { kind: 'types', options: [{ id: 'opt_s', name: 'string', type: S }, { id: 'opt_i', name: 'integer', type: { builtin: 'integer' } }] } } }] as Definition[];
+    change(all);
+    return structuredClone(all);
+  };
+  const N = ['el_number'], B = ['el_bic'], entries = { id: 'el_e', key: { id: 'el_k', type: S }, value: { id: 'el_v', type: S, nullable: false } };
+  const when = (cases: object[], only?: string[], by = 'el_kind'): Body => ({ composition: [{ kind: 'when', by, ...only && { only }, cases }] }), card = (more: object = {}) => ({ values: ['card'], elements: N, ...more }), group = (kind: string, ...options: string[][]): Body => ({ composition: [{ kind, required: true, options }] });
+  const union = (d: Definition[]) => (d[2].type as { union: { kind: string; options: { id: string; name: string; type: Type }[] } }).union, list = (d: Definition[]) => (d[1].type as { array: Record<string, unknown> }).array;
+  const more = (d: Definition[]) => { union(d).options.push({ id: 'opt_b', name: 'boolean', type: { builtin: 'boolean' } }); };
+  type Case = [string, Definition[], Definition[], { different?: string[]; gone?: string[]; added?: string[] }];
+  test.each<Case>([
+    ['described, and now required', doc(when([card()])), doc(when([card({ required: N })])), { different: ['Pay the rule for kind = card was number is described, is number is described and required'] }],
+    ['required, and now only described', doc(when([card({ required: N })])), doc(when([card()])), { different: ['Pay the rule for kind = card was number is described and required, is number is described'] }],
+    ['forbidden elsewhere', doc(when([card()])), doc(when([card()], N)), { different: ['Pay what must not be there outside of its cases of kind: number is new'] }],
+    ['allowed elsewhere again', doc(when([card()], N)), doc(when([card()])), { different: ['Pay what must not be there outside of its cases of kind: number is gone'] }],
+    ['one more value', doc(when([card()])), doc(when([card(), { values: ['iban'], elements: B }])), { different: ['Pay the rule for kind = iban bic is described is new'] }],
+    ['two values in one case, or in two', doc(when([{ values: ['a', 'b'], elements: N }])), doc(when([{ values: ['b'], elements: N }, { values: ['a'], elements: N }])), {}],
+    ['another field decides', doc(when([card()])), doc(when([card()], undefined, 'el_bic')), { different: ['Pay the rule for kind = card number is described is gone; the rule for bic = card number is described is new'] }],
+    ['another kind of a value in a case', doc(when([{ values: ['card'], options: { el_ref: 'opt_s' } }])), doc(when([{ values: ['card'], options: { el_ref: 'opt_i' } }])), { different: ['Pay the rule for kind = card was ref is "(as string)", is ref is "(as integer)"'] }],
+    ['exactly one, and now at least one', doc(group('oneOf', N, B)), doc(group('anyOf', N, B)), { different: ['Pay oneOf one of bic, number is gone; anyOf at least one of bic, number is new'] }],
+    ['dynamic entries are new', doc(), doc({ entries }), { added: ['Pay / (dynamic entries)'] }],
+    ['dynamic entries are gone', doc({ entries }), doc(), { gone: ['Pay / (dynamic entries)', 'Pay / (name)', 'Pay / (value)'] }],
+    ['the value of dynamic entries', doc({ entries }), doc({ entries: { ...entries, value: { ...entries.value, nullable: true, type: { builtin: 'integer' } } } }), { different: ['Pay / (value) can be null now; was string, is integer'] }],
+    ['one more kind', doc(), doc({}, more), { added: ['Pay / ref / (as boolean)'] }],
+    ['one kind less', doc({}, more), doc(), { gone: ['Pay / ref / (as boolean)'] }],
+    ['a kind with another name is not taken for a new name', doc(), doc({}, d => { Object.assign(union(d).options[1], { id: 'opt_n', name: 'number' }); }), { gone: ['Pay / ref / (as integer)'], added: ['Pay / ref / (as number)'] }],
+    ['the type of a kind', doc(), doc({}, d => { union(d).options[1].type = { builtin: 'decimal' }; }), { different: ['Pay / ref / (as integer) was integer, is decimal'] }],
+    ['how many kinds can fit', doc(), doc({}, d => { union(d).kind = 'anyOf'; }), { different: ['Pay / ref choice was one of several kinds, is one or more of several kinds'] }],
+    ['one type, and now several', doc({}, d => { (d[0].type as { object: { elements: Element[] } }).object.elements[4].type = S; d.pop(); }), doc(), { different: ['Pay / ref was string, is several kinds; choice one of several kinds is new; its kinds are integer, string'] }],
+    ['null in a list, and nothing twice', doc(), doc({}, d => { Object.assign(list(d), { nullableItems: true, uniqueItems: true }); }), { different: ['Pay / tags entries can be null is new; no entry can be there twice now'] }],
+  ])('%s', (_, old, next, { different = [], gone = [], added = [] }) => {
+    expect(say(compareVersions(old, withIds(next, id => `n_${id}`)))).toEqual({ gone, added, unclear: [], different });
+    expect(say(compareVersions(old, old))).toEqual({ gone: [], added: [], unclear: [], different: [] });
+  });
+});

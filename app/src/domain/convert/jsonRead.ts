@@ -1246,8 +1246,10 @@ export class Reader {
     const out: Entries = { id, key: { id: key, type: { builtin: 'string' } }, value: { id: value, type: { builtin: 'any' }, nullable: false } };
     this.report.field(); this.report.preserved++;
     this.origins.link(id, places); this.origins.link(value, places); this.origins.link(key, f.names ? placesOf([f.names]) : places);
+    // A field with the same rule and a description of its own says nothing else.
+    const bare = (p: Part): Part => { if (this.reading < 6 || !isObject(p.schema)) return p; const { description: _, title: _t, examples: _e, default: _d, ...schema } = p.schema; return { ...p, schema }; };
     for (const e of elements) {
-      const d = all.find(d => d.applies(e.name) && says(this.rules(d.part)) && !f.properties.get(e.name)!.some(p => this.alike(p, d.part)));
+      const d = all.find(d => d.applies(e.name) && says(this.rules(d.part)) && !f.properties.get(e.name)!.some(p => this.alike(bare(p), bare(d.part))));
       if (d) this.report.note({ outcome: 'approximated', code: 'rule-on-field', text: `${d.pattern === undefined ? 'Another part of the source has a rule for all fields that it does not name' : `The source also has a rule for all names that fit "${d.pattern}"`}, so it holds for this field too. UDM does not keep it for the field.`, significant: true, ...this.at(d.part, `${w.label} / ${e.name}`, udm(e.id)) });
     }
     // ---- the names ----
