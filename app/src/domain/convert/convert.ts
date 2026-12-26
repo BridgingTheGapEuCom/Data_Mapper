@@ -56,8 +56,11 @@ function identify(definitions: Definition[], notes: Note[], used: string[], oper
   // A value belongs to its field, and also to its definition if it has one.
   const owned: Owners = new Map();
   for (const [holder, all] of owners) {
-    const [base, ...items] = holder.split(ITEM), field = ids.get(base.replace(/^def /, 'el ')) ?? ids.get(base), own = ids.get(holder);
-    if (field) owned.set(field + ' item'.repeat(items.length), all);
+    // Only the lists at the end of it: a field inside of the entries of a list is a value of its own.
+    let base = holder, items = 0;
+    while (base.endsWith(ITEM)) { base = base.slice(0, -ITEM.length); items++; }
+    const field = ids.get(base.replace(/^def /, 'el ')) ?? ids.get(base), own = ids.get(holder);
+    if (field) owned.set(field + ' item'.repeat(items), all);
     if (own) owned.set(own, all);
   }
   return { definitions: withIds(definitions, at), links, owners: owned };

@@ -11,7 +11,7 @@ import type { Sources } from './sources';
 export type How = 'rule' | 'alternative' | 'condition' | 'foreign';
 const HOW: How[] = ['rule', 'alternative', 'condition', 'foreign'];
 const worse = (a: How, b: How) => HOW[Math.max(HOW.indexOf(a), HOW.indexOf(b))];
-export interface Spot { file: string; pointer: string; how: How; /** It is inside of an alternative: if this gets less strict, another one can fit too. */ one?: 'oneOf' | 'anyOf' }
+export interface Spot { file: string; pointer: string; how: How }
 export const spotKey = (s: { file: string; pointer: string }) => `${s.file}#${s.pointer}`;
 
 /** A type without the definitions that have no name: they are only a way to write it. */
@@ -40,6 +40,8 @@ export class Reach {
   private readonly spots = new Map<string, Map<string, Spot>>();
   private readonly users = new Map<string, Set<string>>();
   readonly references: Reference[] = [];
+  /** From a value to the one that it is a part of. */
+  private readonly around = new Map<string, string>();
   /** What is used by something that was not imported, with the name of it. */
   private readonly outside = new Map<string, { pointer: string; by: string }[]>();
   constructor(private readonly sources: Sources, definitions: Definition[], readonly owners: Owners, private readonly home: (id: string) => { file: string; pointer: string } | undefined, private readonly picked: Record<string, number>) {
@@ -47,8 +49,8 @@ export class Reach {
     const shape = (value: string, s: Shape) => {
       if (this.shapes.has(value)) return;
       this.shapes.set(value, s);
-      if (s.form === 'list') shape(`${value} item`, shapeOf(all, s.items));
-      if (s.object && 'object' in s.object.type) for (const e of s.object.type.object.elements) shape(e.id, shapeOf(all, e.type));
+      if (s.form === 'list') { this.around.set(`${value} item`, value); shape(`${value} item`, shapeOf(all, s.items)); }
+      if (s.object && 'object' in s.object.type) for (const e of s.object.type.object.elements) { this.around.set(e.id, value); shape(e.id, shapeOf(all, e.type)); }
     };
     for (const d of definitions) if (d.name) shape(d.id, shapeOf(all, undefined, d));
     this.follow();
@@ -69,28 +71,27 @@ export class Reach {
 
   private follow() {
     const open: [string, Spot][] = [];
-    const add = (value: string, file: string, pointer: string, how: How, one?: Spot['one']) => {
-      const spot: Spot = { file, pointer, how, one }, key = spotKey(spot), there = this.spots.get(value) ?? new Map<string, Spot>(), old = there.get(key);
-      // It can also be found again inside of an alternative.
-      if (old) { if (one && old.one !== one && old.one !== 'oneOf') { old.one = one; open.push([value, old]); } return; }
+    const add = (value: string, file: string, pointer: string, how: How) => {
+      const spot: Spot = { file, pointer, how }, key = spotKey(spot), there = this.spots.get(value) ?? new Map<string, Spot>();
+      if (there.has(key)) return;
       this.spots.set(value, there.set(key, spot));
       this.users.set(key, (this.users.get(key) ?? new Set()).add(value));
       open.push([value, spot]);
     };
     for (const [value, all] of this.owners) if (this.shapes.has(value)) for (const o of all) add(value, o.file, o.pointer, o.other ? 'alternative' : 'rule');
     for (let x = open.shift(); x; x = open.shift()) {
-      const [value, spot] = x, s = this.rules(spot), shape = this.shapes.get(value)!, { file, pointer, how, one } = spot, here = (rest: string, h: How = 'rule', v = value, o = one) => add(v, file, pointer + rest, worse(how, h), o);
+      const [value, spot] = x, s = this.rules(spot), shape = this.shapes.get(value)!, { file, pointer, how } = spot, here = (rest: string, h: How = 'rule', v = value) => add(v, file, pointer + rest, worse(how, h));
       const list = (k: string) => Array.isArray(s[k]) ? s[k] as unknown[] : [], map = (k: string) => isObject(s[k]) ? Object.keys(s[k]) : [];
       list('allOf').forEach((_, i) => here(`/allOf/${i}`));
       for (const k of ['oneOf', 'anyOf']) {
         const pick = this.picked[`${file}#${pointer}/${k}`], left = list(k).map((o, i) => ({ o, i })).filter(({ o }) => !isNull(o));
-        list(k).forEach((o, i) => here(`/${k}/${i}`, isNull(o) || left.length === 1 ? 'rule' : pick === undefined ? 'alternative' : left[pick]?.i === i ? 'rule' : 'foreign', value, left.length < 2 || one === 'oneOf' ? one : k as Spot['one']));
+        list(k).forEach((o, i) => here(`/${k}/${i}`, isNull(o) || left.length === 1 ? 'rule' : pick === undefined ? 'alternative' : left[pick]?.i === i ? 'rule' : 'foreign'));
       }
       for (const k of ['not', 'if', 'then', 'else']) if (k in s) here(`/${k}`, 'condition');
       for (const k of ['dependentSchemas', 'dependencies']) for (const n of map(k)) if (!Array.isArray((s[k] as Record<string, unknown>)[n])) here(`/${k}${step(n)}`, 'condition');
       const to = this.real(value), at = to === value ? undefined : this.home(to);
-      for (const k of REFERENCES) if (typeof s[k] === 'string') { const t = this.target(spot, k, s[k]); if (t && !(at && spotKey(at) === spotKey(t))) add(value, t.file, t.pointer, how, one); }
-      if (to !== value && this.shapes.has(to)) add(to, file, pointer, how, one);
+      for (const k of REFERENCES) if (typeof s[k] === 'string') { const t = this.target(spot, k, s[k]); if (t && !(at && spotKey(at) === spotKey(t))) add(value, t.file, t.pointer, how); }
+      if (to !== value && this.shapes.has(to)) add(to, file, pointer, how);
       if (shape.object && 'object' in shape.object.type) for (const e of shape.object.type.object.elements) {
         const own = isObject(s.properties) && Object.hasOwn(s.properties, e.name), patterns = map('patternProperties').filter(p => matches(p, e.name));
         if (own) here(`/properties${step(e.name)}`, 'rule', e.id);
@@ -109,6 +110,14 @@ export class Reach {
   /** The other things of UDM that come from the same place. */
   shared(spot: { file: string; pointer: string }, value: string): string[] {
     return [...this.users.get(spotKey(spot)) ?? []].filter(v => v !== value && this.real(value) !== v && this.real(v) !== value);
+  }
+
+  /** The reference through which only this value, or what is around it, gets to a place that others use too. */
+  site(value: string, spot: { file: string; pointer: string }): Reference | undefined {
+    const mine = new Set<string>();
+    for (let v: string | undefined = value; v !== undefined && !mine.has(v); v = this.around.get(v)) mine.add(v);
+    return this.references.find(r => r.key === '$ref' && r.target?.file === spot.file && (spot.pointer === r.target.pointer || spot.pointer.startsWith(`${r.target.pointer}/`)) && this.usedOutside({ file: r.file, pointer: r.at }) === undefined
+      && (this.users.get(`${r.file}#${r.at}`)?.size ?? 0) > 0 && [...this.users.get(`${r.file}#${r.at}`)!].every(v => mine.has(v)));
   }
 
   private refer() {

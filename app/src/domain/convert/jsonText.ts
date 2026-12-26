@@ -5,7 +5,7 @@ import { isObject, steps } from './read';
 // first and written once, so every pointer means a place in the original, whatever else is changed.
 
 /** Two changes want something different at one place. */
-export class Clash extends Error { constructor(readonly pointer: string) { super(`Two different changes at ${pointer || 'the start of the file'}`); } }
+export class Clash extends Error { constructor(readonly pointer: string, /** If it is something else than that. */ readonly why?: string) { super(why ?? `Two different changes at ${pointer || 'the start of the file'}`); } }
 /** Something new: a value, or text that is taken from the file with what it says. */
 export type Content = { value: unknown; raw?: string };
 /** One entry of an object or a list, in the new order. "node" is there for one of the original. */
@@ -17,6 +17,8 @@ const end = (n: Node) => n.offset + n.length;
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 type Edit = { from: number; to: number; text: string };
+/** Both ways of writing a file are changed with the same functions. */
+export type Text = Pick<JsonText, 'replace' | 'rename' | 'remove' | 'insert' | 'write'>;
 export class JsonText {
   private readonly root: Node;
   private readonly boxes = new Map<Node, Box>();

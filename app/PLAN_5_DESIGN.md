@@ -1,6 +1,6 @@
 # Import and export of schemas: design
 
-**This document has two parts.** Part 1 is the conversion between formats, which is built. [Part 2](#part-2-keeping-the-original) is the new direction: an export in the format of the original keeps what UDM cannot say. Its approach is approved. [Phase A](#what-phase-a-has) is built and approved. [The first part of phase B](#what-phase-b-has) is built and waits for its review. The other phases are not built.
+**This document has two parts.** Part 1 is the conversion between formats, which is built. [Part 2](#part-2-keeping-the-original) is the new direction: an export in the format of the original keeps what UDM cannot say. Its approach is approved. [Phase A](#what-phase-a-has) is built and approved. [Phase B](#what-phase-b-has) is built and approved. The other phases are not built.
 
 **Status of part 1:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). All phases are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has), [what phase 3 has](#what-phase-3-has), [what phase 4 has](#what-phase-4-has) and [what phase 5 has](#what-phase-5-has).
 
@@ -744,7 +744,7 @@ All seven were approved on 2026-12-25.
 
 # Part 2: keeping the original
 
-**Status:** the approach was approved on 2026-12-25, with clarifications, which are worked in. Phase A and the first part of phase B are built. Part 1 describes what is built, and stays valid for conversions between formats.
+**Status:** the approach was approved on 2026-12-25, with clarifications, which are worked in. Phases A and B are built. Part 1 describes what is built, and stays valid for conversions between formats.
 
 ## 15. The new goal
 
@@ -972,7 +972,7 @@ A property that has the same meaning in UDM is never in this list. So one fact i
 | **Preserved** | Not touched. Only counted | Nothing |
 | **Updated** | The source was changed as wanted. Consequences are named | Nothing. A significant consequence needs the [one confirmation](#one-confirmation) |
 | **Conflict** | The change and a rule of the source do not fit together | Decides |
-| **Unsupported** | The format, or this application, cannot write the change into the source | Undoes it, or exports without it. The second is a decision too, and is recorded |
+| **Unsupported** | The format, or this application, cannot write the change into the source | Undoes it, or changes it. It is never left out of an export |
 
 Neither side ever wins by itself. A conflict never prevents editing or saving. It only prevents the export of the updated original.
 
@@ -1322,16 +1322,19 @@ Phase A was approved on 2026-12-25, with these additions.
 
 ### What phase B has
 
-**The first part is built:** changes in UDM are written into the original JSON Schema, and what cannot be written is refused with its reason. **Not built yet:** decisions, which means that a conflict is solved from the report.
+**Built:** changes in UDM are written into the original JSON Schema, as JSON or YAML. What cannot be written safely is refused with its reason, or decided by the architect. Approved on 2026-12-26, after a [last check](#the-last-check-of-phase-b).
 
 | Part | What it does | Where |
 | --- | --- | --- |
-| Changes in the text | Small changes at exact places. The rest of the text is not touched | `jsonText.ts` |
+| Changes in the text | Small changes at exact places. The rest of the text is not touched | `jsonText.ts`, `yamlText.ts` |
 | Who owns a fact | Noted by the import while it reads. Not stored | `jsonRead.ts` |
 | What else depends on it | Everything that says something about a value: conditions, alternatives, other users, references | `jsonReach.ts` |
-| Plan | Each change becomes a change in the original, or gets a reason | `jsonUpdate.ts` |
-| Check | The result is read again before it can be saved | `update.ts` |
-| Export tab | "Only what changed", and a report with Conflict, Not possible and Updated, each with file and line | `ExportView.vue` |
+| Plan | Each change becomes a change in the original, or gets a reason. The same plan for JSON and YAML | `jsonUpdate.ts` |
+| Meaning of what is around it | Whether alternatives and conditions still mean the same for everything else | `jsonEffects.ts` |
+| What only the original says | Whether all of it is still there | `jsonKept.ts` |
+| Decisions | What can be decided, and what it does to UDM | `decide.ts` |
+| Steps and checks | A copy for one use, the plan, the result, all checks, and trying out the decisions | `update.ts` |
+| Export tab | Conflict, Not possible, Updated, the decisions with their consequences | `ExportView.vue`, `DecisionList.vue` |
 
 **What can be written**
 
@@ -1340,48 +1343,178 @@ Phase A was approved on 2026-12-25, with these additions.
 | Rename a field | Its name, and `required`, `dependentRequired`, `dependentSchemas`, conditions and references that name it |
 | Add, remove a field | With everything in it. A new one comes after the field that it follows in UDM |
 | Type, required, null, limits, allowed values, description, default | At the place that says it. If several say it, at all that stand against the new value |
+| A limit for one use of a definition | Beside the reference, or with `allOf` in drafts 4 to 7. If the result is imported again, this field gets a type of its own with all limits. The report says so |
 | Rename, add, remove a definition | With all references, in all files |
 | Give a definition a name | It moves to the reusable ones, with everything that UDM does not know |
+| A change inside of `oneOf` or `anyOf` | Only if the next table allows it |
 
-**What is refused**
+**Alternatives and conditions**
 
 | Case | Outcome |
 | --- | --- |
-| The same place is used by something else, which would change as well | Conflict, with the names |
-| A rule only makes sense for the old type, such as `multipleOf` for a text | Conflict |
-| A name fits `patternProperties`, or there is a rule for names | Conflict |
-| A condition or another rule names a field that goes | Conflict |
-| An alternative of `oneOf` or `anyOf` requires a field that goes, or that gets optional | Conflict |
-| The result could not be imported any more, such as a minimum above the maximum | Conflict |
-| `float`, attributes, and which fields belong together ("one of several") | Not possible |
-| A limit for only one use of a definition; a definition that loses its name | Not possible yet |
-| Any change in a YAML file | Not possible yet, it comes with OpenAPI |
+| Only a name, a description or a default changes | Written |
+| No message can fit two alternatives, before **and** after. Shown by a field with other values, other types, other limits, or a field that one requires and the other forbids | Written |
+| The same change in all alternatives | Written |
+| Anything else in `oneOf` | **Conflict.** It cannot be shown that other messages are not concerned. There is no note any more that asks the architect to check it |
+| An alternative of `anyOf` gets less strict | Written, because messages of the others still fit. But not if it loses a name that it requires |
+| `if`, `not`, `contains` or `propertyNames` depends on what changes, also behind a reference | Conflict |
+
+What cannot be shown counts as not certain. So there are conflicts that are none, for example if two patterns exclude each other.
+
+**Decisions**
+
+| Decision | When it is offered | What it does |
+| --- | --- | --- |
+| **Take the rule out** | A rule of the original only makes sense for the old type, or a list of dependent names contains the field | Only this rule goes. It is named with its value |
+| **Change it for everything** | A shared place | The other fields change in UDM too, in the same step. Users that were not imported are named |
+| **A copy for this use** | A shared place, with one reference that only this use has | The reference is replaced by a copy. Not if the type contains itself, or has an address, an anchor or relative references of its own |
+| **Undo this change** | If exactly this change can be taken back | An ordinary change in UDM. Nothing is recorded |
+
+- **Tried before it is offered.** Each one is carried out with only this change, with all checks of an export. If that fails, it is not offered. If another question follows, it says so.
+- **Shown before it happens:** what goes, what changes in UDM too, and the lines of the original. Then **Apply** or **Cancel**.
+- **Recorded** in `decisions` of the companion file, with a checksum of the field. If the field changes again, the decision does not count any more, and the question comes again.
+- **Listed** in "About this schema" and in the report. Each can be taken back there. Taking back a decision does not take back the fields that have followed; undo does both.
+- "Export without this change" is not offered. A refused change stays blocked.
+
+**YAML**
+
+- Comments, quotes, the way of writing, anchors and aliases stay.
+- One text can stand for several fields: an anchor with aliases, or `<<`. It is only changed if all of these fields have the same change. If not, it is a conflict with the name of the anchor.
+- What would lose a comment, or take away an anchor that something else uses, is a conflict.
+
+**What is not possible, and why**
+
+*Unsupported by design.* UDM or JSON Schema cannot say it, or nobody can know what is meant. More work on the application would not change this.
+
+| Case | Why |
+| --- | --- |
+| Which fields belong together ("one of several") | Several ways of writing it are right, and the original can have rules around it |
+| A definition loses its name | Its places would each need a copy, which nobody has asked for |
+| Another type for a field that differs between alternatives | UDM does not say which alternative is meant |
+| A name that the application made from the place of a definition | The original has no name there |
+| `float`, attributes | JSON Schema has neither |
+
+*Not implemented yet.* It could be done, and is refused until then.
+
+| Case | What is missing |
+| --- | --- |
+| Giving a name to something that is not in the main file | Where the definition goes, and the references between the files |
+| A field moves to another object | The Schema Editor cannot do this either. A change like this from a text editor is refused |
+| Writing into OpenAPI and XSD | The next phases |
+
+*Blocked to be safe.* The change can be harmless, but the application cannot show it. It is a conflict, with "undo" and, where one works, another decision.
+
+| Case | What is not certain |
+| --- | --- |
+| A change inside of `oneOf`, and `anyOf` that gets stricter | Whether another alternative fits now, or does not fit any more. Two patterns that exclude each other are not recognised, for example |
+| `if`, `not`, `contains` or `propertyNames` depends on it | What the rule means afterwards |
+| A name fits `patternProperties`, or there is a rule for names | Which rule is meant for the field |
+| An anchor of a YAML file whose places have different changes | Which of the places should change |
+| Comments of a YAML file would be lost | Whether they are still needed |
+
+A result that contradicts itself, such as a minimum above the maximum, is a conflict too. That is not caution: such a file could not be used.
+
+**Checks before a file can be saved**
+
+1. Outside of the planned places, each file is letter for letter the same.
+2. Each file says exactly what was planned, and every reference still leads somewhere.
+3. **Everything that only the original says is still there:** `unevaluatedProperties`, conditions, extensions, remarks, addresses and so on. The original and the result are compared with each other, without UDM. The report says how many were compared.
+4. Alternatives and conditions still mean the same for everything else.
+5. Imported again, it is the UDM of the architect.
+
+This is not a proof that both files mean the same. It shows that what is listed was changed, and that the checks found nothing else.
 
 **Decided while building**
 
 - **All or nothing.** If one change is refused, no file is made. The report says which ones are no problem.
 - **`x-` keywords and examples are never changed.** The report says if one contains the old name.
-- **A change of a field inside of `oneOf` has a note:** exactly one alternative has to fit, so the architect should check it.
 - **UTF-16 stays UTF-16.** The design said that a changed file becomes UTF-8. That was not necessary.
 - **A file that a newer application reads in another way than the import did is refused.** It has to be connected again.
+- **No format was changed.** `decisions` was already in the companion file, and empty.
 
 **How it was tested**
 
 | Test | Result |
 | --- | --- |
 | One test for each kind of change, against the exact text that is expected | Only the expected signs are different |
-| A change and its opposite | Same bytes |
-| 1,200 random changes in random schemas, up to three at once, in each run. Once also 9,000 more | An independent validator gives the same answer for messages that have nothing to do with the change |
-| Damage of the result on purpose: a value, a space, and a wrong plan | Noticed, and nothing is given out |
-| 200 changes in 2,000 types | About one second |
+| A schema full of keywords that UDM does not have, with 12 kinds of changes | The result is the original with only this change |
+| Each of these keywords taken away on purpose | Noticed |
+| 1,200 random changes in each run, a quarter of them in YAML. Each part of most schemas has a remark with a number. Offered decisions are taken | An independent validator gives the same answer for messages that have nothing to do with the change. No remark and no comment is lost |
+| 5,000 random plans for the text of YAML files | The file says what was planned |
+| 1,500 random pairs of alternatives that could exclude each other | The validator finds no message that fits two that are said to exclude each other |
+| The schema of the Language Server Protocol, the 13 definitions of it that UDM can say | Every change is written, or has a reason. A field of it is used by a definition that was not imported, so it asks |
+| In the browser: decide, save, open again, take back, undo, only with the keyboard | Works |
+| 100 changes in 2,000 types | About 2 seconds, 3 for YAML. With five conflicts about 10, because every decision is tried |
 
-**What the random test found:** with `oneOf: [{ "required": ["a"] }, {}]`, removing `a` made both alternatives the same, so no message was allowed any more. The check of the application had not noticed, because UDM was right. This is a conflict now. It shows why reading the result again is not a proof.
+**What the tests found:** a field inside of a list of objects was connected with the wrong place, so changing its type was refused. That was in the first part of phase B already, and is repaired.
+
+#### The last check of phase B
+
+**A real folder.** Chromium 159 in its own window, with the folder dialog of the system and the permission questions of the browser. Three files that refer to each other: JSON, JSON on one line, and YAML with comments and an anchor.
+
+| Step | Result |
+| --- | --- |
+| Open a folder, import a folder with a schema and its two dependencies | Works. Nothing is on the disk before **Save** |
+| Save | UDM, companion file and three originals. The originals are the same byte for byte |
+| Close the browser, open it, **Reopen** the folder | No changes since the import, no findings |
+| Rename fields in all three files, a new limit, a description, "required" | Written into the three files. Only these places are different |
+| Two conflicts: a text with `multipleOf`, and a YAML anchor | Both stop the export. One is decided, one is undone |
+| Save, close, choose the folder again, export again | The decision is there. The export is the same byte for byte |
+| Afterwards | Originals, the files that do not belong to the application, and the folder of the import are unchanged. No file came or went |
+| The exported files with another validator, 11 messages before and after | Different answers only for what was changed on purpose: the type of a field and "required". `unevaluatedProperties`, `oneOf`, patterns and limits still count |
+
+This check is not part of the automatic tests, because it needs a desktop.
+
+**What it found, and what is repaired.** No export was wrong for a message, but the report was not complete:
+
+- **"No problem" was said too early.** Some checks need a result, and there is none while something else is a conflict. So a second conflict only came after the first was decided. Now the changes without a conflict are carried out by themselves, with all checks. If that is not possible, the report says "Not certain yet".
+- **Too many changes got the blame** for a conflict in a YAML file or inside of `oneOf`. Now it is the nearest one.
+
+- **A remark could go without a word.** A field cannot be null any more, and `{"type": "null", "x-why": "…"}` was an alternative of its own. It goes, which is right, but the report did not name `x-why`. Now it does, and the check of the result asks for it.
+- **A right result was refused as a defect.** An object that can be null, and has `anyOf`, got a name. The check compared the wrong two alternatives.
+
+The last two were found by many more random changes than in the normal run. With the repaired version, 16,800 more changes with other seeds gave no wrong answer.
+
+All have tests. The random test also checks that everything called "no problem" can be written.
+
+**The schema of the Language Server Protocol.** 13 of its 27 definitions can be imported. The other 14 have only two causes:
+
+| Cause | Concerns | Kind |
+| --- | --- | --- |
+| `Type` has 11 alternatives. Its field `value` is a text, a number, a boolean or an object, depending on `kind` | `Type`, and the 13 definitions that use it | **Does not fit UDM:** a field has one type. `any` in its place would hide this, so it is not taken |
+| `params` is one `Type` or a list of them | 3 of these 14: `Request`, `Notification`, `MetaModel` | **Left out on purpose:** the architect chooses one of the two. This works today |
+
+- **Missing in the converter:** for `params`, the report offers a choice. For `value` it does not, because the choice is inside of alternatives. It could.
+- **Defects:** none.
+- With a simple `value`, 24 definitions can be imported. With both causes away, all 27.
+
+**Does this matter for schemas of a company?** Mostly not. This one describes a programming language, where "a type is one of 11 things" is the main idea. Two things were looked at:
+
+*20 patterns that are common in messages.* Without a problem: header and body with `allOf`, payment by kind, optional and null values, extension points, trees, conditions, lists. Blocked:
+
+| Pattern | Kind | How much it matters |
+| --- | --- | --- |
+| An object that only has free names, such as labels | Does not fit UDM | **The most likely one.** Common for attributes and translations |
+| One object or a list of them; a text or an object | Left out on purpose, with a choice | Sometimes, in older interfaces |
+| A field whose kind depends on another one | Does not fit UDM. A choice is missing | Seldom |
+| `"$schema": "http://json-schema.org/schema#"`, without a version | **Missing in the converter.** It could ask for the version, as it does without `$schema` | Older files. Easy to add |
+
+*141 different real schemas on this computer*, from installed programs. Most are for settings, not for messages, so this is no measure for companies.
+
+| | As they are | If those without a version are read as draft 7 |
+| --- | --- | --- |
+| Can be imported completely | 37 | 90 |
+| In parts | 38 | 38 |
+| Not at all | 66 | 13 |
+
+The causes of the rest: free names (36 files), several kinds (35, of them 28 with a choice), files that are not there (7). None of the 141 made the application fail. Real schemas from integrations are still missing.
 
 **Limits**
 
 - The messages of the random test do not contain the changed field, except for changes that must not matter. So it finds damage around a change. The change itself is checked by the import and by the tests with exact texts.
 - The random schemas are one file of draft 2020-12. Other drafts and several files have tests of their own, but only a few.
-- No real JSON Schema of a project was tried. The [open risks](#29-open-risks) ask for a few before phase B is complete.
+- There is one real JSON Schema in the tests, and it is not from an integration. The [open risks](#29-open-risks) ask for a few real ones. Phase B was approved without them.
+- Trying out decisions stops after 10 seconds. The report says so.
 
 **Not part of part 2:** a full editor for XSD or OpenAPI; changing inheritance, choices or keys here; interfaces of an integration in an OpenAPI export; merging changes of several schemas into one original; downloads; checking whether a change breaks other systems.
 
@@ -1467,7 +1600,7 @@ Tested outside of the project, with small programs for the changes. Each result 
 | **A dependency that we do not know** | A rule could lose its effect without a message, like the `xs:unique` in the test | A list of known constructs per format; everything else near a change is a question; tests with messages. The risk gets smaller, not zero |
 | **Too many questions** | If too much counts as "not established", architects confirm without reading | Measured in phase B with real files. If a normal rename asks more than it should, the list is improved before OpenAPI starts |
 | **No complete XSD validator in the application** | Some invalid files could be exported | Our own checks for what a change can break, and `xmllint` in the tests, which misses things too |
-| **No real files** | The project has two real XSDs, and no real JSON Schema or OpenAPI file. The random ones only contain what we thought of | A few real files are needed before the end of phase B |
+| **No real files** | The project has two real XSDs, and no real JSON Schema or OpenAPI file. The random ones only contain what we thought of | A few real files are still needed. Phase B was approved without them, after 141 schemas of installed programs were tried |
 | **Links that are wrong** | The right change would be made at the wrong place | Phase A tests each link. The check of an export would find it as well |
 | **The companion file is large** | For very large schemas about as large as UDM. A pair of 5,000 types needs about 32 MB | Read only when needed. Its limit is that of UDM, 25 MB |
 | **Merging a change in Git** | Two people change the same schema: UDM can be merged, but `decisions` can be left over | A decision only counts for the value that it was made for |

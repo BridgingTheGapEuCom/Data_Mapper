@@ -265,6 +265,14 @@ The rules are in the [design](./PLAN_5_DESIGN.md).
 | Lost | The result cannot say it |
 | Blocking | There is no result. The entry says why |
 
+**What cannot be imported from JSON Schema**
+
+| | Cases |
+| --- | --- |
+| **By design:** UDM cannot say it | An object that only has free names, such as labels; a field that is a text or an object, depending on another field. If a field is simply of several kinds, you choose one in the report |
+| **On purpose** | Files from the internet. Add them yourself |
+| **Not built yet** | A `$schema` without a version (`http://json-schema.org/schema#`); allowed values that are objects or lists |
+
 If a difference changes which messages are valid, one box has to be ticked before the import or export.
 
 The originals are kept unchanged, byte by byte, in the folder `originals` beside the schema. **About this schema** names and opens them. **Compare with the original** makes the report again, and shows how the schema differs from it.
@@ -286,15 +294,38 @@ An import also writes a file `….source.json` beside the schema. It says where 
 | **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI and XSD, this works only while the schema is not changed |
 | **Another format** | A new file, made only from UDM, with the same kind of report as an import |
 
-**Updated original with changes** (JSON Schema in a `.json` file):
+**Updated original with changes** (JSON Schema, as JSON or YAML):
 
-- Only the places that you changed are different. Everything else stays letter for letter: other keywords, spaces, references. **Show** has "Only what changed" and each file.
+- Only the places that you changed are different. Everything else stays letter for letter: other keywords, spaces, references, and in YAML also comments and anchors. **Show** has "Only what changed" and each file.
 - **Updated** lists what was written. Below it are things to look at, such as an `x-` keyword that still contains an old name.
 - **Conflict** means that a rule of the original stands against the change, such as `multipleOf` for a text. **Not possible** means that the change cannot be written. Both say why, and in which line.
-- If one change cannot be written, no file is made. Take that change back or change it in the schema.
-- Before you can save it, the result is read again and compared with your schema.
+- If one change cannot be written, no file is made. Take that change back, change it in the schema, or decide the conflict.
+- A change inside of `oneOf` is only written if it is certain that messages of the other alternatives are not concerned. If not, it is a conflict.
+- Before you can save it, the result is read again and compared with your schema. What only the original says is compared with the original.
 
-One never takes the place of the other. For **Another format**:
+**Deciding a conflict.** Below a conflict are the ways out that work for it. Each opens what it would do, and only **Apply** does it:
+
+| Way out | What it does |
+| --- | --- |
+| **Take "…" out of the original** | This one rule goes |
+| **Change … for everything that uses it** | The other fields change in the schema too. They are listed before |
+| **Give this use a copy of its own** | Only this field changes. The shared definition stays |
+| **Undo this change** | The field is as in the import again. Your other changes stay |
+
+- A decision is saved in the file with the links, and stays after you open the project again. If you change the field again, the question comes again.
+- **About this schema** and the report list the decisions. **Take back** removes one. Undo in the schema works too.
+- If only **Undo this change** is there, nothing else is safe.
+- **No problem** means that a change was tried without the refused ones, and can be written. **Not certain yet** means that this could not be tried.
+
+**What cannot be written into an original JSON Schema**
+
+| | Cases |
+| --- | --- |
+| **By design:** the formats cannot say it, or nobody can know what is meant | Which fields belong together ("one of several"); a definition that loses its name; another type for a field that differs between alternatives; a name that the application made up; `float` and attributes |
+| **Not built yet** | Giving a name to something outside of the main file; moving a field to another object |
+| **Blocked to be safe:** it may be harmless, but that cannot be shown | Some changes inside of `oneOf`, `anyOf` and conditions; names that fit a rule for names; a YAML anchor whose places have different changes; what would lose a comment |
+
+**Updated original** and **Another format** never take the place of each other. For **Another format**:
 
 - **Start with** takes one definition and what it uses. Without it, all definitions are written.
 - For XSD, the start becomes an element, and so does every object that no other definition uses. The others become types. **Namespace** is for all elements.
@@ -360,6 +391,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** writing changes into an original OpenAPI, XSD or YAML file, solving a conflict directly from the report, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
+- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original OpenAPI or XSD file, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

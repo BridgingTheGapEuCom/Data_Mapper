@@ -121,7 +121,8 @@ describe('what stands against a change', () => {
     ['a rule for lists', ORDER, u => { u.field('Order/tags').type = { builtin: 'string' }; u.tidy(); }, 'conflict: The original has the rule "uniqueItems", which only makes sense for a list'],
     ['a condition about the type', with_({ a: N, b: T }, { if: { properties: { a: { minimum: 5 } } }, then: { required: ['b'] } }), u => { u.field('Order/a').type = { builtin: 'string' }; }, 'conflict: A condition of the original also has a rule for it ("minimum")'],
     ['a condition names what goes', with_({ a: N, b: T }, { if: { properties: { a: { minimum: 5 } } }, then: { required: ['b'] } }), u => u.drop('Order/b'), 'conflict: A condition of the original names it'],
-    ['another rule names what goes', with_({ a: N, b: T }, { dependentRequired: { a: ['b'] } }), u => u.drop('Order/b'), 'conflict: Another rule of the original names it'],
+    ['another rule names what goes', with_({ a: N, b: T }, { dependentRequired: { a: ['b'] } }), u => u.drop('Order/b'), 'conflict: "dependentRequired" in the original names it'],
+    ['a deeper rule names what goes', with_({ a: N, b: T }, { dependentSchemas: { a: { required: ['b'] } } }), u => u.drop('Order/b'), 'conflict: A condition of the original names it'],
     ['names that fit a pattern', with_({ a: T }, { patternProperties: { '^x-': N } }), u => { u.field('Order/a').name = 'x-a'; }, 'conflict: The original has rules for all names that fit "^x-"'],
     ['a rule for names', with_({ a: T }, { propertyNames: { maxLength: 3 } }), u => { u.field('Order/a').name = 'long name'; }, 'conflict: The original has a rule for the names of the fields'],
     ['a new field beside a closed part', with_({ a: T }, { allOf: [{ properties: { a: {} }, additionalProperties: false }] }), u => u.add('Order', 'b', { builtin: 'string' }), 'conflict: Another part of the original does not allow more fields'],
@@ -130,9 +131,9 @@ describe('what stands against a change', () => {
     ['a type that something else uses', with_({ q: { $ref: '#/$defs/Q' } }, { $defs: { Q: { type: 'integer', maximum: 5 }, Invoice: { type: 'object', properties: { n: { $ref: '#/$defs/Q' } } } } }), u => u.limit('Q', 'maximum', 9), 'conflict: The same place of the original is used by "Invoice" too, which was not imported', { chosen: [''] }],
     ['several alternatives', with_({ a: { anyOf: [{ type: 'string', maxLength: 5 }, { type: 'string', pattern: '^A' }] } }), u => { u.field('Order/a').type = { builtin: 'integer' }; }, 'unsupported: The original has several alternatives for it, and UDM does not say which one is meant'],
     ['float', ORDER, u => { u.field('Order/price').type = { builtin: 'float' }; }, 'unsupported: JSON Schema does not tell "float" from other numbers. Use "decimal".'],
-    ['a limit for one use', ORDER, u => { u.field('Order/qty').type = u.define({ type: u.field('Order/qty').type, constraints: [{ kind: 'maximum', value: 5 }] }); }, 'unsupported: It has a limit of its own beside its definition. Writing a limit for one use only is not possible yet.'],
-    ['what an alternative is recognized by goes', with_({ a: T, b: T }, { oneOf: [{ required: ['a'] }, {}] }), u => u.drop('Order/a'), 'conflict: One of several alternatives of the original requires it. Without this, other messages would be allowed or refused.'],
-    ['a field that tells alternatives apart goes', with_({}, { properties: undefined, oneOf: [{ type: 'object', properties: { k: { const: 'x' }, a: T } }, { type: 'object', properties: { k: { const: 'y' }, b: T } }] }), u => u.drop('Order/k'), 'conflict: It is in alternatives of which exactly one has to fit. Without its rules, more than one could fit.'],
+    ['what an alternative is recognized by goes', with_({ a: T, b: T }, { oneOf: [{ required: ['a'] }, {}] }), u => u.drop('Order/a'), 'conflict: Exactly one of several alternatives of the original has to fit. It cannot be shown that a message never fits two of them, so messages of another alternative could be allowed or refused by this change'],
+    ['the same for one or more alternatives', with_({ a: T, b: T }, { anyOf: [{ required: ['a'] }, { required: ['b'] }] }), u => u.drop('Order/a'), 'conflict: Another rule of the original names it'],
+    ['a field that tells alternatives apart goes', with_({}, { properties: undefined, oneOf: [{ type: 'object', properties: { k: { const: 'x' }, a: T } }, { type: 'object', properties: { k: { const: 'y' }, b: T } }] }), u => u.drop('Order/k'), 'conflict: Exactly one of several alternatives of the original has to fit. It cannot be shown that a message never fits two of them, so messages of another alternative could be allowed or refused by this change'],
     ['a limit of the old type that the editor has kept', ORDER, u => { u.behind(u.field('Order/number').type).type = { builtin: 'integer' }; }, 'conflict: The limit "minLength" in the schema does not fit the type "integer". Take it out there'],
     ['a default of the old type', with_({ a: { type: 'string', default: 'x' } }), u => { u.field('Order/a').type = { builtin: 'integer' }; }, 'conflict: The default "x" does not fit the type "integer"'],
     ['a role of XML', ORDER, u => { u.field('Order/price').role = 'attribute'; }, 'unsupported: JSON Schema has no attribute'],
@@ -174,6 +175,14 @@ describe('what goes with a change', () => {
     expect(await of(70)).toEqual({ type: 'number', maximum: 80, allOf: [{ maximum: 70 }, { maximum: 70 }] });
     expect(await of(40)).toEqual({ type: 'number', maximum: 80, allOf: [{ maximum: 40 }, { exclusiveMaximum: 60 }] });
   });
+  test('a limit for one use stands beside the reference, and the definition stays', async () => {
+    const plan = (u: Udm) => u.limit2(u.field('Order/qty'), 'maximum', 5), a = await result(ORDER, plan);
+    expect(why(a)).toEqual([]);
+    expect(a.text).toBe(ORDER.replace('"#/$defs/Quantity",', '"#/$defs/Quantity",').replace('"How many" }', '"How many", "maximum": 5 }'));
+    const seven = with_({ qty: { $ref: '#/definitions/Q' }, b: T }, { definitions: { Q: { type: 'integer', maximum: 9 } } }, 'http://json-schema.org/draft-07/schema#'), b = await result(seven, plan);
+    expect(why(b)).toEqual([]);
+    expect(JSON.parse(b.text!)).toMatchObject({ properties: { qty: { allOf: [{ $ref: '#/definitions/Q' }, { maximum: 5 }] } }, definitions: { Q: { type: 'integer', maximum: 9 } } });
+  });
   test('each draft in its own way', async () => {
     const four = 'http://json-schema.org/draft-04/schema#', seven = 'http://json-schema.org/draft-07/schema#';
     const a = await result(with_({ a: { type: 'number', minimum: 5, exclusiveMinimum: true } }, { id: 'http://x.test/o' }, four), u => { u.limit('Order/a', 'minimum', 3); u.field('Order/a').type = u.define({ name: 'New', type: u.field('Order/a').type }); });
@@ -201,9 +210,7 @@ describe('what goes with a change', () => {
       expect([...answer.files![0].bytes]).toEqual([...mark, ...Buffer.from(text.replace('"a"', '"ą"'), make)]);
     }
   });
-  test('YAML and other formats are refused for now', async () => {
-    const yaml = (await imported([{ path: 'o.yaml', bytes: bytes(`${S.replaceAll('"', '')}\n# about it\ntitle: Order\ntype: object\nproperties:\n  a: { type: string }\n`) }]))!, a = (await update(yaml, u => { u.field('Order/a').name = 'b'; })).answer;
-    expect([a.files, a.rows[0].state, a.rows[0].reasons[0].text]).toEqual([undefined, 'unsupported', 'o.yaml is a YAML file. Writing changes into YAML is not possible yet.']);
+  test('other formats are refused for now', async () => {
     const xsd = (await imported([{ path: 'o.xsd', bytes: bytes('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="O"><xs:complexType><xs:sequence><xs:element name="a" type="xs:string"/></xs:sequence></xs:complexType></xs:element></xs:schema>') }]))!, b = (await update(xsd, u => { u.field('O/a').name = 'b'; })).answer;
     expect([b.files, b.rows[0].reasons[0].text]).toEqual([undefined, 'Writing changes into this format is not possible yet']);
   });

@@ -21,9 +21,11 @@ export interface Companion {
   /** What was chosen, so that the import can be made again. */
   import: { chosen: string[]; version?: string; picked?: Record<string, number> };
   imported: Record<string, ImportedDefinition>;
-  /** For properties that UDM does not have, and for conflicts. Nothing writes them yet. */
-  changes: unknown[]; decisions: unknown[];
+  /** For properties that UDM does not have. Nothing writes them yet. */ changes: unknown[];
+  /** How conflicts were decided. What this application does not know stays, and does not count. */ decisions: unknown[];
 }
+/** "on" is the field or definition, "about" a place in the originals, and "for" the state of the field that was decided about. */
+export interface Decision { on: string; about: string; rule: string; choice: string; for: string }
 export const SOURCE_VERSION = '0.1';
 const LONG = 200;
 const checksum = (text: string) => sha256(new TextEncoder().encode(text));
@@ -67,9 +69,9 @@ export function readCompanion(value: unknown, doc: UdmDocument): Companion | { p
   if (value.sourceVersion !== SOURCE_VERSION) return no(`The file with the links to the original has the version ${value.sourceVersion}. This application only knows ${SOURCE_VERSION}.`);
   if (value.document !== doc.id || value.version !== doc.version) return no('The file with the links to the original belongs to another schema, or to another version of this one');
   const paths = [doc.source?.main, ...doc.source?.others ?? []];
-  if (!isList(value.files, f => isObject(f) && isText(f.path) && isText(f.sha256)) || !isObject(value.import) || !isMap(value.imported, isWas)) return no('The file with the links to the original is damaged');
+  if (!isList(value.files, f => isObject(f) && isText(f.path) && isText(f.sha256)) || !isObject(value.import) || !isMap(value.imported, isWas) || !Array.isArray(value.decisions ?? []) || !Array.isArray(value.changes ?? [])) return no('The file with the links to the original is damaged');
   if (c.files.length !== paths.length || c.files.some((f, i) => f.path !== paths[i])) return no('The file with the links is about other files than the originals of this schema');
-  return c;
+  return c.decisions && c.changes ? c : { ...c, decisions: c.decisions ?? [], changes: c.changes ?? [] };
 }
 
 /** What the import gave, as it was. Texts that are only a checksum are taken from the schema, if they are the same. */

@@ -1,83 +1,254 @@
 import type { Definition, UdmDocument } from '../formats';
 import { decode, encode } from './bytes';
-import { changesSince, companionOf, elementsOf, importedState, type Change, type Companion } from './companion';
+import { changesSince, companionOf, elementsOf, importedState, type Change, type Companion, type Decision } from './companion';
 import { readSchema } from './convert';
-import { references } from './jsonDrafts';
-import { hunks, type Hunk } from './jsonText';
-import { Planner, type At, type Plan } from './jsonUpdate';
-import { steps } from './read';
+import { mirrored, resolved, undone, validDecisions } from './decide';
+import { references, visit } from './jsonDrafts';
+import { effects } from './jsonEffects';
+import { copyable, kept, plain } from './jsonKept';
+import { hunks, JsonText, type Hunk, type Text } from './jsonText';
+import { nearest, Planner, type At, type Choice, type Plan, type Reason } from './jsonUpdate';
+import { isObject, step, steps, valueAt } from './read';
+import type { Sources } from './sources';
 import { compareVersions, withIds } from './versions';
 
 // The original with the changes of the architect: planned, written, and then read again. The result is only given if
-// reading it gives the UDM of the architect, and if nothing else in it is different. Otherwise nothing is made.
+// (1) nothing outside of the planned places is different, (2) everything that only the original knows is still there,
+// (3) no other alternative or condition gets another meaning, and (4) reading it gives the UDM of the architect.
+// These checks do not know the plan. That a file can be read, or that UDM is right, is not taken as a proof of the rest.
 
+type File = { path: string; bytes: Uint8Array };
 /** The originals in the order of the companion file, with their places relative to each other. */
-export interface UpdateRequest { doc: UdmDocument; companion: Companion; files: { path: string; bytes: Uint8Array }[] }
-export interface Row extends Change { state: 'updated' | 'conflict' | 'unsupported'; /** Why it is not written. */ reasons: { text: string; file?: string; line?: number; also?: string[] }[]; /** What it brings with it. */ notes: string[] }
-export interface UpdateAnswer { rows: Row[]; /** Only if everything can be written. */ files?: { path: string; bytes: Uint8Array; /** Missing if it stays as it is. */ hunks?: Hunk[] }[]; /** Why nothing can be written at all. */ problem?: string }
+export interface UpdateRequest { doc: UdmDocument; companion: Companion; files: File[] }
+/** What can be decided. It was tried, and its result has passed all checks. */
+export interface Option {
+  choice: Choice | 'undo'; rule: string; about: string; mirror?: 'fields' | 'all';
+  /** What it brings with it, in words. */ notes: string[]; /** What changes in UDM too. */ follow: { id: string; at: string; text: string }[]; /** What is different in the original, with only this change. */ pieces: ({ path: string } & Hunk)[]; more: number;
+}
+interface Why { text: string; file?: string; line?: number; also?: string[] }
+export interface Row extends Change { state: 'updated' | 'conflict' | 'unsupported'; /** Why it is not written. */ reasons: Why[]; /** What it brings with it. */ notes: string[]; options?: Option[] }
+export interface UpdateAnswer {
+  rows: Row[];
+  /** Only if everything can be written. */ files?: (File & { /** Missing if it stays as it is. */ hunks?: Hunk[] })[];
+  /** Why nothing can be written at all. */ problem?: string;
+  /** How many rules, remarks and extensions that only the original has were compared, and are the same. */ facts?: number;
+  /** There was no time to try everything that could be decided. */ unfinished?: boolean;
+  /** It is not known whether what is not refused can be written. */ unchecked?: boolean;
+}
+interface Outcome extends UpdateAnswer { reasons: Map<string, Reason[]> }
 
 const DEFECT = 'The result was checked, and it is not what it should be. So it is not given out, and the original stays as it is. This is a defect of the application';
 const yaml = (path: string) => /\.ya?ml$/i.test(path);
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const idsOf = (all: Definition[]) => all.flatMap(d => [d.id, ...'object' in d.type ? d.type.object.elements.map(e => e.id) : []]);
+const placeOf = (at: string, files: string[]): At => { const [, n, pointer] = /^(\d+)#([^]*)$/.exec(at)!; return { file: files[Number(n)], pointer }; };
 
-export async function updateOriginal({ doc, companion, files }: UpdateRequest): Promise<UpdateAnswer> {
-  const changes = changesSince(companion, doc).filter(c => !c.own), all = (state: Row['state'], text: string): Row[] => changes.map(c => ({ ...c, state, reasons: [{ text }], notes: [] }));
-  if (!changes.length) return { rows: [], files };
-  if (doc.source?.format !== 'json-schema') return { rows: all('unsupported', 'Writing changes into this format is not possible yet') };
-  const stop = (problem: string): UpdateAnswer => ({ rows: all('unsupported', 'See above'), problem }), request = { files, main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {} };
-  const first = await readSchema({ ...request, chosen: companion.import.chosen }), found = first.answer.conversion.result, { sources, owners } = first;
-  if (!found || !sources || !owners) return stop('The original cannot be read any more');
+export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnswer> {
+  const { doc, companion } = request, first = await attempt(request, validDecisions(companion, doc)), { reasons, ...answer } = first, refused = () => answer.rows.filter(r => r.state !== 'updated');
+  if (!refused().length || answer.problem || doc.source?.format !== 'json-schema') return answer;
+  // Each way out is tried by itself: with only this one change, and with everything that is checked for an export.
+  const started = performance.now(), late = () => performance.now() - started > 10_000, all = new Set(answer.rows.filter(r => r.id).map(r => r.id)), changed = new Set(changesSince(companion, doc).filter(c => !c.own).map(c => c.id));
+  // Most checks need a result, and there is none while something is refused. So the others are carried out without it:
+  // only then is it certain that nothing stands against them.
+  for (let n = -1; n !== refused().length && answer.rows.length > refused().length;) {
+    n = refused().length;
+    const others = late() || refused().some(r => !changed.has(r.id)) ? undefined : undone(doc, companion, new Set(refused().map(r => r.id))), got = others && await attempt({ ...request, doc: others }, validDecisions(companion, others));
+    if (!got || got.problem) { answer.unchecked = true; break; }
+    const found = new Map(got.rows.filter(r => r.state !== 'updated').map(r => [r.id, r]));
+    if (!got.files && ![...found.keys()].some(id => answer.rows.some(r => r.id === id && r.state === 'updated'))) { answer.unchecked = true; break; }
+    answer.rows = answer.rows.map(r => r.state === 'updated' ? found.get(r.id) ?? r : r);
+    got.reasons.forEach((v, k) => { if (!reasons.has(k)) reasons.set(k, v); });
+  }
+  for (const row of refused()) {
+    if (late()) { answer.unfinished = true; break; }
+    if (!changed.has(row.id)) continue;
+    const options: Option[] = [], rest = new Set([...all].filter(id => id !== row.id && changed.has(id))), alone = rest.size ? undone(doc, companion, rest) : doc;
+    for (const way of reasons.get(row.id)?.flatMap(r => r.ways ?? []) ?? []) {
+      const about = `${request.files.findIndex((_, i) => first.names?.[i] === way.place.file)}#${way.place.pointer}`;
+      if (!alone || late()) continue;
+      const own = validDecisions(companion, doc).filter(d => d.on === row.id && !rest.has(d.on));
+      for (const mirror of way.choice === 'for-all' ? [undefined, 'fields', 'all'] as const : [undefined]) {
+        const done = resolved(alone, { ...companion, decisions: own }, row.id, { ...way, about, mirror });
+        // Both states have to be possible: the one with all other changes gets the same ones.
+        const whole = mirror && mirrored(doc, companion, row.id, mirror === 'all');
+        if (!done || (mirror && (!whole || whole.ids.some(id => changed.has(id))))) continue;
+        const got = await attempt({ ...request, doc: done.doc, companion: done.companion }, done.companion.decisions as Decision[]), next = got.rows.filter(r => r.state !== 'updated');
+        // There can be another question behind this one. The answer to it is tried when it comes.
+        const further = next.length === 1 && next[0].id === row.id && !got.problem && Boolean(got.reasons.get(row.id)?.length) && got.reasons.get(row.id)!.every(r => r.ways?.length && !r.ways.some(w => w.rule === way.rule && equal(w.place, way.place))) ? next[0].reasons[0].text : undefined;
+        if (!got.files && further === undefined) continue;
+        const follow = got.rows.filter(r => r.id !== row.id).map(({ id, at, text }) => ({ id, at, text })), pieces = got.files?.flatMap(f => f.hunks?.map(h => ({ path: f.path, ...h })) ?? []) ?? [];
+        options.push({ ...way, about, ...mirror && { mirror }, follow, pieces: pieces.slice(0, 20), more: Math.max(0, pieces.length - 20), notes: [...got.rows.find(r => r.id === row.id)?.notes ?? [], ...further !== undefined ? [`Another decision is needed after this one: ${further}`] : []] });
+        break;
+      }
+    }
+    if (undone(doc, companion, new Set([row.id]))) options.push({ choice: 'undo', rule: '', about: '', notes: [], follow: [], pieces: [], more: 0 });
+    if (options.length) row.options = options;
+  }
+  return answer;
+}
+
+/** The files as they are after a local copy, or after the change. */
+interface Stage { files: File[]; sources: Sources; owners: NonNullable<Awaited<ReturnType<typeof readSchema>>['owners']>; answer: Awaited<ReturnType<typeof readSchema>>['answer'] }
+
+async function attempt({ doc, companion, files }: UpdateRequest, decisions: Decision[]): Promise<Outcome & { names?: string[] }> {
+  const none = new Map<string, Reason[]>(), changes = changesSince(companion, doc).filter(c => !c.own), all = (state: Row['state'], text: string): Row[] => changes.map(c => ({ ...c, state, reasons: [{ text }], notes: [] }));
+  if (!changes.length) return { rows: [], files, reasons: none };
+  if (doc.source?.format !== 'json-schema') return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
+  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), request = { main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {} };
+  const read = async (files: File[], chosen = companion.import.chosen, picked = request.picked): Promise<Stage | undefined> => { const { answer, sources, owners } = await readSchema({ ...request, files, chosen, picked }); return sources && owners && answer.conversion.result ? { files, sources, owners, answer } : undefined; };
+  const YamlText = files.some(f => yaml(f.path)) ? (await import('./yamlText')).YamlText : undefined;
+  const start = await read(files);
+  if (!start) return stop('The original cannot be read any more');
+  const names = [...start.sources.placed.keys()];
+  const editor = (s: Stage) => (file: string, text?: string, value?: unknown): Text => new (yaml(file) ? YamlText! : JsonText)(text ?? decode(s.files[names.indexOf(file)].bytes), value ?? s.sources.placed.get(file)!.parsed.value);
 
   // ---- the same things in the import, in the imported state, and now ----
-  const was = importedState(companion, elementsOf(doc.definitions)), [a, b] = [found, was].map(idsOf), name = new Map(a.map((id, i) => [id, b[i]])), files0 = [...sources.placed.keys()];
+  const was = importedState(companion, elementsOf(doc.definitions)), b = idsOf(was), found = start.answer.conversion.result!, a = idsOf(found), name = new Map(a.map((id, i) => [id, b[i]]));
   const places = (ids: string[], links: Record<string, string[]>) => ids.map(id => links[id] ?? []), at = Object.fromEntries(Object.entries(companion.imported).flatMap(([id, d]) => [[id, d.at] as const, ...Object.entries(d.fields ?? {}).map(([k, f]) => [k, f.at] as const)]));
-  if (a.length !== b.length || !equal(places(a, first.answer.links), places(b, at))) return stop('This version of the application reads the original in another way than the one that imported it. So it is not certain which place belongs to which field. Connect the schema with its original again');
-  const id = (x: string) => name.get(x) ?? x, read = withIds(found, id), there = new Set(idsOf(doc.definitions));
+  if (a.length !== b.length || !equal(places(a, start.answer.links), places(b, at))) return stop('This version of the application reads the original in another way than the one that imported it. So it is not certain which place belongs to which field. Connect the schema with its original again');
+  const id = (x: string) => name.get(x) ?? x, imported = withIds(found, id), there = new Set(idsOf(doc.definitions));
   const { ids } = compareVersions(was, doc.definitions, Object.fromEntries(b.filter(x => there.has(x)).map(x => [x, x]))), back = new Map([...ids].map(([now, old]) => [old, now]));
   // Something new can have an ID that something else had.
-  const now = withIds(doc.definitions, x => ids.get(x) ?? (b.includes(x) ? `new ${x}` : x));
-  const links = Object.fromEntries(Object.entries(at).map(([k, all]) => [k, all.map((l): At => { const [, n, pointer] = /^(\d+)#([^]*)$/.exec(l)!; return { file: files0[Number(n)], pointer }; })]));
+  const now = withIds(doc.definitions, x => ids.get(x) ?? (b.includes(x) ? `new ${x}` : x)), old = (x: string) => ids.get(x) ?? x;
   // Something that is read differently now would be written with a wrong idea of what it was.
-  const moved = compareVersions(was, read, Object.fromEntries(b.map(x => [x, x]))).different.filter(d => changes.some(c => (ids.get(c.id) ?? c.id) === d.id));
+  const moved = compareVersions(was, imported, Object.fromEntries(b.map(x => [x, x]))).different.filter(d => changes.some(c => old(c.id) === d.id));
   if (moved.length) return stop(`This version of the application reads "${moved[0].at}" in another way than the one that imported it. Connect the schema with its original again`);
 
+  // ---- a copy for one use, before anything else ----
+  let base = start;
+  const copies: { ids: string; text: string }[] = [];
+  for (const d of decisions.filter(d => d.choice === 'only-here')) {
+    const copy = copied(base, placeOf(d.about, names), editor(base)), next = copy && await read(base.files.map((f, i) => i === names.indexOf(copy.file) ? { path: f.path, bytes: encode(copy.text, f.bytes) } : f));
+    // The copy says the same. So UDM is the same, and everything else in the files too.
+    if (!copy || !next || !equal(next.answer.conversion.result, base.answer.conversion.result) || !equal(valueAt(next.sources.placed.get(copy.file)!.parsed.value, copy.at), copy.value)) continue;
+    copies.push({ ids: old(d.on), text: `"${copy.from}" is copied to this use of it. Later changes of "${copy.from}" do not come here any more` });
+    base = next;
+  }
+  const { sources } = base, links = Object.fromEntries(places(a, base.answer.links).map((all, i) => [b[i], all.map(l => placeOf(l, names))]));
+  const owners = new Map([...base.owners].map(([k, v]) => { const [, own, items] = /^([^]*?)((?: item)*)$/.exec(k)!; return [id(own) + items, v]; }));
+  const decided = new Map(decisions.map(d => [`${old(d.on)} ${d.about} ${d.rule}`, d.choice as Choice])), planned = (now: Definition[]) => new Planner({ sources, owners, links, was, now, picked: request.picked, open: editor(base), decided: (on, p, rule) => decided.get(`${on} ${names.indexOf(p.file)}#${p.pointer} ${rule}`) }).run();
+
   // ---- the plan ----
-  const planner = new Planner({ sources, owners: new Map([...owners].map(([k, v]) => { const [, own, items] = /^([^]*?)((?: item)*)$/.exec(k)!; return [id(own) + items, v]; })), links, was, now, picked: companion.import.picked ?? {}, text: file => yaml(file) ? undefined : decode(files[files0.indexOf(file)].bytes) });
-  const plan = planner.run(), line = (p?: At) => p && sources.placed.get(p.file)?.parsed.line(p.pointer), rows = rowsOf(changes, plan, x => ids.get(x) ?? x, x => back.get(x) ?? x, line);
-  if (rows.some(r => r.state !== 'updated')) return { rows };
+  const plan = planned(now), line = (p?: At) => p && sources.placed.get(p.file)?.parsed.line(p.pointer);
+  for (const c of copies) plan.notes.set(c.ids, [...plan.notes.get(c.ids) ?? [], c.text]);
+  const rowsNow = () => rowsOf(changes, plan, old, x => back.get(x) ?? x, line), reasons = () => new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v]));
+  let rows = rowsNow();
+  const answer = (more: Partial<Outcome> = {}): Outcome & { names: string[] } => ({ rows, reasons: reasons(), names, ...more });
+  if (rows.some(r => r.state !== 'updated')) return answer();
 
   // ---- the result, and the checks ----
-  const made = files.map((f, i) => { const w = plan.texts.get(files0[i]); return w ? { path: f.path, bytes: encode(w.text, f.bytes), hunks: hunks(decode(f.bytes), w), said: w.value } : { path: f.path, bytes: f.bytes }; });
-  const wrong = (why: string): UpdateAnswer => ({ rows, problem: `${DEFECT} (${why}).` });
+  const written = (plan: Plan) => base.files.map((f, i) => { const w = plan.texts.get(names[i]); return w ? { path: f.path, bytes: encode(w.text, f.bytes) } : f; }), made = written(plan);
+  const wrong = (why: string) => answer({ problem: `${DEFECT} (${why}).` });
   if (!plan.texts.size) return wrong('nothing was written');
-  const main = files0[0], key = (k: string) => k && plan.moved({ file: main, pointer: k }).pointer, picked = Object.fromEntries(Object.entries(companion.import.picked ?? {}).map(([k, v]) => { const i = k.indexOf('#'), m = plan.moved({ file: k.slice(0, i), pointer: k.slice(i + 1) }); return [`${m.file}#${m.pointer}`, v]; }));
-  const gone = new Set(was.filter(d => d.name && !now.some(n => n.id === d.id)).map(d => links[d.id]?.[0]?.pointer)), chosen = [...companion.import.chosen.filter(k => !k || !gone.has(k)).map(key), ...plan.added];
-  const second = await readSchema({ ...request, files: made, chosen, picked }), result = second.answer.conversion.result;
+  const main = names[0], keys = (plan: Plan) => {
+    const key = (k: string) => k && plan.moved({ file: main, pointer: k }).pointer, gone = new Set(was.filter(d => d.name && !now.some(n => n.id === d.id)).map(d => links[d.id]?.[0]?.pointer));
+    return [[...companion.import.chosen.filter(k => !k || !gone.has(k)).map(key), ...plan.added], Object.fromEntries(Object.entries(request.picked).map(([k, v]) => { const i = k.indexOf('#'), m = plan.moved({ file: k.slice(0, i), pointer: k.slice(i + 1) }); return [`${m.file}#${m.pointer}`, v]; }))] as [string[], Record<string, number>];
+  };
   // Outside of the planned places, each file is letter for letter the same. The copy is compared with the original itself.
-  for (const [i, f] of files.entries()) { const w = plan.texts.get(files0[i]); if (w?.edits && !untouched(decode(f.bytes), decode(made[i].bytes), w.edits)) return wrong('a place that nobody wanted to change is different'); }
-  // 1 and 2: each file says exactly what was planned. What was not planned is the same as before, because the plan is made from the original.
-  for (const [i, m] of made.entries()) if (m.said !== undefined) { const got = second.sources?.placed.get(files0[i])?.parsed.value; if (!equal(got, m.said)) return wrong('the text does not say what was planned'); }
-  if (!result) {
+  for (const [i, f] of base.files.entries()) { const w = plan.texts.get(names[i]); if (w?.edits && !untouched(decode(f.bytes), decode(made[i].bytes), w.edits)) return wrong('a place that nobody wanted to change is different'); }
+  const [chosen, picked] = keys(plan), again = await readSchema({ ...request, files: made, chosen, picked }), result = again.answer.conversion.result;
+  // Each file says exactly what was planned.
+  for (const [i] of made.entries()) { const w = plan.texts.get(names[i]); if (w && again.sources && plain(again.sources.placed.get(names[i])?.parsed.value) !== plain(w.value)) return wrong('the text does not say what was planned'); }
+  if (!result || !again.sources) {
     // The file says what was planned, but nobody could use it: such as a minimum above the maximum.
-    const n = second.answer.conversion.notes.find(n => n.outcome === 'blocking');
-    return n ? { rows: rows.map(r => ({ ...r, state: 'conflict', reasons: [{ text: `With ${rows.length > 1 ? 'these changes' : 'this change'}, the original could not be imported any more: ${n.at ? `${n.at}: ` : ''}${n.text}` }] })) } : wrong('it cannot be read');
+    const n = again.answer.conversion.notes.find(n => n.outcome === 'blocking');
+    if (!n) return wrong('it cannot be read');
+    rows = rows.map(r => ({ ...r, state: 'conflict', reasons: [{ text: `With ${rows.length > 1 ? 'these changes' : 'this change'}, the original could not be imported any more: ${n.at ? `${n.at}: ` : ''}${n.text}` }] }));
+    return answer();
   }
-  // 3: every reference that led somewhere still does.
-  const lost = (s: typeof sources) => [...s.placed].flatMap(([file, { parsed }]) => references(parsed.value).filter(r => { try { s.target(file, r.at, r.reference); return false; } catch { return true; } })), before = lost(sources).length, after = lost(second.sources!);
-  if (after.length > before) { const r = after[0]; return { rows: rows.map(x => x.gone ? { ...x, state: 'conflict', reasons: [{ text: `"${r.reference}" in the original still refers to something that would be gone`, file: main }] } : x), ...!rows.some(x => x.gone) && { problem: `${DEFECT} ("${r.reference}" leads to nothing).` } }; }
-  // 5: imported again, it is the UDM of the architect, except for what the import has changed from the start.
-  const against = (definitions: Definition[], links: Record<string, string[]>) => { const c = compareVersions(doc.definitions, definitions); return changesSince(companionOf(doc, companion.files, { links, definitions, import: companion.import }, c.ids), doc).filter(x => !x.own); };
-  const from = (x: string) => back.get(x) ?? x, known = new Set(changes.map(c => c.id)), always = new Set(changesSince(companionOf(doc, companion.files, { links: first.answer.links, definitions: read.map(d => d), import: companion.import }, back), doc).filter(c => !c.own && !known.has(from(c.id))).map(c => `${c.id} ${c.text}`));
+  // Every reference that led somewhere still does.
+  const lost = (s: Sources) => [...s.placed].flatMap(([file, { parsed }]) => references(parsed.value).filter(r => { try { s.target(file, r.at, r.reference); return false; } catch { return true; } })), before = lost(sources).length, after = lost(again.sources);
+  if (after.length > before) {
+    if (!rows.some(r => r.gone)) return wrong(`"${after[0].reference}" leads to nothing`);
+    rows = rows.map(x => x.gone ? { ...x, state: 'conflict', reasons: [{ text: `"${after[0].reference}" in the original still refers to something that would be gone`, file: main }] } : x);
+    return answer();
+  }
+  // What only the original knows is still there. UDM never knew it, so reading the result cannot tell.
+  const facts = keptIn(base, again.sources, plan, was, now, links, names);
+  if (facts.lost.length) { const { at, key } = facts.lost[0]; return wrong(`"${key}" of ${at.file}${line(at) ? `, line ${line(at)}` : ''} is not there any more, or is different`); }
+  // Alternatives and conditions around the change still mean the same for everything else.
+  const files0 = await renamedOnly(base, was, now, planned, written, keys, readSchema, request);
+  for (const e of effects(files0, again.sources)) {
+    const who = new Set(e.changed.flatMap(c => nearest(plan.touched.map(t => ({ ...t, at: plan.moved(t.at) })), c)));
+    for (const x of who.size ? who : plan.touched.flatMap(t => t.ids)) if (!plan.reasons.get(x)?.some(r => r.text === e.text)) plan.reasons.set(x, [...plan.reasons.get(x) ?? [], { kind: 'conflict', text: e.text, place: valueAt(sources.placed.get(e.place.file)?.parsed.value, e.place.pointer) === undefined ? undefined : e.place }]);
+  }
+  if (plan.reasons.size) { rows = rowsNow(); return answer(); }
+  // Imported again, it is the UDM of the architect, except for what the import has changed from the start.
+  const view = { ...doc, definitions: withLimits(doc.definitions) }, against = (definitions: Definition[], links: Record<string, string[]>) => { const c = compareVersions(view.definitions, definitions); return changesSince(companionOf(view, companion.files, { links, definitions, import: companion.import }, c.ids), view).filter(x => !x.own); };
+  const known = new Set(changes.map(c => c.id)), always = new Set(changesSince(companionOf(doc, companion.files, { links: start.answer.links, definitions: imported.map(d => d), import: companion.import }, back), doc).filter(c => !c.own && !known.has(back.get(c.id) ?? c.id)).map(c => `${c.id} ${c.text}`));
   // Some names were never in the original: the import makes them from the place. They are not a difference.
-  const placed = new Map(was.filter(d => d.name && links[d.id]?.[0] && !['$defs', 'definitions'].includes(steps(links[d.id][0].pointer).at(-2)!) && links[d.id][0].pointer).map(d => { const m = plan.moved(links[d.id][0]); return [`${files0.indexOf(m.file)}#${m.pointer}`, now.find(n => n.id === d.id)?.name]; }));
-  for (const d of result) { const name = d.name && placed.get(second.answer.links[d.id]?.[0] ?? ''); if (name) d.name = name; }
-  const rest = against(result, second.answer.links).filter(c => !always.has(`${c.id} ${c.text}`));
-  if (rest.length) return check(rows, rest);
+  const placed = new Map(was.filter(d => d.name && links[d.id]?.[0]?.pointer && !['$defs', 'definitions'].includes(steps(links[d.id][0].pointer).at(-2)!)).map(d => { const m = plan.moved(links[d.id][0]); return [`${names.indexOf(m.file)}#${m.pointer}`, now.find(n => n.id === d.id)?.name]; }));
+  for (const d of result) { const n = d.name && placed.get(again.answer.links[d.id]?.[0] ?? ''); if (n) d.name = n; }
+  const rest = against(result, again.answer.links).filter(c => !always.has(`${c.id} ${c.text}`));
+  if (rest.length) { rows = check(rows, rest); return answer(); }
   // What the import says about the result is what it said about the original. A new difference would be a loss that nobody planned.
-  const said = (n: typeof first.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [old, next] = [first, second].map(x => said(x.answer.conversion.notes));
-  for (const [code, list] of next) if (list.length > (old.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type') { const n = list.find(l => !old.get(code)?.some(o => o.at === l.at)) ?? list[0]; return check(rows, [{ id: '', at: n.at, text: n.text }]); }
-  return { rows, files: made.map(({ path, bytes, hunks }) => ({ path, bytes, ...hunks && { hunks } })) };
+  const said = (n: typeof again.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [first, next] = [base.answer, again.answer].map(x => said(x.conversion.notes));
+  for (const [code, list] of next) if (list.length > (first.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type') { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
+  return answer({ facts: facts.facts, files: made.map(({ path, bytes }, i) => { const w = plan.texts.get(names[i]), copy = base.files[i] !== files[i]; return { path, bytes, ...(w || copy) && { hunks: hunks(decode(files[i].bytes), { text: decode(bytes), edits: copy ? undefined : w?.edits }) } }; }) });
+}
+
+/** The files with only the new names. A name that is new everywhere changes no meaning, so the rest is compared with this. */
+async function renamedOnly(base: Stage, was: Definition[], now: Definition[], planned: (now: Definition[]) => Plan, written: (p: Plan) => File[], keys: (p: Plan) => readonly [string[], Record<string, number>], read: typeof readSchema, request: { main: string; used: string[]; version?: string }): Promise<Sources> {
+  const fields = elementsOf(now), names = new Map(now.map(d => [d.id, d.name])), renamed = was.map(d => ({ ...d, ...d.name && names.get(d.id) && { name: names.get(d.id) }, type: 'object' in d.type ? { object: { ...d.type.object, elements: d.type.object.elements.map(e => ({ ...e, name: fields.get(e.id)?.name ?? e.name })) } } : d.type }));
+  if (equal(renamed, was)) return base.sources;
+  const plan = planned(renamed);
+  if (plan.reasons.size || !plan.texts.size) return base.sources;
+  const [chosen, picked] = keys({ ...plan, added: [] });
+  return (await read({ ...request, files: written(plan), chosen, picked })).sources ?? base.sources;
+}
+
+function keptIn(base: Stage, after: Sources, plan: Plan, was: Definition[], now: Definition[], links: Record<string, At[]>, files: string[]) {
+  const there = new Set(idsOf(now)), values = (s: Sources) => new Map(files.map(f => [f, s.placed.get(f)?.parsed.value])), names = new Map<string, Set<string>>(), fields = elementsOf(now), definitions = new Map(now.map(d => [d.id, d.name]));
+  // What goes is known from UDM: the fields and definitions that are not in it any more. The rest is said by the plan.
+  const gone = new Set([...idsOf(was).filter(x => !there.has(x)).flatMap(x => links[x] ?? []), ...plan.emptied].map(p => `${p.file}#${p.pointer}`)), out = new Set(was.flatMap(d => 'object' in d.type ? d.type.object.elements.filter(e => !there.has(e.id)).map(e => e.name) : []));
+  const rename = (a: string, b?: string) => { if (b !== undefined && a !== b) names.set(a, (names.get(a) ?? new Set()).add(b)); };
+  for (const d of was) { if (d.name) rename(d.name, definitions.get(d.id)); if ('object' in d.type) for (const e of d.type.object.elements) rename(e.name, fields.get(e.id)?.name); }
+  const taken = new Set(plan.taken.map(t => `${t.at.file}#${t.at.pointer} ${t.key}`)), touched = new Set(plan.touched.map(t => `${t.at.file}#${t.at.pointer}`));
+  // A field that is described at several places goes at all of them.
+  const isGone = (p: At) => { const key = `${p.file}#${p.pointer}`; if (gone.has(key)) return true; const way = steps(p.pointer); return way.at(-2) === 'properties' && out.has(way.at(-1)!) && touched.has(`${p.file}#${p.pointer.slice(0, -(step(way.at(-1)!).length + '/properties'.length))}`); };
+  return kept(values(base.sources), values(after), { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names });
+}
+
+/** A reference with a copy of what it refers to in its place. Only if the copy means the same there. */
+function copied(s: Stage, at: At, open: (file: string) => Text): { file: string; at: string; value: unknown; text: string; from: string } | undefined {
+  const root = s.sources.placed.get(at.file)?.parsed, schema = valueAt(root?.value, at.pointer);
+  if (!root || !at.pointer || !isObject(schema) || typeof schema.$ref !== 'string') return undefined;
+  let target: At;
+  try { const t = s.sources.target(at.file, at.pointer, schema.$ref); target = { file: t.place, pointer: t.pointer }; } catch { return undefined; }
+  const value = valueAt(root.value, target.pointer), area = (p: At) => s.sources.areaOf(p.file, p.pointer), inside = (p: At, q: At) => p.file === q.file && (p.pointer === q.pointer || p.pointer.startsWith(`${q.pointer}/`));
+  // Its own references have to mean the same here, and nobody else may know it by a name.
+  if (target.file !== at.file || area(target).pointer !== area(at).pointer || !isObject(value) || !copyable(value) || inside(at, target) || [...root.inexact.keys()].some(k => inside({ file: at.file, pointer: k }, target))) return undefined;
+  // What contains itself would lead back to the old one.
+  const seen = new Set<string>(), queue: At[] = [target];
+  for (let p = queue.pop(); p; p = queue.pop()) {
+    if (seen.has(`${p.file}#${p.pointer}`)) continue;
+    seen.add(`${p.file}#${p.pointer}`);
+    const here = p, v = valueAt(s.sources.placed.get(p.file)?.parsed.value, p.pointer), found: At[] = [];
+    visit(v, (x, way) => { if (typeof x.$ref === 'string') try { const t = s.sources.target(here.file, here.pointer + way.map(step).join(''), x.$ref); found.push({ file: t.place, pointer: t.pointer }); } catch { /* It leads nowhere, also in the copy. */ } });
+    if (found.some(t => inside(t, target) || inside(target, t))) return undefined;
+    queue.push(...found);
+  }
+  const more = Object.keys(schema).length > 1;
+  if (more && ((area(at).draft ?? 2020) <= 7 || 'allOf' in schema)) return undefined;
+  const t = open(at.file), next = more ? Object.fromEntries(Object.entries(schema).map(([k, v]) => k === '$ref' ? ['allOf', [value]] : [k, v])) : value;
+  try {
+    if (more) { t.rename(`${at.pointer}/$ref`, 'allOf'); t.replace(`${at.pointer}/$ref`, [value]); } else t.replace(at.pointer, value);
+    return { file: at.file, at: at.pointer, value: next, text: t.write().text, from: steps(target.pointer).at(-1) ?? target.file };
+  } catch { return undefined; }
+}
+
+/** A limit beside a reference: the import reads both together as one type. So that is what has to come back. */
+function withLimits(all: Definition[]): Definition[] {
+  const byId = new Map(all.map(d => [d.id, d]));
+  const flat = (d: Definition, depth = 0): Definition => {
+    const to = 'ref' in d.type ? byId.get(d.type.ref.definition) : undefined;
+    if (!to || depth > 50) return d;
+    const { type, constraints } = flat(to, depth + 1), limits = new Map((constraints ?? []).map(c => [c.kind, c]));
+    if (!('builtin' in type)) return d;
+    for (const c of d.constraints ?? []) { const a = limits.get(c.kind)?.value as never, b = c.value as never; limits.set(c.kind, a === undefined ? c : { ...c, value: c.kind === 'enum' ? (a as unknown[]).filter(x => (b as unknown[]).some(y => equal(x, y))) : c.kind.startsWith('min') ? Math.max(a, b) : c.kind.startsWith('max') ? Math.min(a, b) : b }); }
+    return { ...d, type, constraints: [...limits.values()] };
+  };
+  return all.map(d => !d.name && d.constraints?.length ? flat(d) : d);
 }
 
 function untouched(before: string, after: string, edits: { from: number; to: number; text: string }[]): boolean {
@@ -90,19 +261,18 @@ function untouched(before: string, after: string, edits: { from: number; to: num
 }
 
 /** Something in the original stands behind this that the plan did not see. It is said at the change, not hidden. */
-function check(rows: Row[], rest: Change[]): UpdateAnswer {
-  const text = (c: Change) => `With this change, reading the original again gives something else: ${c.at} ${c.text}. So the original has a rule here that is not followed yet`;
-  const hit = rows.some(r => rest.some(c => c.id === r.id));
-  return { rows: rows.map(r => { const mine = rest.filter(c => c.id === r.id || !hit); return mine.length ? { ...r, state: 'unsupported', reasons: mine.slice(0, 3).map(c => ({ text: text(c) })) } : r; }) };
+function check(rows: Row[], rest: Change[]): Row[] {
+  const text = (c: Change) => `With this change, reading the original again gives something else: ${c.at} ${c.text}. So the original has a rule here that is not followed yet`, hit = rows.some(r => rest.some(c => c.id === r.id));
+  return rows.map(r => { const mine = rest.filter(c => c.id === r.id || !hit); return mine.length ? { ...r, state: 'unsupported', reasons: mine.slice(0, 3).map(c => ({ text: text(c) })) } : r; });
 }
 
 function rowsOf(changes: Change[], plan: Plan, old: (id: string) => string, now: (id: string) => string, line: (p?: At) => number | undefined): Row[] {
-  const left = new Map(plan.reasons), rows = changes.map((c): Row => {
+  const left = new Map(plan.reasons), why = (all: Reason[]): Why[] => all.map(r => ({ text: r.text, ...r.place && { file: r.place.file, line: line(r.place) }, ...r.also && { also: r.also } })), rows = changes.map((c): Row => {
     const id = old(c.id), reasons = left.get(id) ?? left.get(c.id) ?? left.get(`new ${c.id}`) ?? [];
     for (const k of [id, c.id, `new ${c.id}`]) left.delete(k);
-    return { ...c, state: reasons.some(r => r.kind === 'conflict') ? 'conflict' : reasons.length ? 'unsupported' : 'updated', reasons: reasons.map(r => ({ text: r.text, ...r.place && { file: r.place.file, line: line(r.place) }, ...r.also && { also: r.also } })), notes: plan.notes.get(id) ?? plan.notes.get(c.id) ?? [] };
+    return { ...c, state: reasons.some(r => r.kind === 'conflict') ? 'conflict' : reasons.length ? 'unsupported' : 'updated', reasons: why(reasons), notes: plan.notes.get(id) ?? plan.notes.get(c.id) ?? [] };
   });
   // A reason can also belong to something that a change leads to.
-  for (const [id, reasons] of left) rows.push({ id: now(id), at: steps(reasons[0].place?.pointer ?? '').filter(s => s !== 'properties').slice(-2).join(' / ') || 'The schema', text: 'has to be changed too', state: reasons.some(r => r.kind === 'conflict') ? 'conflict' : 'unsupported', reasons: reasons.map(r => ({ text: r.text, ...r.place && { file: r.place.file, line: line(r.place) }, ...r.also && { also: r.also } })), notes: [] });
+  for (const [id, reasons] of left) rows.push({ id: now(id), at: steps(reasons[0].place?.pointer ?? '').filter(s => s !== 'properties').slice(-2).join(' / ') || 'The schema', text: 'has to be changed too', state: reasons.some(r => r.kind === 'conflict') ? 'conflict' : 'unsupported', reasons: why(reasons), notes: [] });
   return rows;
 }

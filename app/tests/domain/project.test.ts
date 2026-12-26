@@ -58,7 +58,9 @@ test('the domain does not know Vue, the browser or the platform', () => {
   const folder = path.resolve(import.meta.dirname, '../../src/domain');
   for (const f of fs.readdirSync(folder, { recursive: true, encoding: 'utf8' }).filter(f => f.endsWith('.ts'))) {
     const text = fs.readFileSync(path.join(folder, f), 'utf8');
-    for (const [, from] of text.matchAll(/from '([^']+)'/g)) expect(from, f).toMatch(f.includes(path.sep) ? /^\.\.?\/[\w-]+$|^jsonc-parser$/ : /^\.\/|check-core\.mjs$|^jsonc-parser$/);
+    // The YAML library is large, so the one file that needs it is only loaded for a YAML file.
+    expect(text, f).not.toMatch(/from '\.\/yamlText'/);
+    for (const [, from] of text.matchAll(/from '([^']+)'/g)) if (!(from === 'yaml' && f.endsWith('yamlText.ts'))) expect(from, f).toMatch(f.includes(path.sep) ? /^\.\.?\/[\w-]+$|^jsonc-parser$/ : /^\.\/|check-core\.mjs$|^jsonc-parser$/);
     expect(text, f).not.toMatch(/\b(window|document\.(query|get|create|body)|localStorage|navigator)\b/);
   }
 });

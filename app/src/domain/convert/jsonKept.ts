@@ -1,0 +1,68 @@
+import { ADDRESS, LISTS as NAMED, references } from './jsonDrafts';
+import { isNull } from './jsonReach';
+import { isObject, step, valueAt } from './read';
+import type { At } from './jsonEffects';
+
+// What only the original says must still be there after an export: rules that UDM does not have, extensions, remarks and
+// addresses. Reading the result into UDM cannot find a loss here, because UDM never knew it. So both files are compared
+// with each other, without the plan of the change: only what was removed on purpose may be missing.
+
+/** What UDM can say, so that it can be different. Everything else is only in the original. */
+const SAID = new Set(['type', 'enum', 'const', 'required', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'minItems', 'maxItems', 'description', 'default', '$ref']);
+const ONE = ['items', 'not', 'if', 'then', 'else', 'contains', 'propertyNames', 'additionalProperties', 'unevaluatedProperties', 'additionalItems', 'unevaluatedItems'], MAPS = ['properties', 'patternProperties', 'dependentSchemas', 'dependencies', ...NAMED], LISTS = ['allOf', 'anyOf', 'oneOf', 'prefixItems', 'items'];
+const own = (o: Record<string, unknown>, k: string) => Object.hasOwn(o, k);
+/** The order of names has no meaning. */
+export const plain = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => isObject(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x);
+
+export interface Intent {
+  /** Where something is now. */ moved: (at: At) => At;
+  /** A field or a definition that was removed, or a type that was replaced by another kind of type. */ gone: (at: At) => boolean;
+  /** It got a name. So it is in the definitions now, and a reference is in its place. */ named: (at: At) => boolean;
+  /** A rule that was taken out by a decision, or a format that belongs to the old type. */ taken: (at: At, key: string) => boolean;
+  /** New names of fields, for the rules that name them. */ names: Map<string, Set<string>>;
+}
+export interface Kept { /** How many facts were compared. */ facts: number; lost: { at: At; key: string }[] }
+
+export function kept(before: Map<string, unknown>, after: Map<string, unknown>, { moved, gone, named, taken, names }: Intent): Kept {
+  const out: Kept = { facts: 0, lost: [] };
+  const renamed = (a: unknown, b: unknown): boolean => typeof a === 'string' && typeof b === 'string' ? a === b || Boolean(names.get(a)?.has(b)) : Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => renamed(x, b[i])) : plain(a) === plain(b);
+  function walk(v: unknown, w: unknown, at: At) {
+    if (gone(at)) return;
+    const lose = (key: string) => { if (!taken(at, key)) out.lost.push({ at, key }); };
+    if (!isObject(v)) { if (typeof v === 'boolean') { out.facts++; if (w !== v && !(v && isObject(w))) lose('true or false'); } return; }
+    if (!isObject(w)) { lose('everything'); return; }
+    let there = w;
+    if (named(at)) {
+      const { $ref, anyOf, ...beside } = w, ref = [$ref, ...Array.isArray(anyOf) ? anyOf.map((x: unknown) => isObject(x) ? x.$ref : undefined) : []].find(x => typeof x === 'string') as string | undefined, target = ref?.startsWith('#') ? valueAt(after.get(at.file), decodeURI(ref.slice(1)).replaceAll('%23', '#')) : undefined;
+      if (!isObject(target)) { lose('everything'); return; }
+      there = { ...target, ...beside };
+    }
+    for (const [k, x] of Object.entries(v)) {
+      const inner: At = { file: at.file, pointer: at.pointer + step(k) }, y = there[k];
+      if (MAPS.includes(k) && isObject(x)) {
+        for (const [n, value] of Object.entries(x)) {
+          const place: At = { file: at.file, pointer: inner.pointer + step(n) };
+          if (gone(place)) continue;
+          const name = moved(place).pointer.split('/').at(-1)!.replaceAll('~1', '/').replaceAll('~0', '~'), found = [name, ...names.get(n) ?? [], n].find(z => isObject(y) && own(y, z));
+          if (found === undefined) { if (!taken(at, k)) out.lost.push({ at: place, key: n }); } else if (Array.isArray(value)) { out.facts++; if (!renamed(value, (y as Record<string, unknown>)[found]) && !taken(at, k)) lose(k); } else walk(value, (y as Record<string, unknown>)[found], place);
+        }
+      } else if (LISTS.includes(k) && Array.isArray(x)) {
+        const all = Array.isArray(y) ? y : [], [m, n] = x.length === all.length ? [x.map((o, i) => ({ o, i })), all] : [x.map((o, i) => ({ o, i })).filter(e => !isNull(e.o)), all.filter(o => !isNull(o))];
+        // One that is only there for null may go, if it was removed on purpose or says nothing else.
+        if (x.length !== all.length) x.forEach((o, i) => { if (isNull(o) && !gone({ file: at.file, pointer: `${inner.pointer}/${i}` }) && !all.some(z => plain(z) === plain(o)) && Object.keys(o as object).some(z => !SAID.has(z))) lose(k); });
+        m.forEach(({ o, i }, j) => { if (n[j] === undefined) lose(k); else walk(o, n[j], { file: at.file, pointer: `${inner.pointer}/${i}` }); });
+      } else if (ONE.includes(k)) { out.facts++; if (y === undefined) { if (!gone(inner)) lose(k); } else walk(x, y, inner); } else if (k === 'dependentRequired' && isObject(x)) {
+        for (const [n, value] of Object.entries(x)) { out.facts++; const found = [...names.get(n) ?? [], n].find(z => isObject(y) && own(y, z) && renamed(value, y[z])); if (found === undefined) lose(k); }
+      } else if (k === 'format' || k === 'contentEncoding' || k === 'title') { out.facts++; if (!renamed(x, y)) lose(k); } else if (!SAID.has(k)) { out.facts++; if (plain(x) !== plain(y)) lose(k); }
+    }
+  }
+  for (const [file, v] of before) walk(v, after.get(file), { file, pointer: '' });
+  return out;
+}
+/** Something that must not be copied, because it is there only once, or because it means something else in another place. */
+export function copyable(v: unknown): boolean {
+  let ok = true;
+  const see = (x: unknown) => { if (typeof x !== 'object' || x === null) return; if (isObject(x) && [...ADDRESS, '$dynamicAnchor', '$recursiveAnchor', '$dynamicRef', '$recursiveRef'].some(k => typeof x[k] === 'string' || x[k] === true)) ok = false; Object.values(x).forEach(see); };
+  see(v);
+  return ok && references(v).every(r => r.reference.startsWith('#/'));
+}

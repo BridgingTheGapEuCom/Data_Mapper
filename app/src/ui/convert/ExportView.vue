@@ -1,7 +1,10 @@
 <script setup lang="ts">
 // A schema as a copy for somebody else: its original, or a new file in any format. The project does not change. One of
 // the two never takes the place of the other: what is not possible is said.
-import { computed, ref, useTemplateRef, onMounted, watch } from 'vue';
+import { computed, nextTick, ref, useTemplateRef, onMounted, watch } from 'vue';
+import { companionText } from '../../domain/convert/companion';
+import { optionText, resolved, rewritten, undone } from '../../domain/convert/decide';
+import type { Option } from '../../domain/convert/update';
 import { readable } from '../../domain/convert/bytes';
 import { zip } from '../../domain/convert/zip';
 import { pathName } from '../../domain/create';
@@ -11,9 +14,10 @@ import type { FormatId } from '../../domain/convert/adapter';
 import { isBlocked, type Conversion } from '../../domain/convert/report';
 import { fileName, folderOf, linksOf, originalsOf } from '../../domain/project';
 import type { Row, UpdateAnswer } from '../../domain/convert/update';
-import { useSession, type Doc } from '../session';
+import { docId, useSession, type Doc } from '../session';
 import Icon from '../Icon.vue';
 import ConversionReport from './ConversionReport.vue';
+import DecisionList from './DecisionList.vue';
 import { changesText, useOriginal } from './original';
 import { useWork } from './work';
 
@@ -64,8 +68,9 @@ function remake() { const s = schema.value, l = link.value; if (s && l.state ===
 /** The files to save: the originals, or the originals with the changes. */
 const results = computed((): NonNullable<UpdateAnswer['files']> => link.value.state !== 'connected' ? [] : !waiting.value.length ? files.value : update.busy.value ? [] : update.answer.value?.files ?? []);
 const ready = computed(() => results.value.length > 0), changed = computed(() => results.value.filter(f => f.hunks));
+const unchecked = computed(() => update.answer.value?.unchecked);
 const pieces = computed(() => changed.value.flatMap(f => f.hunks!.map(h => ({ path: f.path, ...h }))));
-const groups = computed(() => { const rows = update.busy.value ? [] : update.answer.value?.rows ?? []; return ([['conflict', 'Conflict', 'a rule of the original stands against it'], ['unsupported', 'Not possible', 'it cannot be written into the original'], ['updated', ready.value ? 'Updated' : 'No problem', ready.value ? 'written into the original' : 'it could be written, but only together with the others']] as const).map(([state, title, about]) => ({ state, title, about, rows: rows.filter(r => r.state === state) })).filter(g => g.rows.length); });
+const groups = computed(() => { const rows = update.busy.value ? [] : update.answer.value?.rows ?? []; return ([['conflict', 'Conflict', 'a rule of the original stands against it'], ['unsupported', 'Not possible', 'it cannot be written into the original'], ['updated', ready.value ? 'Updated' : unchecked.value ? 'Not certain yet' : 'No problem', ready.value ? 'written into the original' : unchecked.value ? 'nothing stands against it so far, but not everything could be checked' : 'it could be written, but only together with the others']] as const).map(([state, title, about]) => ({ state, title, about, rows: rows.filter(r => r.state === state) })).filter(g => g.rows.length); });
 const linesOf = (r: Row['reasons'][number]) => r.file ? ` (${[r.file, ...r.line ? [`line ${r.line}`] : []].join(', ')})` : '';
 const file = computed(() => { const f = results.value[Math.max(0, shownFile.value)] ?? results.value[0], all = f ? readable(f.bytes).split('\n') : []; return f && { text: all.slice(0, LINES).join('\n'), more: Math.max(0, all.length - LINES) }; });
 const why = computed(() => link.value.state === 'reading' ? 'Not ready yet' : link.value.state === 'apart' ? 'It is not connected with its original' : !waiting.value.length ? '' : update.busy.value ? 'Not ready yet' : ready.value ? '' : 'It cannot be exported: see the report');
@@ -75,6 +80,23 @@ function saveOriginal() {
   if (why.value) return;
   platform.download(originalTarget.value, results.value.length === 1 ? results.value[0].bytes : zip(results.value));
   session.told.value = `${originalTarget.value} was given to the browser as a download`;
+}
+
+// ---- deciding a conflict ----
+/** The one whose consequences are shown. Nothing happens before "Apply". */
+const open = ref<string>(), heading = useTemplateRef('heading');
+watch(() => update.answer.value, () => { open.value = undefined; });
+const back = () => nextTick(() => heading.value?.focus());
+async function apply(row: Row, o: Option) {
+  const s = schema.value, l = link.value, [links] = s ? linksOf(s) ?? [] : [];
+  if (!s || l.state !== 'connected' || links === undefined) return;
+  const doc = o.choice === 'undo' ? undone(s.doc, l.companion, new Set([row.id])) : undefined, next = o.choice === 'undo' ? doc && { doc, companion: undefined } : resolved(s.doc, l.companion, row.id, { ...o, choice: o.choice });
+  if (!next) return;
+  const edit = { path: s.path, text: rewritten(session.project.value!.files.get(s.path)!.text!, next.doc), label: o.choice === 'undo' ? `return of ${row.at} to the import` : `decision about ${row.at}`, ...next.companion && { also: [{ path: links, text: companionText(next.companion) }] } };
+  if (!await session.applyFile({ id: docId('schema', s.path), kind: 'schema', path: s.path }, edit)) return;
+  open.value = undefined;
+  session.told.value = o.choice === 'undo' ? `${row.at} is as in the import again. Undo in the schema brings the change back.` : `${row.at}: decided. Undo in the schema takes it back.`;
+  await back();
 }
 
 const reason = computed(() => !answer.value || busy.value ? 'Not ready yet' : isBlocked(answer.value) ? 'It cannot be exported: see what is blocking' : answer.value.notes.some(n => n.significant) && !seen.value ? 'Confirm the differences first' : '');
@@ -132,18 +154,32 @@ function save() {
       </div>
       <section v-if="link.state !== 'reading'" class="told" aria-label="Report">
         <template v-if="link.state === 'connected'">
-          <h2>{{ waiting.length ? [changesText(waiting), ...groups.map(g => `${g.rows.length.toLocaleString('en')} ${g.title.toLowerCase()}`)].join(' · ') : 'Nothing is changed' }}</h2>
+          <h2 ref="heading" tabindex="-1">{{ waiting.length ? [changesText(waiting), ...groups.map(g => `${g.rows.length.toLocaleString('en')} ${g.title.toLowerCase()}`)].join(' · ') : 'Nothing is changed' }}</h2>
           <p v-if="!waiting.length">{{ files.length === 1 ? 'The file is the original' : 'The files are the originals' }}, byte for byte.</p>
           <template v-else>
             <p v-if="!update.busy.value && update.answer.value?.problem" class="warn">{{ update.answer.value.problem }}</p>
-            <p v-if="!update.busy.value && update.answer.value && !ready">No file is made while one of the changes cannot be written. Take it back or change it in the schema, or choose "Another format".</p>
-            <p v-if="ready" class="muted">The result was read again: it gives this schema, and all other parts are as they were.</p>
+            <p v-if="!update.busy.value && update.answer.value && !ready">No file is made while one of the changes cannot be written. Take it back or change it in the schema, or choose "Another format".{{ update.answer.value.unfinished ? ' There was no time to try out what could be done about all of them.' : '' }}</p>
+            <p v-if="ready" class="muted">The result was read again, and it gives this schema. What only the original says was compared too: {{ (update.answer.value?.facts ?? 0).toLocaleString('en') }} rules, remarks and extensions are as they were, except for what is listed here.</p>
             <details v-for="g in groups" :key="g.state" :open="g.state !== 'updated' || g.rows.length <= 20 || undefined"><summary><Icon name="chevron" /><strong :class="{ [g.state]: true }">{{ g.title }}: {{ g.rows.length.toLocaleString('en') }}</strong><span class="muted">{{ g.about }}</span></summary>
               <ul><li v-for="(c, i) in g.rows.slice(0, 200)" :key="i"><button v-if="!c.gone && c.id" class="link" @click="session.openDefinition(doc.path, c.id)">{{ c.at }}</button><template v-else>{{ c.at }}</template>: {{ c.text }}
                 <ul v-if="c.reasons.length && !update.answer.value?.problem || c.notes.length"><template v-if="!update.answer.value?.problem"><li v-for="(r, k) in c.reasons" :key="k">{{ r.text }}{{ linesOf(r) }}<template v-if="r.also">: {{ r.also.slice(0, 5).join(', ') }}{{ r.also.length > 5 ? ` and ${(r.also.length - 5).toLocaleString('en')} more` : '' }}</template></li></template><li v-for="n in c.notes" :key="n" class="muted">{{ n }}</li></ul>
+                <div v-if="c.options && !update.answer.value?.problem" class="options-of" role="group" :aria-label="`What can be done about ${c.at}`">
+                  <button v-for="(o, k) in c.options" :key="k" class="bordered" :aria-expanded="open === `${g.state} ${i} ${k}`" @click="open = open === `${g.state} ${i} ${k}` ? undefined : `${g.state} ${i} ${k}`">{{ optionText(o) }}…</button>
+                </div>
+                <template v-for="(o, k) in c.options" :key="k"><section v-if="open === `${g.state} ${i} ${k}`" class="would" :aria-label="`What this means: ${optionText(o)}`">
+                  <p v-if="o.choice === 'undo'">{{ c.at }} becomes what it was in the import. Other changes stay.</p>
+                  <template v-else>
+                    <p v-for="n in o.notes" :key="n">{{ n }}<template v-if="!/[.…]$/.test(n)">.</template></p>
+                    <template v-if="o.follow.length"><p>These change in the schema too:</p><ul><li v-for="f in o.follow.slice(0, 50)" :key="f.id + f.text">{{ f.at }}: {{ f.text }}</li><li v-if="o.follow.length > 50" class="muted">and {{ (o.follow.length - 50).toLocaleString('en') }} more</li></ul></template>
+                    <template v-if="o.pieces.length"><p>In the original, with only this change:</p><div v-for="(h, n) in o.pieces" :key="n" class="lines"><p class="muted">{{ h.path }}, line {{ h.line }}</p><p v-for="(x, m) in h.old" :key="`o${m}`" class="old"><span class="hidden">Before: </span><span aria-hidden="true">− </span>{{ x }}</p><p v-for="(x, m) in h.now" :key="`n${m}`"><span class="hidden">Now: </span><span aria-hidden="true">+ </span>{{ x }}</p></div><p v-if="o.more" class="muted">and {{ o.more.toLocaleString('en') }} more places</p></template>
+                    <p class="muted">The decision is written down beside the schema, and counts as long as this {{ c.id.startsWith('def_') ? 'definition' : 'field' }} stays as it is now.</p>
+                  </template>
+                  <button class="bordered" @click="apply(c, o)">Apply</button> <button class="bordered" @click="open = undefined; back()">Cancel</button>
+                </section></template>
               </li><li v-if="g.rows.length > 200" class="muted">and {{ (g.rows.length - 200).toLocaleString('en') }} more</li></ul>
             </details>
           </template>
+          <DecisionList :companion="link.companion" :path="doc.path" @back="back" />
           <p v-if="onlyUdm" class="muted">{{ onlyUdm.toLocaleString('en') }} {{ onlyUdm === 1 ? 'change is' : 'changes are' }} only in UDM, such as "sensitive". No other format has {{ onlyUdm === 1 ? 'it' : 'them' }}, so the file does not contain {{ onlyUdm === 1 ? 'it' : 'them' }}.</p>
         </template>
         <template v-else>
@@ -179,6 +215,13 @@ function save() {
 .told { overflow: auto; flex: 0 1 auto; min-height: 80px; max-height: 45%; padding: 8px var(--edge); border-top: 1px solid var(--line); background: var(--panel); }
 .warn, .unsupported { color: var(--warning); }
 .conflict { color: var(--error); }
+.options-of { display: flex; flex-wrap: wrap; gap: 6px; margin: 4px 0; }
+.would { margin: 4px 0 8px; padding: 6px 10px; border: 1px solid var(--line); max-width: 900px; }
+.would p { margin: 0 0 4px; }
+.would .lines { margin: 0 0 6px; max-height: 200px; overflow: auto; }
+.would .lines p { margin: 0; font: var(--text-small)/1.5 var(--code); white-space: pre-wrap; overflow-wrap: anywhere; }
+.would .old { color: var(--muted); }
+h2:focus:not(:focus-visible) { outline: none; }
 .pieces { flex: 1; min-height: 0; overflow: auto; padding: 10px 14px; }
 .pieces h2 { margin: 0 0 2px; font-size: var(--text-small); font-weight: 600; }
 .pieces section { margin-bottom: 12px; }

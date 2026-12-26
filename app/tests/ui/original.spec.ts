@@ -206,3 +206,77 @@ test('a schema from before is connected with its original, what is not certain i
   await expect(page.getByRole('button', { name: 'Connect with the original' })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
 });
+
+const PRICE = '{\n  "$schema": "https://json-schema.org/draft/2020-12/schema",\n  "title": "Order",\n  "type": "object",\n  "properties": {\n    "price": { "type": "number", "multipleOf": 0.01, "x-unit": "EUR" },\n    "note": { "type": "string" }\n  }\n}';
+async function toText(page: Page) {
+  await page.getByRole('treeitem', { name: /^Order/ }).last().press('ArrowRight');
+  await page.getByRole('treeitem', { name: /^price/ }).click();
+  await page.getByLabel('Type', { exact: true }).selectOption({ label: 'string' });
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+}
+test('a conflict is decided with its consequences in view, saved, still there after opening it again, and taken back', async ({ page }) => {
+  await simple(page, { name: 'order.json', mimeType: 'application/json', buffer: Buffer.from(PRICE) }, true);
+  await toText(page);
+  const report = form(page).getByRole('region', { name: 'Report' }), what = report.getByRole('group', { name: /^What can be done about/ }), take = what.getByRole('button', { name: 'Take "multipleOf" out of the original…' });
+  await expect(save(page)).toBeDisabled();
+  await expect(what.getByRole('button')).toHaveText(['Take "multipleOf" out of the original…', 'Undo this change…']);
+  // Everything with the keyboard. Looking at it decides nothing.
+  await take.press('Enter');
+  await expect(take).toHaveAttribute('aria-expanded', 'true');
+  const would = report.getByRole('region', { name: /^What this means/ });
+  await expect(would).toContainText('"multipleOf": 0.01 is taken out of the original');
+  await expect(would).toContainText('order.json, line 6');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await would.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(would).toHaveCount(0);
+  await expect(save(page)).toBeDisabled();
+  await take.press('Enter');
+  await would.getByRole('button', { name: 'Apply' }).press('Enter');
+  await expect(save(page)).toBeEnabled();
+  await expect(report).toContainText('1 decision about the original');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  expect((await saved(page)).bytes.toString()).toBe(PRICE.replace('"number", "multipleOf": 0.01', '"string"'));
+  // Saved, and read again from the folder.
+  await page.getByRole('button', { name: /^Save \d files$/ }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  await page.reload();
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.getByRole('tab', { name: /^order\b/ }).first().click();
+  await expect(properties(page)).toContainText('Order / price: Take "multipleOf" out of the original');
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  await expect(save(page)).toBeEnabled();
+  await report.getByRole('button', { name: 'Take back the decision about Order / price' }).press('Enter');
+  await expect(save(page)).toBeDisabled();
+  await expect(report).toContainText('1 conflict');
+  await page.getByRole('tab', { name: /^order\b/ }).first().click();
+  await page.getByRole('button', { name: /^Undo decision about Order \/ price/ }).click();
+  await expect(properties(page)).toContainText('1 decision about the original');
+});
+test('a change that stands against a rule is taken back from the report, and the others stay', async ({ page }) => {
+  await simple(page, { name: 'order.json', mimeType: 'application/json', buffer: Buffer.from(PRICE) }, true);
+  await toText(page);
+  await page.getByRole('tab', { name: /^order\b/ }).first().click();
+  await rename(page, 'note', 'remark');
+  await page.getByRole('tab', { name: 'Export: order' }).click();
+  const report = form(page).getByRole('region', { name: 'Report' });
+  await report.getByRole('button', { name: 'Undo this change…' }).click();
+  await report.getByRole('button', { name: 'Apply' }).click();
+  await expect(save(page)).toBeEnabled();
+  await expect(report).toContainText('1 change since the import · 1 updated');
+  expect((await saved(page)).bytes.toString()).toBe(PRICE.replace('"note"', '"remark"'));
+});
+test('a YAML original keeps its comments, and a change that somebody made outside of the application is found', async ({ page }) => {
+  const yaml = '# our order\n$schema: https://json-schema.org/draft/2020-12/schema\ntitle: Order\ntype: object\nproperties:\n  note: {type: string}   # free text\n  other: &o\n    type: string\n  same: *o\n';
+  await simple(page, { name: 'order.yaml', mimeType: 'text/yaml', buffer: Buffer.from(yaml) });
+  const [at, text] = await page.evaluate(async () => {
+    const find = async (dir: FileSystemDirectoryHandle, way: string): Promise<[string, string] | undefined> => { for await (const [n, h] of (dir as unknown as { entries: () => AsyncIterable<[string, FileSystemHandle]> }).entries()) { if (h.kind === 'directory') { const x = await find(h as FileSystemDirectoryHandle, `${way}${n}/`); if (x) return x; } else if (n.endsWith('.udm.json')) return [way + n, await (await (h as FileSystemFileHandle).getFile()).text()]; } return undefined; };
+    return (await find(await (await navigator.storage.getDirectory()).getDirectoryHandle('shop'), ''))!;
+  });
+  await write(page, at, [...Buffer.from(text.replace('"name": "note"', '"name": "remark"'))]);
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await expect(properties(page)).toContainText('1 change since the import');
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  await expect(save(page)).toBeEnabled();
+  expect((await saved(page)).bytes.toString()).toBe(yaml.replace('note:', 'remark:'));
+});

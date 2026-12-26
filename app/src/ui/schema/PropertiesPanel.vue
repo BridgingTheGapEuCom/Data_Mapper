@@ -8,6 +8,7 @@ import { fileName } from '../../domain/project';
 import { elementName, type Item, type SchemaModel, type Use } from '../../domain/schema';
 import type { SchemaUser } from '../../domain/schemaUse';
 import type { Change, SchemaEditor } from '../../domain/schemaEdit';
+import DecisionList from '../convert/DecisionList.vue';
 import { changesText, type Original } from '../convert/original';
 import Icon from '../Icon.vue';
 import PropertiesFrame from '../properties/PropertiesFrame.vue';
@@ -229,6 +230,7 @@ const about = computed((): Line[] => {
               <ul><li v-for="(c, i) in origin.changes.slice(0, 200)" :key="i"><button v-if="!c.gone" class="link" @click="emit('place', c.id)">{{ c.at }}</button><template v-else>{{ c.at }}</template>: {{ c.text }}<span v-if="c.own" class="muted"> (only in UDM)</span></li><li v-if="origin.changes.length > 200" class="muted">and {{ (origin.changes.length - 200).toLocaleString('en') }} more</li></ul>
             </details>
             <p v-else>{{ changesText(origin.changes) }}</p>
+            <DecisionList :companion="origin.companion" :path class="since" />
             <p class="note muted">{{ model.doc.source!.links }} says where each field comes from. This file, that one and the {{ originals.length === 1 ? 'original' : 'originals' }} belong together.</p>
           </template>
           <template v-else-if="origin.state === 'apart'"><p v-if="origin.problem" class="unlinked" role="status">{{ origin.problem.replace(/\.$/, '') }}.</p>

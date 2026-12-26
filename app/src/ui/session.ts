@@ -159,7 +159,7 @@ export function createSession(platform: Platform) {
   /** Changes a schema or an integration, or makes a new file. The question, if there is one, comes first. */
   async function applyFile(d: Doc, edit: FileEdit): Promise<boolean> {
     const p = project.value!, before = p.files.get(edit.path)?.text;
-    if (edit.text === before) return true;
+    if (edit.text === before && !edit.also?.length) return true;
     if (edit.question && await ask({ text: edit.question.text, items: edit.question.items }, edit.question.answer) === undefined) return false;
     // The answer can come after another change; the edit was made for what was there before it.
     if (project.value !== p) return false;
