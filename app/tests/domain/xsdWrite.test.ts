@@ -37,6 +37,7 @@ function outline(definitions: Definition[], start: Definition) {
       x = d.type;
     }
     if ('array' in x) return { list: visit(at, x.array.items, open), min: x.array.minItems ?? 0, max: x.array.maxItems };
+    if ('union' in x) return { [x.union.kind]: x.union.options.map(o => [o.name, visit(at, o.type, open)]) };
     if (!('object' in x)) {
       const number = (k: string, round: (n: number) => number) => { if (k in limits && (x as { builtin: string }).builtin === 'integer') limits[k] = round(limits[k] as number); };
       number('minimum', Math.ceil); number('maximum', Math.floor);

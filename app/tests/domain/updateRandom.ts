@@ -34,6 +34,20 @@ function change(u: Udm, r: Random): Made | undefined {
       default: u.limit2(x.key, 'pattern', 'z+'); return { what: 'pattern-names', apart };
     }
   }
+  // One of several kinds: what is not of this kind has nothing to do with it.
+  const unions = u.all.flatMap(d => 'union' in d.type ? [d.type.union] : []);
+  if (unions.length && r.chance(0.3)) {
+    const x = r.one(unions), o = r.one(x.options), d = 'ref' in o.type ? u.all.find(d => d.id === (o.type as { ref: { definition: string } }).ref.definition) : undefined, b = 'builtin' in o.type ? o.type.builtin : d && !d.name && 'builtin' in d.type ? d.type.builtin : undefined, texts = b === 'string' || b === 'date', numbers = b === 'integer' || b === 'decimal';
+    const none = (is: (m: unknown) => boolean) => function apart(m: unknown): boolean { return !is(m) && (Array.isArray(m) ? m.every(apart) : !isObject(m) || Object.values(m).every(apart)); }, apart = none(m => texts ? typeof m === 'string' : numbers ? typeof m === 'number' : b === 'boolean' ? typeof m === 'boolean' : typeof m === 'object');
+    switch (r.below(6)) {
+      case 0: if (texts) u.limit2(o, 'maxLength', r.one([1, 3])); else if (numbers) u.limit2(o, 'maximum', r.one([1, 5])); else return undefined; return { what: 'limit-kind', apart };
+      case 1: if (!b || x.options.some(y => 'builtin' in y.type && y.type.builtin === 'boolean')) return undefined; o.type = { builtin: 'boolean' }; u.tidy(); return { what: 'type-kind boolean', apart: none(m => typeof m === 'boolean' || (texts ? typeof m === 'string' : typeof m === 'number')) };
+      case 2: if (x.options.length < 3) return undefined; x.options.splice(x.options.indexOf(o), 1); u.tidy(); return { what: 'remove-kind', apart: b ? apart : () => false };
+      case 3: if (x.options.some(y => y.id === 'opt_new')) return undefined; x.options.push({ id: 'opt_new', name: 'boolean', type: { builtin: 'boolean' } }); return { what: 'add-kind', apart: none(m => typeof m === 'boolean') };
+      case 4: if (x.kind === 'types') return undefined; x.kind = x.kind === 'oneOf' ? 'anyOf' : 'oneOf'; return { what: 'choice-kind', apart: () => false };
+      default: o.name = 'New kind'; return { what: 'rename-kind', apart: () => true };
+    }
+  }
   if (!all.length) return undefined;
   const { d, e } = r.one(all), name = e.name, apart = (m: unknown) => !has(m, name), grouped = JSON.stringify(u.object(d).composition ?? '').includes(`"${e.id}"`);
   const builtin = (t: Type) => 'builtin' in t ? t.builtin : undefined, base = builtin(e.type) ?? builtin(anonymous(e)?.type ?? e.type);

@@ -210,7 +210,10 @@ async function renamedOnly(base: Stage, was: Definition[], now: Definition[], cu
 function keptIn(base: Stage, after: Sources, plan: Plan, was: Definition[], now: Definition[], links: Record<string, At[]>, files: string[]) {
   const there = new Set(idsOf(now)), values = (s: Sources) => new Map(files.map(f => [f, s.placed.get(f)?.parsed.value])), names = new Map<string, Set<string>>(), fields = elementsOf(now), definitions = new Map(now.map(d => [d.id, d.name]));
   // What goes is known from UDM: the fields and definitions that are not in it any more. The rest is said by the plan.
-  const gone = new Set([...idsOf(was).filter(x => !there.has(x)).flatMap(x => links[x] ?? []), ...plan.emptied].map(p => `${p.file}#${p.pointer}`)), out = new Set(was.flatMap(d => 'object' in d.type ? d.type.object.elements.filter(e => !there.has(e.id)).map(e => e.name) : []));
+  const options = new Set(was.flatMap(d => 'union' in d.type ? d.type.union.options.map(o => o.id) : []));
+  // A kind that shares its place with the others does not take it along, and one that is still there keeps its place.
+  const stays = new Set([...options].filter(x => there.has(x)).flatMap(x => links[x] ?? []).map(p => `${p.file}#${p.pointer}`));
+  const gone = new Set([...idsOf(was).filter(x => !there.has(x) && !options.has(x)).flatMap(x => links[x] ?? []).filter(p => !stays.has(`${p.file}#${p.pointer}`)), ...plan.emptied].map(p => `${p.file}#${p.pointer}`)), out = new Set(was.flatMap(d => 'object' in d.type ? d.type.object.elements.filter(e => !there.has(e.id)).map(e => e.name) : []));
   const rename = (a: string, b?: string) => { if (b !== undefined && a !== b) names.set(a, (names.get(a) ?? new Set()).add(b)); };
   for (const d of was) { if (d.name) rename(d.name, definitions.get(d.id)); if ('object' in d.type) for (const e of d.type.object.elements) rename(e.name, fields.get(e.id)?.name); }
   const taken = new Set(plan.taken.map(t => `${t.at.file}#${t.at.pointer} ${t.key}`)), touched = new Set(plan.touched.map(t => `${t.at.file}#${t.at.pointer}`));

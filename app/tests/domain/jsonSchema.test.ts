@@ -34,14 +34,14 @@ describe('every line of the tables, in', () => {
     ['limits of text', { type: 'string', minLength: 1, maxLength: 5, pattern: '^[A-Z]+$' }, { is: 'string', minLength: 1, maxLength: 5, pattern: '[A-Z]+' }, []], ['limits of a number', { type: 'number', minimum: 0.5, maximum: 9 }, { is: 'decimal', minimum: 0.5, maximum: 9 }, []],
     ['more than, for a whole number', { type: 'integer', exclusiveMinimum: 0, exclusiveMaximum: 10 }, { is: 'integer', minimum: 1, maximum: 9 }, []], ['a limit between whole numbers', { type: 'integer', minimum: 0.5, exclusiveMaximum: 2.5 }, { is: 'integer', minimum: 1, maximum: 2 }, []],
     ['more than, for a number', { type: 'number', exclusiveMinimum: 0 }, { is: 'decimal', minimum: 0 }, ['approximated! exclusive']], ['more than, below a stricter limit', { type: 'number', exclusiveMinimum: 0, minimum: 1 }, { is: 'decimal', minimum: 1 }, []],
-    ['allowed values', { type: 'string', enum: ['a', 'b'] }, { is: 'string', enum: ['a', 'b'] }, []], ['one value', { const: 'a' }, { is: 'string', enum: ['a'] }, []], ['values without a type', { enum: [1, 2] }, { is: 'integer', enum: [1, 2] }, []], ['values of several types', { enum: [1, 'a'] }, { is: 'any', enum: [1, 'a'] }, []],
+    ['allowed values', { type: 'string', enum: ['a', 'b'] }, { is: 'string', enum: ['a', 'b'] }, []], ['one value', { const: 'a' }, { is: 'string', enum: ['a'] }, []], ['values without a type', { enum: [1, 2] }, { is: 'integer', enum: [1, 2] }, []], ['values of several types', { enum: [1, 'a'] }, { types: { integer: { is: 'integer', enum: [1] }, string: { is: 'string', enum: ['a'] } } }, []],
     ['values with titles', { oneOf: [{ const: 'a', title: 'A' }, { const: 'b' }] }, { is: 'string', enum: ['a', 'b'] }, ['lost remark']], ['values that are objects', { enum: [{ a: 1 }] }, undefined, ['blocking not-yet']], ['two values that are objects', { enum: [{}, { a: 1 }] }, undefined, ['blocking not-yet']], ['a list as a value', { const: [] }, undefined, ['blocking not-yet']],
     ['a number that is too long', '{"type":"integer","maximum":9223372036854775807}', { is: 'integer', maximum: 9223372036854775807 }, ['approximated! number']], ['a long number that is exact', '{"type":"number","maximum":1.50000000000000000}', { is: 'decimal', maximum: 1.5 }, []],
     ['allOf of limits: the stricter one', { allOf: [{ type: 'string', maxLength: 5 }, { type: 'string', maxLength: 3, minLength: 1 }] }, { is: 'string', minLength: 1, maxLength: 3 }, []], ['allOf that contradicts itself', { allOf: [{ type: 'string' }, { type: 'integer' }] }, undefined, ['blocking contradiction']],
     ['limits that contradict each other', { type: 'string', minLength: 3, maxLength: 1 }, undefined, ['blocking contradiction']], ['two patterns', { allOf: [{ type: 'string', pattern: '^a$' }, { pattern: '^b$' }] }, { is: 'string', pattern: 'a' }, ['lost! second-pattern']],
-    ['another type per position', { type: 'array', prefixItems: [{ type: 'string' }, { type: 'integer' }], items: false }, { items: 'any', maxItems: 2 }, ['approximated! by-position', 'approximated! anyOf'].sort()], ['objects per position', { type: 'array', prefixItems: [obj({})] }, undefined, ['blocking by-position']],
+    ['another type per position', { type: 'array', prefixItems: [{ type: 'string' }, { type: 'integer' }], items: false }, { items: { types: { string: 'string', integer: 'integer' } }, maxItems: 2 }, ['approximated! by-position']], ['objects per position', { type: 'array', prefixItems: [obj({})] }, undefined, ['blocking by-position']],
     ['nothing', { allOf: [false] }, undefined, ['blocking nothing']], ['only null', { type: 'null' }, undefined, ['blocking only-null']], ['rules without a type', { minLength: 3 }, { is: 'string', minLength: 3 }, ['approximated! implied-type']], ['fields without a type', { properties: { a: {} } }, { fields: ['a'] }, ['approximated! implied-type']],
-    ['rules for two types', { minLength: 1, minimum: 1 }, undefined, ['blocking no-type']], ['a rule for another type', { type: 'string', minimum: 1 }, 'string', ['lost no-effect']],
+    ['rules for two types', { minLength: 1, minimum: 1 }, { types: { string: { is: 'string', minLength: 1 }, number: { is: 'decimal', minimum: 1 } } }, ['approximated! implied-type']], ['a rule for another type', { type: 'string', minimum: 1 }, 'string', ['lost no-effect']],
     ['only free keys', { type: 'object', additionalProperties: { type: 'string' } }, { free: true, fields: [] }, []], ['also free keys', obj({ a: {} }, { additionalProperties: { type: 'string' } }), { free: true, fields: ['a'] }, []], ['an object about which nothing is said', { type: 'object' }, { fields: [] }, []],
     ['a field that must not be there', obj({ a: false, b: {} }), { fields: ['b'] }, ['lost! forbidden']], ['something required that is not described', obj({}, { required: ['z'] }), { fields: [] }, ['lost! required-unknown']],
     ...['multipleOf', 'uniqueItems', 'not', 'contains', 'readOnly', 'writeOnly', 'minProperties'].map((k): [string, unknown, unknown, string[]] => {
@@ -99,13 +99,14 @@ describe('alternatives', () => {
     expect((places(c.result!).get('root / a') as unknown[])[6]).toBe('string');
     expect(codes(c)).toContain('approximated! only-in-some');
   });
-  test('several simple types are any; other kinds have to be chosen, and the choice is in the report', async () => {
-    expect(await field({ oneOf: [{ type: 'string' }, { type: 'number' }] })).toMatchObject({ type: 'any', notes: ['approximated! oneOf'] });
-    expect(await field({ type: ['string', 'number'] })).toMatchObject({ type: 'any', notes: ['approximated! several-types'] });
+  test('before values of several kinds: several simple types are any; other kinds have to be chosen, and the choice is in the report', async () => {
+    const before = { reading: 3 };
+    expect(await field({ oneOf: [{ type: 'string' }, { type: 'number' }] }, {}, before)).toMatchObject({ type: 'any', notes: ['approximated! oneOf'] });
+    expect(await field({ type: ['string', 'number'] }, {}, before)).toMatchObject({ type: 'any', notes: ['approximated! several-types'] });
     for (const schema of [{ oneOf: [{ type: 'string' }, obj({ a: {} })] }, { type: ['string', 'object'], properties: { a: {} } }, { anyOf: [{ type: 'array' }, obj({ a: {} })] }]) {
-      const a = await read({ $schema: NOW, ...obj({ f: schema }) }), [n] = a.conversion.notes;
+      const a = await read({ $schema: NOW, ...obj({ f: schema }) }, before), [n] = a.conversion.notes;
       expect([a.conversion.result, n.code, n.alternatives?.options.length]).toEqual([undefined, 'several-kinds', 2]);
-      const f = await field(schema, {}, { picked: { [n.alternatives!.key]: 1 } });
+      const f = await field(schema, {}, { ...before, picked: { [n.alternatives!.key]: 1 } });
       expect([f.type, f.notes], JSON.stringify([schema, n])).toEqual([{ fields: ['a'] }, ['approximated! one-alternative']]);
     }
   });
@@ -262,6 +263,8 @@ describe('random schemas', () => {
   test('UDM out and back: only the places that a report names are different', async () => {
     for (let i = 0; i < 600; i++) {
       const definitions = randomUdm(new Random(i)), out = write(definitions), back = await read(out.result!), a = places(definitions), b = places(back.conversion.result!), said = new Set([...out.notes, ...back.conversion.notes].map(n => n.at.replaceAll(' / (items)', '')));
+      // What is different in one kind of a value is different in the value.
+      for (const at of [...said]) for (let i = at.indexOf(' / (as '); i >= 0; i = at.indexOf(' / (as ', i + 1)) said.add(at.slice(0, i));
       for (const n of out.notes) if (n.code === 'any-entries') { const at = n.at.replace(/ \/ \(value\)$/, ''); said.add(at.replaceAll(' / (items)', '')).add(`${at} / (name)`); }
       for (const k of new Set([...a.keys(), ...b.keys()])) if (!said.has(k)) expect(b.get(k), `${i} ${k}`).toEqual(a.get(k));
     }

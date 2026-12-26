@@ -1,4 +1,4 @@
-import type { Definition, Element, ObjectType, Type, UdmDocument } from '../formats';
+import type { Definition, Element, ObjectType, Type, UdmDocument, Union } from '../formats';
 import { elementName, SchemaModel } from '../schema';
 import { inner, languageOf, toJson } from './pattern';
 import { toXsd, xmlText } from './patternXsd';
@@ -70,7 +70,17 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     if ('builtin' in t && !Object.hasOwn(TYPES, t.builtin)) throw new Blocked('unknown-type', `The type "${t.builtin}" is not known`);
     return { type: t, way };
   }
-  const kindOf = (t: Type | undefined) => { const { type } = behind(t); return 'object' in type ? 'object' : 'array' in type ? 'array' : type.builtin === 'any' ? 'any' : 'value'; };
+  /** Several kinds of simple values are a value too. With an object or a list among them, XSD has no type for it. */
+  const kindOf = (t: Type | undefined, seen: Type[] = []): 'object' | 'array' | 'any' | 'value' => {
+    const { type } = behind(t);
+    if ('union' in type) return !seen.includes(type) && type.union.options.length && type.union.options.every(o => kindOf(o.type, [...seen, type]) === 'value') ? 'value' : 'any';
+    return 'object' in type ? 'object' : 'array' in type ? 'array' : type.builtin === 'any' ? 'any' : 'value';
+  };
+  /** The simple types that a value can have, one after the other. */
+  const simplest = (t: Type): Type[] => { const { type } = behind(t); return 'union' in type ? type.union.options.flatMap(o => simplest(o.type)) : [t]; };
+  /** A default as XSD writes it. Nothing if it does not fit, or if this is not certain. */
+  const asDefault = (v: unknown, t: Type) => { for (const x of simplest(t)) { const { type } = behind(x), out = 'builtin' in type && fits(v, limitsOf(x)) ? written(v, type.builtin) : undefined; if (out !== undefined) return out; } return undefined; };
+  const canBeEmpty = (t: Type) => simplest(t).some(x => { const { type } = behind(x); return 'builtin' in type && type.builtin === 'string' && fits('', limitsOf(x)) === true; });
 
   /** If a value fits. Nothing if that is not certain. */
   const fits = (v: unknown, l: Limits): boolean | undefined => {
@@ -152,6 +162,11 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     told.add(d.id);
     const place = placeOf(d), look = report.look(d as unknown as Record<string, unknown>, place);
     look.skip('id', 'constraints'); look.take('type', 'name');
+    if ('union' in d.type) {
+      const { kind, options } = d.type.union;
+      if (kindOf(d.type) === 'any') report.note({ outcome: 'lost', code: 'several-kinds', text: `It can be ${options.map(o => o.name).join(' or ')}. XSD has only one content for an element, so here it can be anything.`, significant: true, ...place });
+      else report.note({ outcome: 'approximated', code: 'first-kind', text: `In XML, every value is a text, and the first of these types that it fits counts: ${byForm(d.type.union).map(o => o.name).join(', ')}`, significant: kind !== 'anyOf', ...place });
+    }
     const { notes } = planOf(d);
     report.preserved += Math.max(0, (d.constraints?.length ?? 0) - notes.length);
     for (const n of notes) report.note({ outcome: 'lost', ...n, ...place });
@@ -161,8 +176,17 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
 
   /** The type as a name, or as what is written in place. */
   type Written = { type: string } | { inline: Tag };
+  /** The order counts. A text comes last, because everything is a text. What was made from an XSD has its order already. */
+  const byForm = (u: Union) => u.kind === 'anyOf' ? u.options : u.options.toSorted((a, b) => Number(canBeText(a.type)) - Number(canBeText(b.type)));
+  const canBeText = (t: Type) => simplest(t).some(x => { const { type } = behind(x); return 'builtin' in type && type.builtin === 'string'; });
   function simple(t: Type, inside: string[]): Written {
     if ('builtin' in t) return { type: `xs:${TYPES[t.builtin]}` };
+    if ('union' in t) {
+      const each = byForm(t.union).map(o => simple(o.type, inside)), names = each.flatMap(x => 'type' in x ? [x.type] : []);
+      // The names come first in XSD. If the order counts, they are written like the others.
+      const last = each.findLastIndex(x => 'type' in x), mixed = each.findIndex(x => 'inline' in x) < last && names.length < each.length;
+      return { inline: tag('simpleType', {}, [mixed ? tag('union', {}, each.map(x => 'inline' in x ? x.inline : tag('simpleType', {}, [tag('restriction', { base: x.type })]))) : tag('union', { memberTypes: names.length ? names.join(' ') : undefined }, each.map(x => 'inline' in x && x.inline))]) };
+    }
     const d = all.get((t as { ref: { definition: string } }).ref.definition)!;
     if (d.name) return { type: refTo(d) };
     tell(d);
@@ -196,7 +220,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
 
   function typeOf(d: Definition): Tag {
     const name = nameOf(d);
-    if (kindOf(d.type) === 'value') return tag('simpleType', { name }, [restriction(d, [d.id])]);
+    if (kindOf(d.type) === 'value') return 'union' in d.type ? { ...(simple(d.type, [d.id]) as { inline: Tag }).inline, attrs: { name } } : tag('simpleType', { name }, [restriction(d, [d.id])]);
     if ('object' in d.type) return { ...complex(d, d.type.object, []), attrs: { name, mixed: isMixed(d.type.object) ? 'true' : undefined } };
     // Another name for the same.
     const c = content(d.type, [d.id]), o = (behind(d.type).type as { object: ObjectType }).object, mixed = isMixed(o) ? 'true' : undefined;
@@ -250,7 +274,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
           }
           const s = kind === 'any' ? { type: 'xs:anySimpleType' } : simple(e.type, inside);
           if (!e.required) {
-            const free = kind === 'any' || ((type as { builtin: string }).builtin === 'string' && fits('', limitsOf(e.type)) === true);
+            const free = kind === 'any' || canBeEmpty(e.type);
             report.note({ outcome: 'approximated', code: 'text-required', text: `In XML, a text that is missing is an empty text${free ? '' : ', and here it has to fit its type'}`, significant: !free, ...place });
           }
           if ('type' in s) base = s.type;
@@ -263,14 +287,14 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
           return;
         }
         if (attribute) {
-          const s = kind === 'any' ? { type: 'xs:anySimpleType' } : simple(e.type, inside), value = !must && kind === 'value' && fits(e.default, limitsOf(e.type)) ? written(e.default, (type as { builtin: string }).builtin) : undefined;
+          const s = kind === 'any' ? { type: 'xs:anySimpleType' } : simple(e.type, inside), value = !must && kind === 'value' ? asDefault(e.default, e.type) : undefined;
           if (value !== undefined) l.take('default'); else l.note('default', 'lost', 'default', must ? 'An attribute that has to be there has no default in XSD' : 'The default does not fit the type, or this is not certain', false);
           attributes.push(tag('attribute', { name: e.name, type: 'type' in s ? s.type : undefined, use: must ? 'required' : undefined, default: value }, [...notes, 'inline' in s && s.inline]));
           return;
         }
         if ('array' in type) { parts.set(e, list(e, type.array, must, l, notes, inside)); return; }
-        const s = content(e.type, inside), value = kind === 'value' && e.default !== undefined && fits(e.default, limitsOf(e.type)) ? written(e.default, (type as { builtin: string }).builtin) : undefined;
-        if (value !== undefined) l.note('default', 'approximated', 'empty-default', 'In XSD, the default of an element counts when it is empty, not when it is left out. So it can also be empty.', value !== '' && !((type as { builtin: string }).builtin === 'string' && fits('', limitsOf(e.type))));
+        const s = content(e.type, inside), value = kind === 'value' && e.default !== undefined ? asDefault(e.default, e.type) : undefined;
+        if (value !== undefined) l.note('default', 'approximated', 'empty-default', 'In XSD, the default of an element counts when it is empty, not when it is left out. So it can also be empty.', value !== '' && !canBeEmpty(e.type));
         else l.note('default', 'lost', 'default', 'The default does not fit the type, or this is not certain', false);
         l.take('nullable');
         parts.set(e, tag('element', { name: e.name, type: 'type' in s ? s.type : undefined, minOccurs: must ? undefined : '0', nillable: e.nullable ? 'true' : undefined, default: value }, [...notes, 'inline' in s && s.inline]));
@@ -296,17 +320,17 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     return tag('annotation', {}, [{ tag: 'xs:documentation', text: good ? e.description : [...e.description].filter(xmlText).join('') }]);
   }
   /** A list is an element that repeats. */
-  function list(e: Element, a: { items: Type; minItems?: number; maxItems?: number }, must: boolean, l: Look, notes: (Tag | undefined)[], inside: string[]): Tag {
+  function list(e: Element, a: { items: Type; minItems?: number; maxItems?: number; nullableItems?: boolean }, must: boolean, l: Look, notes: (Tag | undefined)[], inside: string[]): Tag {
     through(e.type);
     const look = report.look(a as unknown as Record<string, unknown>, l.place), low = a.minItems ?? 0, s = content(a.items, inside);
-    look.skip('items'); look.take('minItems');
+    look.skip('items'); look.take('minItems', 'nullableItems');
     if (e.nullable) l.note('nullable', 'lost', 'null', 'A whole list cannot be null in XML', true); else l.take('nullable');
     l.note('default', 'lost', 'default', 'A list has no default in XSD', false);
     if (a.maxItems !== undefined && a.maxItems < low) look.note('maxItems', 'lost', 'contradiction', 'It allows fewer entries than it needs', true); else look.take('maxItems');
     const high = a.maxItems === undefined || a.maxItems < low ? 'unbounded' : digits(a.maxItems);
     if (high === '1' || high === '0') report.note({ outcome: 'approximated', code: 'short-list', text: 'A list with one entry at most looks like a single element in XML', significant: false, ...l.place });
     if (must && !low) report.note({ outcome: 'approximated', code: 'empty-list', text: 'In XML, an empty list and no list are the same. So it can be left out.', significant: true, ...l.place });
-    const one = tag('element', { name: e.name, type: 'type' in s ? s.type : undefined, minOccurs: must && low === 1 ? undefined : !must && low === 1 ? '0' : digits(low), maxOccurs: high === '1' ? undefined : high }, [...notes, 'inline' in s && s.inline]);
+    const one = tag('element', { name: e.name, type: 'type' in s ? s.type : undefined, minOccurs: must && low === 1 ? undefined : !must && low === 1 ? '0' : digits(low), maxOccurs: high === '1' ? undefined : high, nillable: a.nullableItems === true ? 'true' : undefined }, [...notes, 'inline' in s && s.inline]);
     // It can be left out, but if it is there, it needs its entries. One entry is always there with the element itself.
     return !must && low > 1 ? tag('sequence', { minOccurs: '0' }, [one]) : one;
   }
@@ -321,6 +345,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
       if (!t) continue;
       if ('array' in t) next.push(t.array.items);
       else if ('object' in t) next.push(...t.object.elements.map(e => e.type));
+      else if ('union' in t) next.push(...t.union.options.map(o => o.type));
       else if ('ref' in t) { const x = all.get(t.ref?.definition); if (x?.name) found.add(x); else if (x && !seen.has(x)) { seen.add(x); next.push(x.type); } }
     }
     return found;

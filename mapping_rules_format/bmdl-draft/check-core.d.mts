@@ -15,7 +15,7 @@ export interface Source {
 }
 
 /** A UDM type, the names inside a row or a group, or null when it is not known. */
-export type ValueType = { builtin: string } | { ref: { definition: string } } | { array: { items: ValueType } } | { object: { elements: { id: string; type: ValueType }[] } } | { row: Record<string, ValueType> } | null;
+export type ValueType = { builtin: string } | { ref: { definition: string } } | { array: { items: ValueType; nullableItems?: boolean } } | { union: { kind: string; options: { id: string; name: string; type: ValueType }[] } } | { object: { elements: { id: string; type: ValueType }[] } } | { row: Record<string, ValueType> } | null;
 /** "scopes" is what each mapping and each loop can read, by its ID. */
 export type Findings = Finding[] & { progress: Map<string, Partial<Record<State, number>>>; scopes: Map<string, Record<string, ValueType>> };
 export interface FunctionInfo { inputs: Record<string, { type?: string; many?: boolean; optional?: boolean }>; needs?: string[]; options?: string[] }
@@ -25,6 +25,10 @@ export const fallbackCases: string[];
 export const generated: Record<string, string>;
 /** The parts of an object, with its dynamic entries as one more part: a list of pairs with a name and a value. */
 export function partsOf<E>(object: { elements: E[] } | undefined): E[];
+/** The object whose parts a type has: its own, or for a type of several kinds one that stands for them, with an option as each part. */
+export function objectOf<O>(type: { object: O } | object | undefined | null): O | undefined;
+/** In words, what these definitions use that version 0.1 of UDM does not have. */
+export function newerThan01(definitions: { type: unknown }[]): string[];
 export type Folder = { readonly dir: string };
 
 type Nested<C> = { calls?: C[] };

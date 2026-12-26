@@ -1,4 +1,4 @@
-import type { Definition, Type } from '../formats';
+import type { Definition, Type, Union } from '../formats';
 import { allParts } from '../project';
 import type { Owners } from './adapter';
 import { LISTS, means, REFERENCES, RULES, visit } from './jsonDrafts';
@@ -16,7 +16,7 @@ export interface Spot { file: string; pointer: string; how: How }
 export const spotKey = (s: { file: string; pointer: string }) => `${s.file}#${s.pointer}`;
 
 /** A type without the definitions that have no name: they are only a way to write it. */
-export interface Shape { form: 'builtin' | 'ref' | 'list' | 'object' | 'none'; builtin?: string; ref?: string; items?: Type; object?: Definition; limits: Map<string, unknown>; /** The definitions without a name on the way. */ made: string[] }
+export interface Shape { form: 'builtin' | 'ref' | 'list' | 'object' | 'union' | 'none'; builtin?: string; ref?: string; items?: Type; /** An entry of the list can be null. */ nulls?: boolean; object?: Definition; union?: Union; limits: Map<string, unknown>; /** The definitions without a name on the way. */ made: string[] }
 export function shapeOf(all: Map<string, Definition>, t: Type | undefined, self?: Definition): Shape {
   const s: Shape = { form: 'none', limits: new Map(), made: [] };
   let d = self, type = self ? self.type : t;
@@ -25,8 +25,9 @@ export function shapeOf(all: Map<string, Definition>, t: Type | undefined, self?
     if (d && d !== self) s.made.push(d.id);
     if (!type) return s;
     if ('builtin' in type) return { ...s, form: 'builtin', builtin: type.builtin };
-    if ('array' in type) { for (const k of ['minItems', 'maxItems'] as const) if (type.array[k] !== undefined) s.limits.set(k, type.array[k]); return { ...s, form: 'list', items: type.array.items }; }
+    if ('array' in type) { for (const k of ['minItems', 'maxItems'] as const) if (type.array[k] !== undefined) s.limits.set(k, type.array[k]); return { ...s, form: 'list', items: type.array.items, nulls: type.array.nullableItems === true }; }
     if ('object' in type) return { ...s, form: 'object', object: d };
+    if ('union' in type) return { ...s, form: 'union', union: type.union };
     const next = all.get(type.ref.definition);
     if (!next || next.name || s.made.includes(next.id) || next === self) return { ...s, form: 'ref', ref: type.ref.definition };
     d = next; type = next.type;
@@ -43,6 +44,23 @@ export class Reach {
   readonly references: Reference[] = [];
   /** From a value to the one that it is a part of. */
   private readonly around = new Map<string, string>();
+  /** From one of several kinds to the value that has them. */
+  private readonly family = new Map<string, string>();
+  /** The places that are only for some of the kinds. */
+  private readonly kinds = new Map<string, string[]>();
+  private root(value: string): string { let v = value; for (let n = 0; this.family.has(v) && n < 50; n++) v = this.family.get(v)!; return v; }
+  /** The kinds of one value can be described at one place. Their changes are then made there together. */
+  carrier(value: string, spot: { file: string; pointer: string }): string {
+    const u = this.family.get(value);
+    if (u === undefined) return value;
+    if (this.owners.get(u)?.some(o => spotKey(o) === spotKey(spot))) return this.carrier(u, spot);
+    return this.kinds.get(spotKey(spot))?.find(v => this.family.get(v) === u) ?? value;
+  }
+  /** If several kinds are described at this place. */
+  together(value: string, spot: { file: string; pointer: string }): boolean {
+    const u = this.family.get(value);
+    return u !== undefined && [...this.family].some(([o, v]) => v === u && o !== value && this.owners.get(o)?.some(x => spotKey(x) === spotKey(spot)));
+  }
   /** What is used by something that was not imported, with the name of it. */
   private readonly outside = new Map<string, { pointer: string; by: string }[]>();
   constructor(private readonly sources: Sources, definitions: Definition[], readonly owners: Owners, private readonly home: (id: string) => { file: string; pointer: string } | undefined, private readonly picked: Record<string, number>) {
@@ -51,9 +69,11 @@ export class Reach {
       if (this.shapes.has(value)) return;
       this.shapes.set(value, s);
       if (s.form === 'list') { this.around.set(`${value} item`, value); shape(`${value} item`, shapeOf(all, s.items)); }
+      for (const o of s.union?.options ?? []) { this.around.set(o.id, value); this.family.set(o.id, value); shape(o.id, shapeOf(all, o.type)); }
       if (s.object && 'object' in s.object.type) for (const e of allParts(s.object.type)) if (e.role !== 'entries') { this.around.set(e.id, value); shape(e.id, shapeOf(all, e.type)); }
     };
     for (const d of definitions) if (d.name) shape(d.id, shapeOf(all, undefined, d));
+    for (const [option, u] of this.family) for (const o of this.owners.get(option) ?? []) if (!this.owners.get(u)?.some(x => spotKey(x) === spotKey(o))) this.kinds.set(spotKey(o), [...this.kinds.get(spotKey(o)) ?? [], option]);
     this.follow();
     this.refer();
   }
@@ -82,11 +102,13 @@ export class Reach {
     for (const [value, all] of this.owners) if (this.shapes.has(value)) for (const o of all) add(value, o.file, o.pointer, o.other ? 'alternative' : 'rule');
     for (let x = open.shift(); x; x = open.shift()) {
       const [value, spot] = x, s = this.rules(spot), shape = this.shapes.get(value)!, { file, pointer, how } = spot, here = (rest: string, h: How = 'rule', v = value) => add(v, file, pointer + rest, worse(how, h));
+      // An alternative that is one of the other kinds says nothing about this one.
+      const ofOthers = (rest: string) => { const all = this.kinds.get(spotKey({ file, pointer: pointer + rest }))?.filter(o => this.root(o) === this.root(value)); return Boolean(all?.length && !all.includes(value)); };
       const list = (k: string) => Array.isArray(s[k]) ? s[k] as unknown[] : [], map = (k: string) => isObject(s[k]) ? Object.keys(s[k]) : [];
       list('allOf').forEach((_, i) => here(`/allOf/${i}`));
       for (const k of ['oneOf', 'anyOf']) {
         const pick = this.picked[`${file}#${pointer}/${k}`], left = list(k).map((o, i) => ({ o, i })).filter(({ o }) => !isNull(o));
-        list(k).forEach((o, i) => here(`/${k}/${i}`, isNull(o) || left.length === 1 ? 'rule' : pick === undefined ? 'alternative' : left[pick]?.i === i ? 'rule' : 'foreign'));
+        list(k).forEach((o, i) => ofOthers(`/${k}/${i}`) || here(`/${k}/${i}`, isNull(o) || left.length === 1 ? 'rule' : pick === undefined ? 'alternative' : left[pick]?.i === i ? 'rule' : 'foreign'));
       }
       for (const k of ['not', 'if', 'then', 'else']) if (k in s) here(`/${k}`, 'condition');
       for (const k of ['dependentSchemas', 'dependencies']) for (const n of map(k)) if (!Array.isArray((s[k] as Record<string, unknown>)[n])) here(`/${k}${step(n)}`, 'condition');
@@ -117,7 +139,7 @@ export class Reach {
 
   /** The other things of UDM that come from the same place. */
   shared(spot: { file: string; pointer: string }, value: string): string[] {
-    return [...this.users.get(spotKey(spot)) ?? []].filter(v => v !== value && this.real(value) !== v && this.real(v) !== value);
+    return [...this.users.get(spotKey(spot)) ?? []].filter(v => v !== value && this.root(v) !== this.root(value) && this.real(value) !== v && this.real(v) !== value);
   }
 
   /** The reference through which only this value, or what is around it, gets to a place that others use too. */

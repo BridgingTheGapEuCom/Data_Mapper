@@ -22,7 +22,7 @@ const obj = (properties: object, more: object = {}) => ({ type: 'object', proper
 /** All definitions with a name, in words: * is required, ? can be null. */
 function shapes(all: Definition[] = []): Json {
   const by = new Map(all.map(d => [d.id, d])), limits = (d: Definition) => d.constraints?.map(c => ` ${c.kind}=${JSON.stringify(c.value)}`).join('') ?? '';
-  const inner = (t: Type): string => 'ref' in t ? ((d = by.get(t.ref.definition)!) => d.name ?? inner(d.type) + limits(d))() : 'array' in t ? `[${inner(t.array.items)}]` : 'object' in t ? `{${t.object.elements.map(e => `${e.name}${e.required ? '*' : ''}${e.nullable ? '?' : ''}: ${inner(e.type)}`).join(', ')}}` : t.builtin;
+  const inner = (t: Type): string => 'ref' in t ? ((d = by.get(t.ref.definition)!) => d.name ?? inner(d.type) + limits(d))() : 'array' in t ? `[${inner(t.array.items)}]` : 'object' in t ? `{${t.object.elements.map(e => `${e.name}${e.required ? '*' : ''}${e.nullable ? '?' : ''}: ${inner(e.type)}`).join(', ')}}` : 'union' in t ? `<${t.union.kind}: ${t.union.options.map(o => `${o.name}: ${inner(o.type)}`).join(', ')}>` : t.builtin;
   return Object.fromEntries(all.filter(d => d.name).map(d => [d.name, inner(d.type) + limits(d)]));
 }
 const V = { '2.0': (more: Json) => ({ swagger: '2.0', info: { title: 'T', version: '1' }, paths: {}, ...more }), '3.0': (more: Json) => ({ openapi: '3.0.3', info: { title: 'T', version: '1' }, paths: {}, ...more }), '3.1': (more: Json) => ({ openapi: '3.1.0', info: { title: 'T', version: '1' }, ...more }) };
@@ -282,6 +282,7 @@ describe('the export', () => {
     for (let i = 0; i < 300; i++) {
       const all = randomUdm(new Random(i)), out = exportSchema({ format: 'openapi', doc: doc(all, { source: { format: 'openapi', main: 'x' } }) }), back = await read(out.result), names = new Map(out.notes.filter(n => n.code === 'renamed').map(n => [n.at, /"([^"]*)"\.$/.exec(n.text)![1]]));
       const a = places(all.map(d => ({ ...d, ...d.name && { name: names.get(d.name) ?? d.name } }))), b = places(back.conversion.result!), said = new Set([...out.notes, ...back.conversion.notes].filter(n => n.code !== 'renamed').map(n => { const at = n.at.replaceAll(' / (items)', ''), old = [...names.keys()].find(k => at === k || at.startsWith(`${k} / `)); return old ? names.get(old) + at.slice(old.length) : at; }));
+      for (const at of [...said]) for (let i = at.indexOf(' / (as '); i >= 0; i = at.indexOf(' / (as ', i + 1)) said.add(at.slice(0, i));
       for (const x of [...said]) if (x.endsWith(' / (value)')) { const at = x.slice(0, -' / (value)'.length); said.add(at).add(`${at} / (name)`); }
       for (const k of new Set([...a.keys(), ...b.keys()])) if (!said.has(k)) expect(b.get(k), `${i} ${k}`).toEqual(a.get(k));
     }

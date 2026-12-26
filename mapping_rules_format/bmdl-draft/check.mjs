@@ -81,7 +81,7 @@ if (testing) {
   expect('warning', 'reference', /links\.source\.json is not a file with links/, linked([]));
   expect('warning', 'reference', /has the version 0\.3, which is not known here/, linked({ ...links, sourceVersion: '0.3' }));
   clean('links of an import with a known reading', linked({ ...links, sourceVersion: '0.2', import: { reading: 3 } }));
-  for (const reading of [undefined, 0, 4, '3']) expect('warning', 'reference', /was made by another version of the import, which is not known here/, linked({ ...links, sourceVersion: '0.2', import: { reading } }));
+  for (const reading of [undefined, 0, 5, '3']) expect('warning', 'reference', /was made by another version of the import, which is not known here/, linked({ ...links, sourceVersion: '0.2', import: { reading } }));
   expect('warning', 'reference', /is for udm_other 0\.1, not for udm_eshop_batch 0\.1/, linked({ ...links, document: 'udm_other' }));
   expect('warning', 'reference', /links\.source\.json is not complete/, linked({ ...links, imported: undefined }));
   expect('warning', 'reference', /is about other files than the originals/, linked({ ...links, files: [] }));
@@ -215,6 +215,23 @@ if (testing) {
   expect('error', 'syntax', /^el_o_more_value: has no type/, d => { free(d, e => { e.value.type = {}; return e; }); });
   expect('error', 'reference', /def_nowhere/, d => { free(d, e => { e.value.type = { ref: { definition: 'def_nowhere' } }; return e; }); });
   expect('info', 'syntax', /dynamic entries: "minimum" is not known here/, d => { free(d, e => ({ ...e, minimum: 1 })); });
+  // A value of several kinds. The mappings with it are tested in the application.
+  const several = (d, make = x => x) => { const u = every(d)[0]; u.udmVersion = '0.2'; const union = { kind: 'types', options: [{ id: 'opt_t_text', name: 'text', type: { builtin: 'string' } }, { id: 'opt_t_number', name: 'number', type: { builtin: 'decimal' } }] }; u.definitions.push({ id: 'def_t_union', name: 'Several', type: { union: make(union) ?? union } }); return u; };
+  assert.equal(run(d => { several(d); }).length, known); console.log('ok  a value of several kinds');
+  expect('warning', 'syntax', /has values of several kinds \("union"\), so "udmVersion" has to be 0\.2/, d => { several(d).udmVersion = '0.1'; });
+  expect('error', 'syntax', /^def_t_union: several kinds: "options" has to be a list of at least two/, d => { several(d, u => { u.options.pop(); }); });
+  expect('error', 'syntax', /^def_t_union: several kinds: an option has no "id"/, d => { several(d, u => { delete u.options[0].id; }); });
+  expect('error', 'syntax', /^opt_t_text: has no name/, d => { several(d, u => { u.options[0].name = ' '; }); });
+  expect('error', 'syntax', /^opt_t_text: has no type/, d => { several(d, u => { delete u.options[0].type; }); });
+  expect('error', 'syntax', /duplicate id opt_t_text/, d => { several(d, u => { u.options[1].id = 'opt_t_text'; }); });
+  expect('error', 'syntax', /a type of several kinds has to be a definition of its own/, d => { const u = several(d); u.definitions.push({ id: 'def_t_list', name: 'All', type: { array: { items: u.definitions.at(-1).type } } }); });
+  expect('error', 'reference', /^opt_t_text: leads back to the same choice/, d => { several(d, u => { u.options[0].type = { ref: { definition: 'def_t_union' } }; }); });
+  expect('warning', 'syntax', /^def_t_union: several kinds: "allOf" is not known here/, d => { several(d, u => { u.kind = 'allOf'; }); });
+  expect('warning', 'syntax', /^opt_t_number: cannot be told apart from opt_t_text/, d => { several(d, u => { u.options[0].type = { builtin: 'integer' }; }); });
+  expect('warning', 'syntax', /^opt_t_number: the name "text" is used by two options/, d => { several(d, u => { u.options[1].name = 'text'; }); });
+  expect('info', 'syntax', /^opt_t_text: "nullable" is not known here/, d => { several(d, u => { u.options[0].nullable = true; }); });
+  expect('warning', 'syntax', /has entries of a list that can be null \("nullableItems"\), so "udmVersion" has to be 0\.2/, d => { const u = every(d).find(u => u.definitions.some(x => x.type.array)); u.udmVersion = '0.1'; u.definitions.find(x => x.type.array).type.array.nullableItems = true; });
+  expect('error', 'syntax', /"nullableItems" must be true or false/, d => { every(d).flatMap(u => u.definitions).find(x => x.type.array).type.array.nullableItems = 'yes'; });
   expect('info', 'reference', /^def_o_tier: anonymous and not used/, d => { elem(d, 'el_o_tier').type = { builtin: 'string' }; });
   expect('error', 'reference', /"pick.customer" is not defined here/, d => { shipments(d).by[0].value.from = 'pick.customer'; });
   assert.equal(run(d => { shipments(d).by[0].value.from = 'pick.customer'; }).filter(f => f.severity !== 'info').length, 1);

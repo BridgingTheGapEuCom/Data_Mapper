@@ -152,7 +152,7 @@ describe('fields of alternatives', () => {
   const CLOSED = { $schema: S0, title: 'Pay', oneOf: [part({ iban: T, bic: T }, ['iban'], only), part({ card: T, expires: T, code: T }, ['card', 'expires'], { ...only, 'x-kept': 1 }), part({ cash: N }, ['cash'], only)] };
   const OPEN = { $schema: S0, title: 'Pay', type: 'object', properties: { amount: N }, oneOf: [part({ iban: T, bic: T }, ['iban']), part({ card: T, expires: T }, ['card'], { 'x-kept': 1 })] };
   const PLAIN = { $schema: S0, title: 'Pay', type: 'object', properties: { a: T, b: T, c: T }, oneOf: [{ required: ['a'] }, { required: ['b'] }, { required: ['c'] }] };
-  const REFS = { $schema: S0, title: 'Pay', type: 'object', oneOf: [{ $ref: '#/$defs/A' }, { $ref: '#/$defs/B' }], $defs: { A: part({ a: T }, ['a'], only), B: part({ b: T, b2: T }, ['b'], only) } };
+  const REFS = { $schema: S0, title: 'Pay', type: 'object', oneOf: [{ $ref: '#/$defs/A' }, { $ref: '#/$defs/B' }], $defs: { A: part({ a: T, note: T }, ['a'], only), B: part({ b: T, b2: T, note: T }, ['b'], only) } };
   type Alternatives = { oneOf: Record<string, any>[] } & Record<string, any>;
   test.each<[string, object, (u: Udm) => void, (s: Alternatives) => void]>([
     ['an optional field goes', CLOSED, u => u.drop('Pay/bic'), s => { delete s.oneOf[0].properties.bic; }],

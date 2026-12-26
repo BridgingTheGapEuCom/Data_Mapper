@@ -12,6 +12,7 @@ import { compareVersions, leftOf, others, withIds } from './versions';
 // state of the field that it was made for. What it changes in UDM is an ordinary change, which undo takes back.
 
 const objectOf = (d: Definition | undefined) => d && 'object' in d.type ? d.type.object : undefined;
+const unionOf = (d: Definition | undefined) => d && 'union' in d.type ? d.type.union : undefined;
 /** The definitions without a name that a type is made of. */
 function parts(all: Map<string, Definition>, t: Type, seen = new Set<string>()): Definition[] {
   if ('array' in t) return parts(all, t.array.items, seen);
@@ -51,7 +52,7 @@ function before(doc: UdmDocument, c: Companion): Definition[] {
 /** These changes are taken back, and nothing else. Nothing if that is not possible for certain. */
 export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDocument | undefined {
   const from = before(doc, c), old = new Map(from.map(d => [d.id, d])), was = elementsOf(from), out: Definition[] = structuredClone(doc.definitions), here = (id: string) => out.find(d => d.id === id);
-  const bring = (t: Type) => { for (const d of parts(old, t)) { const x = here(d.id), [o, p] = [objectOf(d), objectOf(x)]; if (!x) out.push(structuredClone(d)); else { delete x.name; delete x.constraints; if (d.constraints) x.constraints = structuredClone(d.constraints); if (o && p) { delete p.composition; if (o.composition) p.composition = structuredClone(o.composition); } else x.type = structuredClone(d.type); } if (o && p) { delete p.entries; if (o.entries) p.entries = structuredClone(o.entries); } if (o) for (const e of allParts(d.type)) if (!x) bring(e.type); } };
+  const bring = (t: Type) => { for (const d of parts(old, t)) { const x = here(d.id), [o, p] = [objectOf(d), objectOf(x)]; if (!x) out.push(structuredClone(d)); else { delete x.name; delete x.constraints; if (d.constraints) x.constraints = structuredClone(d.constraints); if (o && p) { delete p.composition; if (o.composition) p.composition = structuredClone(o.composition); } else x.type = structuredClone(d.type); } if (o && p) { delete p.entries; if (o.entries) p.entries = structuredClone(o.entries); } if (!x) for (const e of allParts(d.type)) bring(e.type); } };
   const owner = (all: Definition[], id: string) => all.find(x => allParts(x.type).some(e => e.id === id));
   // A field that comes back is in its rule again, if nobody has changed the rule itself.
   const ruled = new Set<string>(), there = elementsOf(doc.definitions);
@@ -61,6 +62,14 @@ export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDoc
   }
   for (const id of ids) {
     const e = was.get(id), d = old.get(id), holder = out.find(x => objectOf(x)?.elements.some(y => y.id === id)), role = (e ?? elementsOf(out).get(id))?.role;
+    if (role === 'option') {
+      const before = owner(from, id), all = unionOf(owner(out, id) ?? here(before!.id))?.options, was = unionOf(before)?.options, o = was?.find(x => x.id === id), i = all?.findIndex(x => x.id === id) ?? -1;
+      if (!all || (before && owner(out, id) && owner(out, id)!.id !== before.id)) return undefined;
+      if (!o) { all.splice(i, 1); continue; }
+      if (i >= 0) all[i] = structuredClone(o); else { const prior = was!.slice(0, was!.indexOf(o)).findLast(x => all.some(y => y.id === x.id)); all.splice(prior ? all.findIndex(y => y.id === prior.id) + 1 : 0, 0, structuredClone(o)); }
+      bring(o.type);
+      continue;
+    }
     if (role === 'entries' || role === 'entryKey' || role === 'entryValue') {
       const old = owner(from, id), o = objectOf(owner(out, id) ?? here(old!.id)), was = objectOf(old)?.entries;
       if (!o || (old && owner(out, id) && owner(out, id)!.id !== old.id)) return undefined;
@@ -81,7 +90,7 @@ export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDoc
       bring(e.type);
     } else if (d) {
       const x = here(id), [o, p] = [objectOf(d), objectOf(x)];
-      if (!x) { out.push(structuredClone(d)); if (objectOf(d)) allParts(d.type).forEach(e => bring(e.type)); } else { if (d.name === undefined) delete x.name; else x.name = d.name; delete x.constraints; if (d.constraints) x.constraints = structuredClone(d.constraints); if (o && p) { delete p.composition; if (o.composition) p.composition = structuredClone(o.composition); } else x.type = structuredClone(d.type); }
+      if (!x) { out.push(structuredClone(d)); allParts(d.type).forEach(e => bring(e.type)); } else { if (d.name === undefined) delete x.name; else x.name = d.name; delete x.constraints; if (d.constraints) x.constraints = structuredClone(d.constraints); if (o && p) { delete p.composition; if (o.composition) p.composition = structuredClone(o.composition); } else x.type = structuredClone(d.type); }
       bring(d.type);
     } else if (holder) { const o = objectOf(holder)!; o.elements = o.elements.filter(y => y.id !== id); } else { const i = out.findIndex(x => x.id === id); if (i < 0) return undefined; out.splice(i, 1); }
   }
@@ -100,9 +109,9 @@ export function mirrored(doc: UdmDocument, c: Companion, id: string, required: b
   const from = before(doc, c), was = elementsOf(from), now = elementsOf(doc.definitions), places = placesIn(c), at = new Map([...was.keys()].map(k => [k, places[k]?.[0]] as const)), out = structuredClone(doc.definitions), all = new Map(doc.definitions.map(d => [d.id, d])), taken = new Set([...all.keys(), ...now.keys()]), ids: string[] = [];
   const fresh = (base: string) => { let n = 2; while (taken.has(`${base}_${n}`)) n++; taken.add(`${base}_${n}`); return `${base}_${n}`; };
   const copy = (t: Type): Type => { const made = new Map(parts(all, t).map(d => [d.id, fresh(d.id)])), name = (x: string) => made.get(x) ?? x; for (const d of parts(all, t)) out.push(...withIds([structuredClone(d)], x => name(x) !== x ? name(x) : now.has(x) ? fresh(x) : x)); return withIds([{ id: '', type: t }], name)[0].type; };
-  const a = was.get(id), b = now.get(id), twins = (x: string) => at.get(x) === undefined ? [] : [...at].filter(([k, p]) => k !== x && p === at.get(x) && now.has(k)).map(([k]) => k);
+  const a = was.get(id), b = now.get(id), twins = (x: string) => at.get(x) === undefined ? [] : [...at].filter(([k, p]) => k !== x && p === at.get(x) && now.has(k) && was.get(k)?.role !== 'option').map(([k]) => k);
   const holder = (x: string) => out.map(objectOf).find(o => o?.elements.some(e => e.id === x));
-  if (a?.role === 'entries' || b?.role === 'entries') return undefined;
+  if ([a?.role, b?.role].some(r => r === 'entries' || r === 'option')) return undefined;
   if (a) for (const t of twins(id)) {
     if (isPart(a) && was.get(t)?.role !== a.role) return undefined;
     if (isPart(a) && b) {
@@ -174,7 +183,7 @@ export function placeIn(doc: Pick<UdmDocument, 'definitions'>, id: string): stri
     seen.add(at);
     const d = all.get(at);
     if (d?.name) return [d.name, ...path].join(' / ');
-    const holder = doc.definitions.find(x => objectOf(x) && allParts(x.type).some(e => e.id === at)), user = holder ? undefined : [...elementsOf(doc.definitions).values()].find(e => parts(all, e.type).some(p => p.id === at));
+    const holder = doc.definitions.find(x => allParts(x.type).some(e => e.id === at)), user = holder ? undefined : [...elementsOf(doc.definitions).values()].find(e => parts(all, e.type).some(p => p.id === at));
     if (holder) { path.unshift(allParts(holder.type).find(e => e.id === at)!.name); at = holder.id; } else if (user) at = user.id; else break;
   }
   return path.length ? path.join(' / ') : undefined;

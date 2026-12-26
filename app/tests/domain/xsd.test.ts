@@ -23,7 +23,8 @@ function shapes(all: Definition[] = [], named = true): Record<string, string> {
   const by = new Map(all.map(d => [d.id, d])), limits = (d: Definition) => d.constraints?.map(c => ` ${c.kind}=${JSON.stringify(c.value)}`).join('') ?? '';
   const inner = (t: Type): string => {
     if ('ref' in t) { const d = by.get(t.ref.definition)!; return d.name && named ? d.name : inner(d.type) + limits(d); }
-    if ('array' in t) return `[${inner(t.array.items)}]${t.array.minItems ?? 0}-${t.array.maxItems ?? ''}`;
+    if ('array' in t) return `[${inner(t.array.items)}${t.array.nullableItems ? '?' : ''}]${t.array.minItems ?? 0}-${t.array.maxItems ?? ''}`;
+    if ('union' in t) return `<${t.union.kind} ${t.union.options.map(o => `${o.name}: ${inner(o.type)}`).join(', ')}>`;
     if (!('object' in t)) return t.builtin;
     const { elements, composition = [] } = t.object, name = (id: string) => elements.find(e => e.id === id)!.name;
     return `{${elements.map(e => `${e.role === 'attribute' ? '@' : e.role === 'text' ? '#' : ''}${e.name}${e.required ? '*' : ''}${e.nullable ? '?' : ''}${e.default !== undefined ? `=${JSON.stringify(e.default)}` : ''}: ${inner(e.type)}`).join(', ')}}${composition.map(c => ` ${c.required ? 'one' : 'none or one'} of ${c.options.map(o => o.map(name).join('+')).join(' | ')}`).join('')}`;
@@ -114,7 +115,7 @@ describe('simple values', () => {
     ['long numbers', restrict('xs:integer', 'maxInclusive=12345678901234567890'), 'integer maximum=12345678901234567000', ['approximated! number']], ['form of a text', restrict('xs:anyURI', 'maxLength=9'), 'string maxLength=9', ['approximated! built-in']],
     ['a list in a text', '<xs:list itemType="xs:int"/>', 'string', ['approximated! list-in-text']], ['hexadecimal', restrict('xs:hexBinary', 'length=2'), 'binary', ['approximated! built-in', 'lost! no-length']],
     ['lists of values', `<xs:union><xs:simpleType>${restrict('xs:string', 'enumeration=a')}</xs:simpleType><xs:simpleType>${restrict('xs:string', 'enumeration=b')}</xs:simpleType></xs:union>`, 'string enum=["a","b"]', []],
-    ['numbers of two kinds', '<xs:union memberTypes="xs:int xs:decimal"/>', 'decimal', ['approximated union']], ['a number or a date', '<xs:union memberTypes="xs:int xs:date"/>', 'any', ['approximated! union']],
+    ['numbers of two kinds', '<xs:union memberTypes="xs:int xs:decimal"/>', 'decimal', ['approximated union']], ['a number or a date', '<xs:union memberTypes="xs:int xs:date"/>', '<anyOf integer: int, date: date>', []],
     ['values that are not valid', restrict('xs:integer', 'enumeration=x enumeration=1'), 'integer enum=[1]', ['lost! no-enumeration']], ['tokens', restrict('xs:token', 'maxLength=3'), 'string maxLength=3', ['approximated built-in']],
     ['an assertion', restrict('xs:integer', '').replace('></', '><xs:assertion test="$value mod 2 = 0"/></'), 'integer', ['lost! no-assertion']],
   ])('%s', async (_, inner, shape, notes) => { expect(await simple(inner)).toEqual([shape, notes]); });
@@ -148,9 +149,9 @@ describe('what an element contains', () => {
     ['together or not at all', seq(seq(el('a') + el('b'), opt)), '{a, b}', ['approximated! together']], ['a group where all can be missing', seq(seq(el('a', opt) + el('b', opt), opt)), '{a, b}', []],
     ['what all alternatives have', choice(seq(el('n') + el('a')) + seq(el('n') + el('b'))), '{n*, a*, b*} one of a | b', []], ['what some have', choice(seq(el('n') + el('a')) + seq(el('n', opt) + el('b')) + el('c')), '{n, a, b, c}', ['approximated! choice']],
     ['several times', seq(el('a') + el('b') + el('a')), '{a*: [string]2-2, b*}', ['approximated several-times']], ['in a choice, and outside', seq(choice(el('a') + el('b')) + el('a')), '{a*: [string]1-2, b}', ['approximated several-times', 'approximated! choice-and-field']],
-    ['different types', choice(seq(el('a') + '<xs:element name="v" type="xs:int"/>') + seq(el('b') + '<xs:element name="v" type="xs:date"/>')), '{a, v*: any, b}', ['approximated! choice', 'approximated! union']],
+    ['different types', choice(seq(el('a') + '<xs:element name="v" type="xs:int"/>') + seq(el('b') + '<xs:element name="v" type="xs:date"/>')), '{a, v*: <types integer: int, date: date>, b}', ['approximated! choice']],
     ['anything', seq(el('a') + '<xs:any/>'), '{a*}', ['lost! any']], ['any attribute', '<xs:anyAttribute/>', '{}', ['lost! any-attribute']], ['no type', seq('<xs:element name="a"/>'), '{a*: any}', []], ['nothing', '', '{}', []],
-    ['null', seq(el('a', 'nillable="true"') + el('b', `nillable="true" ${many}`)), '{a*?, b*: [string]1-}', ['lost! null-in-list']],
+    ['null', seq(el('a', 'nillable="true"') + el('b', `nillable="true" ${many}`)), '{a*?, b*: [string?]1-}', []],
     ['defaults', `${seq('<xs:element name="a" type="xs:int" default="5"/>')}<xs:attribute name="b" type="xs:boolean" default="1"/><xs:attribute name="c" type="xs:int" default="x"/>`, '{@b=true: boolean, @c: int, a*=5: int}', ['approximated! empty-default', 'lost default']],
     ['one value', '<xs:attribute name="v" type="xs:decimal" fixed="2.0"/><xs:attribute name="w" type="xs:string" fixed="x" use="required"/>', '{@v: decimal enum=[2], @w* enum=["x"]}', ['approximated! fixed']],
     ['a text with attributes', '<xs:simpleContent><xs:extension base="xs:decimal"><xs:attribute name="c" type="xs:string"/></xs:extension></xs:simpleContent>', '{@c, #value*: decimal}', []],

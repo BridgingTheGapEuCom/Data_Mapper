@@ -1,6 +1,6 @@
-import { check, open, partsOf, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { check, newerThan01, objectOf, open, partsOf, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { readable } from './convert/bytes';
-import type { BmdlDocument, Definition, Element, FileRef, IntegrationDocument, Mapping, Type, UdmDocument } from './formats';
+import type { BmdlDocument, Definition, Element, FileRef, IntegrationDocument, Mapping, ObjectType, Type, UdmDocument } from './formats';
 
 /** What a file is written with. An original of a schema is kept as bytes, so that nothing in it changes. */
 export type Content = string | Uint8Array;
@@ -57,7 +57,7 @@ const shapes = {
   integration: (d: unknown) => isObject(d) && isList(d.systems) && (d.systems as Record<string, unknown>[]).every(s => s.interfaces === undefined || (isList(s.interfaces) && (s.interfaces as Record<string, unknown>[]).every(i => isList(i.messages))))
     && isList(d.schemas) && isObject(d.flow) && isList(d.flow.calls),
   bmdl: (d: unknown) => isObject(d) && isList(d.mappings) && (d.mappings as Record<string, unknown>[]).every(m => isList(m.schemas) && isList(m.inputs) && isObject(m.output) && isList(m.operations)),
-  udm: (d: unknown) => isObject(d) && isList(d.definitions) && (d.definitions as Record<string, unknown>[]).every(x => isObject(x.type) && (x.type.object === undefined || (isObject(x.type.object) && isList(x.type.object.elements) && (x.type.object.entries === undefined || isObject(x.type.object.entries))))),
+  udm: (d: unknown) => isObject(d) && isList(d.definitions) && (d.definitions as Record<string, unknown>[]).every(x => isObject(x.type) && (x.type.object === undefined || (isObject(x.type.object) && isList(x.type.object.elements) && (x.type.object.entries === undefined || isObject(x.type.object.entries)))) && (x.type.union === undefined || (isObject(x.type.union) && isList(x.type.union.options)))),
 };
 
 const links = new WeakMap<ProjectFile, unknown>();
@@ -128,11 +128,13 @@ export function find<T extends { path: string; doc: { id: string; version: strin
   return there ? [there] : ref.path !== undefined && same.length === 1 ? same : [];
 }
 
-/** The fields that a type has itself, with its dynamic entries, and with the name and the value of these. */
-export const allParts = (type: Type | undefined): Element[] => !type ? [] : 'array' in type ? allParts(type.array.items) : 'object' in type ? partsOf(type.object).flatMap(e => e.role === 'entries' ? [e, ...allParts(e.type)] : [e]) : [];
+/** The fields that a type has itself, with its dynamic entries, and with the name and the value of these. Of a value of several kinds, these are its kinds. */
+/** The object of a type. For a value of several kinds, it is one with the kinds as its parts. */
+export const partsObject = (type: Type): ObjectType | undefined => objectOf<ObjectType>(type);
+export const allParts = (type: Type | undefined): Element[] => !type ? [] : 'array' in type ? allParts(type.array.items) : partsOf(objectOf<ObjectType>(type)).flatMap(e => e.role === 'entries' ? [e, ...allParts(e.type)] : [e]);
 
 /** Only a file that uses something new says so. Another tool can then still read all others. */
-export const usesNew = (all: Definition[]) => all.some(d => d.type && 'object' in d.type && d.type.object.entries !== undefined);
+export const usesNew = (all: Definition[]) => newerThan01(all).length > 0;
 
 /** The definitions of the schemas that a mapping or an integration lists, with the versions it pins. */
 export class Schemas {

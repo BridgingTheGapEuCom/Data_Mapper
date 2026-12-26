@@ -30,7 +30,7 @@ export interface ImportAnswer {
   /** Where each field and definition comes from, by its ID: the number of the original, "#" and a pointer. */
   links: Record<string, string[]>;
   conversion: Conversion<Definition[]>;
-  /** How it was read. Missing if there is only one way for the format. */ reading?: number;
+  /** How it was read. Missing if it could not be read at all. */ reading?: number;
   /** What could become an interface. */
   operations?: Operation[];
 }
@@ -61,7 +61,7 @@ function identify(definitions: Definition[], notes: Note[], used: string[], oper
     // Only the lists at the end of it: a field inside of the entries of a list is a value of its own.
     let base = holder, items = 0;
     while (base.endsWith(ITEM)) { base = base.slice(0, -ITEM.length); items++; }
-    const field = ids.get(base.replace(/^def /, 'el ')) ?? ids.get(base), own = ids.get(holder);
+    const field = ids.get(base.replace(/^def /, 'el ')) ?? ids.get(base.replace(/^def /, 'opt ')) ?? ids.get(base), own = ids.get(holder);
     if (field) owned.set(field + ' item'.repeat(items), all);
     if (own) owned.set(own, all);
   }
@@ -69,7 +69,7 @@ function identify(definitions: Definition[], notes: Note[], used: string[], oper
 }
 
 export async function importSchema(request: ImportRequest): Promise<ImportAnswer> {
-  const { answer } = await readSchema(request), { like } = request, differences = (a: ImportAnswer) => { if (!like || !a.conversion.result) return like ? Infinity : 0; const c = compareVersions(a.conversion.result, like); return c.different.length + [...c.gone, ...c.added].filter(t => t.kind === 'entries').length; };
+  const { answer } = await readSchema(request), { like } = request, differences = (a: ImportAnswer) => { if (!like || !a.conversion.result) return like ? Infinity : 0; const c = compareVersions(a.conversion.result, like); return c.different.length + [...c.gone, ...c.added].filter(t => t.kind === 'entries' || t.kind === 'option').length; };
   let best = answer, least = differences(answer);
   for (let reading = (request.reading ?? READING) - 1; least && reading > 0 && answer.reading !== undefined; reading--) {
     const before = (await readSchema({ ...request, reading })).answer, n = differences(before);
@@ -91,7 +91,7 @@ export async function readSchema({ files, main, chosen, used, version, picked = 
     await sources.open({ references: v => known(v).references(v), areas: v => { first ??= v; if (isXml(v) !== isXml(first)) throw new Blocked('format', `This file is ${isXml(v) ? 'XML' : 'not XML'}, and the main file is ${isXml(v) ? 'not' : 'XML'}`); return known(first).areas(v, first, version); } });
     adapter = known(sources.placed.get(main)!.parsed.value);
     answer.format = { id: adapter.id, label: adapter.called?.(sources.placed.get(main)!.parsed.value) ?? adapter.label };
-    if (adapter.id !== 'xsd') answer.reading = reading;
+    answer.reading = reading;
     answer.needs = [...sources.needs.values()];
     answer.unused = sources.unused();
     answer.choices = adapter.choices(sources);

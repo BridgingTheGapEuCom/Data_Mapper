@@ -86,8 +86,8 @@ function choices(sources: Sources): Choice[] {
   const s = new Schema(sources), all = new Map(s.offered().map(c => [keyOf(c), c]));
   return [...all.values()].sort((a, b) => Number(a.kind === 'type') - Number(b.kind === 'type')).map(c => ({ key: keyOf(c), label: c.kind === 'type' && all.has(`element ${c.local}`) ? `${c.local} (type)` : c.local }));
 }
-function read(sources: Sources, chosen: Set<string>, report: Report, { picked }: Decisions): Found {
-  const schema = new Schema(sources, report), reader = new XsdReader(schema, report, picked), tops = schema.offered().filter(c => chosen.has(keyOf(c)));
+function read(sources: Sources, chosen: Set<string>, report: Report, { picked, reading }: Decisions): Found {
+  const schema = new Schema(sources, report), reader = new XsdReader(schema, report, picked, reading), tops = schema.offered().filter(c => chosen.has(keyOf(c)));
   return { origins: reader.origins, definitions: reader.run([...tops.filter(c => c.kind === 'element'), ...tops.filter(c => c.kind === 'type')]) };
 }
 

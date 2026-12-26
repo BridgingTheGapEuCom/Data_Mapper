@@ -376,7 +376,7 @@ An object can have fields whose names nobody knows before, such as one label for
 - A field in `elements` is never one of the entries.
 - An object without `entries` does not forbid other fields. It says nothing about them.
 - The entry, its name and its value each have an ID, which stays the same like the ID of a field.
-- `udmVersion` is 0.2 in a file that uses `entries`, and stays 0.1 in all others.
+- `udmVersion` is 0.2 in a file that uses `entries`, `union` or `nullableItems`, and stays 0.1 in all others.
 
 A mapping uses the operations that BMDL already has. The path to the entries is like the path to a list, and each entry has a name and a value:
 
@@ -391,6 +391,31 @@ A mapping uses the operations that BMDL already has. The path to the entries is 
 ```
 
 One entry with a known name is a `find` in a `let`, with the name in `where`.
+
+## Values of several kinds
+
+A value can be a text in one message and an object or a list in another one. UDM 0.2 describes this with `union`. It is always the type of a definition of its own:
+
+```json
+{ "id": "def_params", "type": { "union": {
+  "kind": "oneOf",
+  "options": [
+    { "id": "opt_text", "name": "string", "type": { "builtin": "string" } },
+    { "id": "opt_list", "name": "list", "type": { "array": { "items": { "ref": { "definition": "def_param" } } } } }
+  ]
+} } }
+```
+
+| `kind` | Meaning |
+| --- | --- |
+| `types` | The kinds can never be mixed up, such as a text and a number |
+| `oneOf` | Exactly one of them fits |
+| `anyOf` | At least one of them fits |
+
+- There are at least two options. An option has only `id`, `name` and `type`. The name is for people and is not in a message.
+- Null is no option. A field says it with `nullable`, and a list with `"nullableItems": true` beside `items`.
+
+A mapping uses the operations that BMDL already has. A kind is a step of a path: `["el_params", "opt_list"]` is the value of `params`, if it is a list. `exists` with this path asks if it is one. For the output, exactly one kind has to be filled in every case, or at least one for `anyOf`.
 
 ## Schema versions
 

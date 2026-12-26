@@ -1,5 +1,5 @@
-import { check, open, partsOf, type Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import type { Definition, Element, Type, UdmDocument } from './formats';
+import { check, objectOf, open, partsOf, type Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import type { Definition, Element, ObjectType, Type, UdmDocument } from './formats';
 import { allParts, fileName, folderOf, join, Schemas, type Project } from './project';
 import { entriesText, fields, shape, type TreeNode } from './tree';
 
@@ -13,7 +13,7 @@ export interface Use { definition: Definition; element?: Element }
 /** What a row stands for. "types" are the definitions that the type of the field leads to, in that order. */
 export interface Item { definition: Definition; element?: Element; types: Definition[] }
 
-const elementsOf = (type: Type | undefined): Element[] => !type ? [] : 'object' in type ? partsOf(type.object) : 'array' in type ? elementsOf(type.array.items) : [];
+const elementsOf = (type: Type | undefined): Element[] => !type ? [] : 'array' in type ? elementsOf(type.array.items) : partsOf(objectOf<ObjectType>(type));
 /** The definition that a type names, also as the type of the items of a list. */
 const target = (type: Type | undefined): string | undefined => !type ? undefined : 'ref' in type ? type.ref?.definition : 'array' in type ? target(type.array.items) : undefined;
 export const elementName = (e: Element) => e.role === 'text' ? '(text)' : e.name?.trim() ? e.name : '(no name)';

@@ -21,7 +21,7 @@ const codes = (c: Conversion<unknown>) => c.notes.map(n => `${n.outcome}${n.sign
 const write = (definitions: Definition[], start = definitions[0].id) => exportSchema({ format: 'json-schema' as FormatId, doc: { id: 'x', version: '1', definitions, source: { format: 'json-schema', main: 'x' } }, start });
 /** The fields of a definition, and what they lead to. */
 function fields(all: Definition[], name: string): Record<string, string> {
-  const by = new Map(all.map(d => [d.id, d])), say = (t: Type): string => 'ref' in t ? ((d = by.get(t.ref.definition)!) => d.name ?? say(d.type))() : 'array' in t ? `list of ${say(t.array.items)}` : 'object' in t ? `{${t.object.elements.map(e => `${e.name}: ${say(e.type)}`).join(', ')}}` : t.builtin;
+  const by = new Map(all.map(d => [d.id, d])), say = (t: Type): string => 'ref' in t ? ((d = by.get(t.ref.definition)!) => d.name ?? say(d.type))() : 'array' in t ? `list of ${say(t.array.items)}` : 'object' in t ? `{${t.object.elements.map(e => `${e.name}: ${say(e.type)}`).join(', ')}}` : 'union' in t ? `<${t.union.kind}: ${t.union.options.map(o => `${o.name}: ${say(o.type)}`).join(', ')}>` : t.builtin;
   const d = all.find(d => d.name === name)!;
   return 'object' in d.type ? Object.fromEntries(d.type.object.elements.map(e => [e.name, say(e.type)])) : { '': say(d.type) };
 }
@@ -289,7 +289,7 @@ describe('addresses in several files', () => {
   test('alternatives with equal references that mean something else are not equal', async () => {
     const part = (id: string, type: string) => ({ $id: id, ...obj({ x: { $ref: '#/$defs/T' }, y: { $ref: 'https://x.test/z' } }), $defs: { T: { type } } });
     const get = async (a: string, b: string) => { const { conversion: c } = await read({ $schema: uri('2020'), $id: 'https://x.test/r', ...obj({ f: { oneOf: [{ $ref: 'a' }, { $ref: 'b' }] } }), $defs: { A: part('a', a), B: part('b', b), Z: { $id: 'z', type: 'boolean' } } }, { chosen: [''] }), f = c.result!.find(d => 'object' in d.type && d.type.object.elements.some(e => e.name === 'x'))!; return 'object' in f.type ? f.type.object.elements.map(e => 'builtin' in e.type ? e.type.builtin : c.result!.find(d => 'ref' in e.type && d.id === e.type.ref.definition)!.name) : []; };
-    expect(await get('string', 'integer')).toEqual(['any', 'Z']);
+    expect(await get('string', 'integer')).toEqual([undefined, 'Z']);
     expect(await get('string', 'string')).toEqual(['string', 'Z']);
   });
   test('nothing is requested, and no path leads out', async () => {

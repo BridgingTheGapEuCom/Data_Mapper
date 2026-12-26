@@ -68,7 +68,7 @@ export function randomSchema(r: Random): Record<string, unknown> {
   const text = () => ({ type: 'string', ...some({ minLength: () => r.below(3), maxLength: () => 1 + r.below(4), pattern: () => r.one(['^[A-Z]{2}$', '[A-Z]{2}', '^A', 'B$', '^x|B$', '^(?:x|AB)$', '\\d', '^$']), format: () => r.one(['date', 'email']) }) });
   const amount = () => ({ type: r.one(['integer', 'number']), ...some({ minimum: () => r.one(NUMBERS), maximum: () => r.one(NUMBERS), exclusiveMinimum: () => r.one(NUMBERS), exclusiveMaximum: () => r.one(NUMBERS), multipleOf: () => 2 }, 0.2) });
   const values = () => r.one([{ enum: ['x', 'AB'] }, { enum: ['x', 1, null] }, { type: 'string', enum: ['x', 'A1', null] }, { const: 'x' }, { type: ['string', 'null'], enum: ['AB', null] }, { enum: [1, 2, 3] }, { oneOf: [{ const: 'x' }, { const: 'AB' }] }]);
-  const simple = () => r.one([text, amount, values, text, amount, () => ({ type: 'boolean' }), () => ({ type: r.one([['string', 'null'], ['integer', 'number'], ['string', 'integer'], ['string', 'number', 'boolean', 'object', 'array']]) }), () => ({}), () => true])();
+  const simple = () => r.one([text, amount, values, text, amount, () => ({ type: 'boolean' }), () => ({ type: r.one([['string', 'null'], ['integer', 'number'], ['string', 'integer'], ['string', 'number', 'boolean', 'object', 'array']]) }), () => ({}), () => true, () => ({ [r.one(['oneOf', 'anyOf'])]: r.one([[text(), amount()], [{ type: 'boolean' }, { type: 'array', items: { type: ['integer', 'null'] } }], [{ $ref: '#/$defs/A' }, { $ref: '#/$defs/C' }], [text(), { $ref: '#/$defs/A' }, { type: 'null' }], [text(), text(), amount()]]) }), () => ({ type: ['string', 'integer'], ...some({ maxLength: () => 2, minimum: () => 1, multipleOf: () => 2 }) })])();
   const object = (d: number): Record<string, unknown> => {
     const names = r.some(NAMES, 0.7), n = Object.fromEntries(names.map(k => [k, any(d + 1)]));
     return { ...r.chance(0.92) && { type: r.chance(0.85) ? 'object' : ['object', 'null'] }, properties: n, ...some({ required: () => r.some(r.chance(0.9) ? names : NAMES, 0.4), additionalProperties: () => r.one([true, false, {}, { type: 'string' }, any(d + 1)]), minProperties: () => 1 }), ...r.chance(0.15) && { patternProperties: Object.fromEntries(r.some(['^a', '^[cd]$', 'z', '^b$'], 0.4).map(p => [p, any(d + 1)])) }, ...r.chance(0.05) && { propertyNames: r.one([{ maxLength: 1 }, { pattern: '^[a-c]$' }, { enum: ['a', 'b', 'zz'] }]) } };
@@ -101,11 +101,19 @@ export function randomUdm(r: Random): Definition[] {
     return r.chance(0.2) && (text || number) ? [...list, { kind: 'enum', value: text ? ['x', 'AB'] : [1, 2] }] : list;
   };
   const type = (d: number): Type => {
-    const k = r.below(d > 3 ? 5 : 8), b = r.one(TYPES);
+    const k = r.below(d > 3 ? 5 : 9), b = r.one(TYPES);
+    if (k === 8) return union(d);
     if (k < 3) return { builtin: b };
     if (k < 5) { const c = limits(b); return c.length ? own({ type: { builtin: b }, constraints: c }) : { builtin: b }; }
     if (k === 5) return { ref: { definition: r.one(['n0', 'n1', 'n2']) } };
-    return k === 6 ? own({ type: { array: { items: type(d + 1), ...r.chance(0.3) && { minItems: 1 }, ...r.chance(0.3) && { maxItems: 4 } } } }) : own({ type: object(d + 1) });
+    return k === 6 ? own({ type: { array: { ...((items: Type) => ({ items, ...r.chance(0.3) && !('builtin' in items && items.builtin === 'any') && !('ref' in items && /^n/.test(items.ref.definition)) && { nullableItems: true } }))(type(d + 1)), ...r.chance(0.3) && { minItems: 1 }, ...r.chance(0.3) && { maxItems: 4 } } } }) : own({ type: object(d + 1) });
+  };
+  /** One of several kinds that nobody can mix up, with the names that an import gives them. */
+  const union = (d: number): Type => {
+    const simple = (b: string, name = b): [string, () => Type] => [name, () => { const c = limits(b); return c.length ? own({ type: { builtin: b }, constraints: c }) : { builtin: b }; }];
+    const kinds = r.some<[string, () => Type]>([r.one([simple('string'), simple('date', 'string'), simple('binary', 'string')]), r.one([simple('integer'), simple('decimal', 'number')]), simple('boolean'), ['list', () => own({ type: { array: { items: type(d + 2) } } })], r.one([['A', () => ({ ref: { definition: 'n0' } })], ['object', () => own({ type: object(d + 2) })]])], 0.5);
+    if (kinds.length < 2) return { builtin: 'boolean' };
+    return own({ type: { union: { kind: r.one(['types', 'oneOf', 'anyOf']), options: kinds.map(([name, make]) => ({ id: `opt_${++id}`, name, type: make() })) } } });
   };
   const object = (d: number): Type => {
     const elements: Element[] = r.some(['a', 'b/c', 'c~', '__proto__', 'e'], 0.7).map(name => {

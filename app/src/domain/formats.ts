@@ -5,8 +5,16 @@ export interface DefinitionRef { document: string; definition: string }
 export type Type =
   | { builtin: string }
   | { ref: { definition: string } }
-  | { array: { items: Type; minItems?: number; maxItems?: number } }
-  | { object: ObjectType };
+  | { array: { items: Type; minItems?: number; maxItems?: number; /** Only written if it is true. */ nullableItems?: boolean } }
+  | { object: ObjectType }
+  | { union: Union };
+
+/**
+ * A value of one of several kinds. Each kind is a step of a path: "params, if it is a list". "types": the kinds can never
+ * be mixed up. "oneOf": exactly one fits. "anyOf": at least one fits, and it can be more. Null is no kind, but a word of
+ * the field. It is always a definition of its own.
+ */
+export interface Union { kind: string; options: { id: string; name: string; type: Type }[] }
 
 /** The fields of an object whose names nobody knows before. In a message, each of them is a field like the others. */
 export interface Entries {
@@ -20,6 +28,8 @@ export interface ObjectType {
   entries?: Entries;
   /** Never in a file: this object stands for one of the dynamic entries with this ID. See "partsOf" in the checker. */
   pair?: string;
+  /** Never in a file: this object stands for a value of several kinds, and says what kind of choice it is. See "objectOf". */
+  union?: string;
   composition?: { kind: string; required: boolean; options: string[][] }[];
 }
 

@@ -1,5 +1,5 @@
-import { partsOf } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import type { DefinitionRef, Element, ObjectType, Type } from './formats';
+import { objectOf, partsOf } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import type { DefinitionRef, Element, ObjectType, Type, Union } from './formats';
 import type { Schemas } from './project';
 
 /** A row of a tree. Children are made only when they are needed, so a definition may contain itself. */
@@ -23,22 +23,29 @@ export interface TreeNode {
 /** What a tree needs to let its rows be dragged onto each other. "over" says whether this row takes the one that is dragged. */
 export interface Drag { can: (node: TreeNode) => boolean; start: (node: TreeNode) => void; over: (node: TreeNode) => boolean; drop: (node: TreeNode) => void; end: () => void }
 
-export type Badge = 'required' | 'sensitive' | 'attribute' | 'text' | 'oneOf' | 'entries';
+export type Badge = 'required' | 'sensitive' | 'attribute' | 'text' | 'oneOf' | 'anyOf' | 'entries';
 
 const badgeText: Record<Badge, string> = {
-  required: 'required', sensitive: 'sensitive', attribute: 'XML attribute', text: 'text of the XML element', oneOf: 'one of several options', entries: 'properties with names that are not known before'
+  required: 'required', sensitive: 'sensitive', attribute: 'XML attribute', text: 'text of the XML element', oneOf: 'one of several options', anyOf: 'one or more of several options', entries: 'properties with names that are not known before'
 };
 
 interface Shape { label: string; object?: ObjectType; inside: string[] }
 
+/** "string or list", and for more than three kinds only how many there are. */
+export function kindsText({ kind, options }: Union): string {
+  if (!Array.isArray(options)) return 'unknown';
+  const names = options.map(o => o?.name), more = kind === 'anyOf';
+  return names.length > 3 ? `${more ? 'one or more' : 'one'} of ${names.length} kinds` : names.join(more ? ' and/or ' : ' or ');
+}
 /** What a type is once its references are followed: the text to show, and the fields inside it, also those of list items. */
 export function shape(type: Type | undefined, schemas: Schemas, inside: string[] = [], followed: string[] = []): Shape {
   if (!type) return { label: 'unknown', inside };
   if ('builtin' in type) return { label: type.builtin, inside };
   if ('object' in type) return { label: 'object', object: type.object, inside };
+  if ('union' in type) return { label: kindsText(type.union), object: objectOf<ObjectType>(type), inside };
   if ('array' in type) {
-    const item = shape(type.array.items, schemas, inside, followed);
-    return { ...item, label: `list of ${item.label}` };
+    const item = shape(type.array.items, schemas, inside, followed), several = item.object?.union !== undefined && !item.label.startsWith('list of '), nulls = type.array.nullableItems === true;
+    return { ...item, label: `list of ${several || nulls ? `(${item.label}${nulls ? ' or null' : ''})` : item.label}` };
   }
   // A file that is not finished can have a type that says nothing.
   const definition = schemas.definition(type.ref?.definition);
@@ -62,10 +69,10 @@ export function entriesText(e: Element, text: (t: Type) => string): string {
 
 function field(e: Element, parent: ObjectType, schemas: Schemas, key: string, path: string[], inside: string[]): TreeNode {
   const s = shape(e.type, schemas, inside), dynamic = e.role === 'entries', here = [...path, e.id];
-  const choice = parent.composition?.some(c => c.kind === 'oneOf' && c.options.flat().includes(e.id));
+  const kinds = parent.union !== undefined, choice = kinds ? parent.composition![0].kind : parent.composition?.some(c => c.kind === 'oneOf' && c.options.flat().includes(e.id)) && 'oneOf';
   const badges: Badge[] = [
     ...e.required && !isPart(e) ? ['required' as const] : [],
-    ...choice ? ['oneOf' as const] : [],
+    ...choice ? [choice as Badge] : [],
     ...dynamic ? ['entries' as const] : [],
     ...e.role === 'attribute' || e.role === 'text' ? [e.role as Badge] : [],
     ...e.sensitive ? ['sensitive' as const] : [],
@@ -79,7 +86,8 @@ function field(e: Element, parent: ObjectType, schemas: Schemas, key: string, pa
     notes: [
       ...badges.map(b => badgeText[b]),
       ...e.role === 'entryKey' ? ['the name of one of these properties'] : e.role === 'entryValue' ? ['the value of one of these properties'] : [],
-      ...e.required || dynamic ? [] : ['optional'],
+      ...kinds ? ['one of the kinds of value that this can be'] : [],
+      ...e.required || dynamic || kinds ? [] : ['optional'],
       ...e.nullable ? ['can be null'] : [],
       ...e.default === undefined ? [] : [`schema default ${JSON.stringify(e.default)}`],
       ...e.description ? [e.description] : [],

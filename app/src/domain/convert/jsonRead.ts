@@ -1,4 +1,4 @@
-import type { Definition, Element, Entries, ObjectType, Type } from '../formats';
+import type { Definition, Element, Entries, ObjectType, Type, Union } from '../formats';
 import { Origins, type Owners } from './adapter';
 import { fileName } from '../project';
 import { ABOUT, CANNOT, ignored, LISTS, means, NAMES, REFERENCES, REMARKS, RULES, says, type Draft, type Kind } from './jsonDrafts';
@@ -14,7 +14,7 @@ import type { Sources, Target } from './sources';
 type Limits = Map<string, unknown>;
 /** A schema at its place in a file. "mixed" is made here: the versions of one field in several alternatives. */
 interface Part { schema: unknown; place: string; pointer: string; mixed?: Part[][]; /** Other places that say the same, or that name the same field. */ also?: Part[]; /** The references that led here, one inside the other. */ way?: string[] }
-interface Where { label: string; path: string; /** The definition that holds an object which is found here. */ holder: string; udm: Place['udm']; depth: number; /** Inside alternatives, a reference is copied. */ copy?: boolean; /** What is known about the kind of value from around the alternatives. */ base?: Set<Kind>; /** It is a definition with this name already. */ name?: string }
+interface Where { /** Its title is the name of a kind, so it is not lost. */ titled?: string; label: string; path: string; /** The definition that holds an object which is found here. */ holder: string; udm: Place['udm']; depth: number; /** Inside alternatives, a reference is copied. */ copy?: boolean; /** What is known about the kind of value from around the alternatives. */ base?: Set<Kind>; /** It is a definition with this name already. */ name?: string; /** The other kinds that the same rules are for. Each has a type of its own. */ among?: Set<Kind> }
 interface OneOf { kind: 'oneOf' | 'anyOf'; options: Part[][]; key?: string; place: Place }
 interface Flat { looks: { look: Look; schema: Record<string, unknown>; part: Part }[]; alternatives: OneOf[]; ref?: Target; description?: string }
 interface Solved { type: Type; limits: Limits; nullable: boolean; /** It is anything, so null needs no word where null is allowed, and one where it is not. */ any: boolean; description?: string; default?: unknown; /** It contains itself, so it has to be a definition with a name. */ name?: string }
@@ -25,6 +25,8 @@ interface Fields { properties: Map<string, Part[]>; required: Set<string>; compo
 interface Dynamic { pattern?: string; part: Part; applies: (name: string) => boolean; /** It is the rule of only one of several alternatives. */ option?: true }
 
 const KINDS: Record<string, Kind> = { string: 'string', integer: 'integer', number: 'decimal', boolean: 'boolean', object: 'object', array: 'array' };
+/** What a kind of value is called, if the source has no name for it. */
+const WORDS: Record<Kind, string> = { string: 'string', integer: 'integer', decimal: 'number', boolean: 'boolean', object: 'object', array: 'list' };
 const SIMPLE: Kind[] = ['string', 'integer', 'decimal', 'boolean'], ALL: Kind[] = ['string', 'decimal', 'boolean', 'object', 'array'];
 const FORMATS: Record<string, string> = { date: 'date', time: 'time', 'date-time': 'dateTime' }, OPENAPI_FORMATS: Record<string, string> = { ...FORMATS, byte: 'binary', binary: 'binary' };
 /** Says nothing about a message, or only how it is written. */
@@ -50,9 +52,9 @@ export const ITEM = '/~item';
 const ENTRIES = '/~entries', KEY = '/~key', VALUE = '/~value';
 /**
  * The ways of reading. 1: before alternatives with fields of their own became "one of several". 2: before fields with any
- * name became dynamic entries. A schema is always read in the way that made it, until somebody asks for the new one.
+ * name became dynamic entries. 3: before a value could be of several kinds, and an entry of a list null. A schema is always read in the way that made it, until somebody asks for the new one.
  */
-export const READING = 3;
+export const READING = 4;
 /** How often something can be copied into itself, before it is certain that this does not end. */
 const AGAIN = 3;
 
@@ -286,6 +288,7 @@ export class Reader {
         look.note('discriminator', 'lost', 'discriminator', inside ? `UDM cannot say which value of "${by}" belongs to which alternative` : `Its value of "${by}" says which other definition describes the rest of it. Here it only has its own fields.`, !inside);
         for (const k of OPENAPI_REMARKS) look.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false);
       }
+      if (w.titled !== undefined && typeof schema.title === 'string' && schema.title.trim() === w.titled) look.take('title');
       for (const k of REMARKS) look.note(k, 'lost', 'remark', `UDM has no place for "${k}"`, false);
       for (const k of Object.keys(schema).filter(k => k.startsWith('x-'))) look.note(k, 'lost', 'extension', `"${k}" is an addition to the standard`, false);
       for (const k of look.rest().filter(k => ignored(k, draft))) look.note(k, 'lost', 'unknown-word', `"${k}" is not a word of JSON Schema, so it does not change which messages are allowed. UDM does not keep it.`, false);
@@ -347,7 +350,7 @@ export class Reader {
   private free(wanted: string) { let name = wanted; for (let n = 2; this.names.has(name); n++) name = `${wanted} ${n}`; this.names.add(name); return name; }
 
   private decide(parts: Part[], where: Where, own?: Working): Solved {
-    const w = { ...where }, flat = this.flatten(parts, w), nullable = this.allowsNull(parts), { description } = flat;
+    const w = { ...where, among: undefined }, flat = this.flatten(parts, w), nullable = this.allowsNull(parts), { description } = flat;
     if (own) own.flat = flat;
     this.own(w, flat);
     if (flat.ref) return { type: { ref: { definition: this.definition(flat.ref) } }, limits: new Map(), nullable: nullable ?? !this.kinds(parts, true), any: ((k = this.kinds(parts, true)) => !k || ALL.every(x => k.has(x)))(), description, default: this.defaultOf(flat) };
@@ -355,8 +358,9 @@ export class Reader {
     let kinds = both(this.kinds(parts, false), w.base);
     if (!kinds) {
       kinds = this.kinds(parts, true);
-      if (kinds && kinds.size > 1) throw new Blocked('no-type', `It does not say what it is, and has rules for ${[...kinds].map(k => k === 'decimal' ? 'numbers' : `${k}s`).join(' and ')}`);
-      if (kinds) note('approximated', 'implied-type', `It does not say its type, so other values are allowed too. It is taken as ${[...kinds][0] === 'decimal' ? 'a number' : `${/^[aeiou]/.test([...kinds][0]) ? 'an' : 'a'} ${[...kinds][0]}`}, because of its rules.`);
+      if (kinds && kinds.size > 1 && this.reading > 3) note('approximated', 'implied-type', `It does not say its type everywhere, so other values are allowed too. It is taken as ${[...kinds].map(k => WORDS[k]).join(' or ')}, because of its rules.`);
+      else if (kinds && kinds.size > 1) throw new Blocked('no-type', `It does not say what it is, and has rules for ${[...kinds].map(k => k === 'decimal' ? 'numbers' : `${k}s`).join(' and ')}`);
+      else if (kinds) note('approximated', 'implied-type', `It does not say its type, so other values are allowed too. It is taken as ${[...kinds][0] === 'decimal' ? 'a number' : `${/^[aeiou]/.test([...kinds][0]) ? 'an' : 'a'} ${[...kinds][0]}`}, because of its rules.`);
     }
     // An alternative that contradicts what is around it can never be used.
     if (kinds) for (const a of flat.alternatives) {
@@ -370,6 +374,8 @@ export class Reader {
     for (const { look, schema } of flat.looks) if ('type' in schema) { if ([schema.type].flat().some(t => t !== 'null' && !(typeof t === 'string' && Object.hasOwn(KINDS, t)))) throw new Blocked('not-a-schema', `${JSON.stringify(schema.type)} is not a type`); look.take('type'); }
     if (kinds?.has('integer') && kinds.has('decimal')) kinds.delete('integer');
     if (kinds && !kinds.size) throw new Blocked(nullable ? 'only-null' : 'contradiction', nullable ? 'Only null is allowed here' : 'Its rules contradict each other, so nothing is allowed');
+    const several = this.reading > 3 && kinds && kinds.size > 1 && (!typeKey || this.picked[typeKey] === undefined) ? this.several(kinds, flat, w) : undefined;
+    if (several) return { type: { union: several }, limits: new Map(), nullable: nullable === true, any: false, description, default: this.defaultOf(flat) };
     const all = kinds && [...kinds];
     if (all && all.length > 1 && !ALL.every(k => kinds!.has(k)) && typeKey && !all.every(k => SIMPLE.includes(k))) {
       const pick = this.picked[typeKey], alternatives = { key: typeKey, options: all, picked: pick };
@@ -384,20 +390,26 @@ export class Reader {
     return { ...result, nullable: nullable === true || (nullable === undefined && !kinds), any: 'builtin' in result.type && result.type.builtin === 'any' && !limits.has('enum') && (!kinds || ALL.every(k => kinds.has(k)) || nullable === true), description, default: this.defaultOf(flat) };
   }
 
-  private byKind(kinds: Set<Kind> | undefined, flat: Flat, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void): { type: Type; limits: Limits } {
+  private byKind(given: Set<Kind> | undefined, flat: Flat, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void): { type: Type; limits: Limits } {
+    // Everything, said with alternatives that can each be anything: this is no choice.
+    const kinds = this.reading > 3 && given && ALL.every(k => given.has(k)) && flat.alternatives.length ? undefined : given;
+    // For several kinds from the same rules, this is said once, after all of them.
+    const done = () => { if (!w.among) this.unsupported(flat); };
     const only = kinds?.size === 1 ? [...kinds][0] : undefined;
     // OpenAPI has formats for numbers too.
     let float = false;
     if (this.openapi && (only === 'integer' || only === 'decimal')) for (const { look, schema } of flat.looks) {
       if (only === 'decimal' && (schema.format === 'float' || schema.format === 'double')) { float = true; look.take('format'); } else if (typeof schema.format === 'string') look.note('format', 'lost', 'format', `UDM has no format "${schema.format}"`, false);
     }
-    if (only) this.withoutEffect(flat, only);
+    if (only) this.withoutEffect(flat, only, w.among);
     if (only === 'object') {
+      const each = this.reading > 3 ? this.reusable(flat) : undefined;
+      if (each) { const [a] = flat.alternatives, all = this.kindsOf(w); for (const o of each) this.addKind(all, w, this.kindName(o, 'object'), o, x => this.solve(o, x)); done(); return { type: { union: { kind: a.kind, options: all.options } }, limits: new Map() }; }
       const f = this.fields(flat, w, note);
-      this.unsupported(flat);
+      done();
       return { type: { object: this.object(f, w) }, limits: new Map() };
     }
-    if (only === 'array') { const r = this.list(flat, w, note); this.unsupported(flat); return r; }
+    if (only === 'array') { const r = this.list(flat, w, note); done(); return r; }
     const mixed = kinds && !only;
     if (kinds && [...kinds].some(k => !SIMPLE.includes(k)) && !ALL.every(k => kinds.has(k))) this.refuse(flat, `It can be ${[...kinds].join(' or ')}. A mapping could not say which of them it fills.`);
     if (mixed && !ALL.every(k => kinds.has(k)) && !flat.alternatives.length && !flat.looks.some(l => 'enum' in l.schema)) note('approximated', 'several-types', `It can be ${[...kinds].join(' or ')}. UDM has only "any" for this.`);
@@ -405,12 +417,116 @@ export class Reader {
     let r: { type: Type; limits: Limits } = { type: { builtin: float ? 'float' : only ?? 'any' }, limits: this.limits(flat, only, note) };
     if (only === 'string') r.type = this.text(flat);
     for (const a of flat.alternatives) r = this.together(r, this.oneOfSimple(a, { ...w, base: kinds }));
-    this.unsupported(flat);
+    done();
     return r;
   }
   /** A rule for another kind of value has no effect on this one. */
-  private withoutEffect(flat: Flat, only: Kind) {
-    for (const { look, schema } of flat.looks) for (const k of Object.keys(schema)) if (Object.hasOwn(ABOUT, k) && ABOUT[k] !== (only === 'integer' ? 'decimal' : only)) look.note(k, 'lost', 'no-effect', `"${k}" has no effect on ${/^[aeiou]/.test(only) ? 'an' : 'a'} ${only}`, false);
+  private withoutEffect(flat: Flat, only: Kind, among?: Set<Kind>) {
+    for (const { look, schema } of flat.looks) for (const k of Object.keys(schema)) if (Object.hasOwn(ABOUT, k) && !(among && [...among].some(x => ABOUT[k] === (x === 'integer' ? 'decimal' : x))) && ABOUT[k] !== (only === 'integer' ? 'decimal' : only)) look.note(k, 'lost', 'no-effect', `"${k}" has no effect on ${/^[aeiou]/.test(only) ? 'an' : 'a'} ${only}`, false);
+  }
+
+  // ---- values of several kinds ----
+
+  private kindsOf(w: Where) { return { options: [] as Union['options'], names: new Set<string>(), depth: this.deeper(w) }; }
+  /** What one kind is called: its title, the definition that it refers to, or what it is. */
+  private kindName(o: Part[], kind: Kind): string {
+    const s = o.length === 1 && isObject(o[0].schema) ? o[0].schema : {}, title = typeof s.title === 'string' ? s.title.trim() : '';
+    if (title && title.length <= 40) return title;
+    const to = o.length === 1 && !o[0].mixed ? REFERENCES.map(k => this.follow(o[0], k)).find(Boolean) : undefined;
+    return to ? nameAt({ place: to.place, pointer: to.pointer, value: to.schema }) : WORDS[kind];
+  }
+  private addKind(all: ReturnType<Reader['kindsOf']>, w: Where, wanted: string, parts: Part[], make: (inner: Where) => { type: Type; limits: Limits; name?: string; description?: string; default?: unknown }) {
+    let name = wanted;
+    for (let n = 2; all.names.has(name); n++) name = `${wanted} ${n}`;
+    all.names.add(name);
+    const path = w.path + step(name), id = `opt ${path}`, udm = { definition: w.holder, element: id }, label = `${w.label} / (as ${name})`, option: Union['options'][number] = { id, name, type: { builtin: 'any' } };
+    const place = this.at(parts.find(p => !p.mixed) ?? { place: this.sources.main, pointer: '' }, label, udm), lost = (code: string, text: string) => this.report.note({ outcome: 'lost', code, text, significant: false, ...place });
+    all.options.push(option);
+    this.report.field(); this.report.preserved++;
+    this.origins.link(id, placesOf(parts));
+    this.report.attempt(place, () => {
+      const inner: Where = { titled: name, label, path, holder: `def ${path}`, udm, depth: all.depth }, index = this.definitions.length, r = make(inner);
+      option.type = this.use({ nullable: false, any: false, ...r }, inner, index, parts);
+      if (r.description !== undefined) lost('kind-description', 'UDM has no description of one of several kinds');
+      if (r.default !== undefined) lost('type-default', 'UDM has a default only for a field');
+    });
+  }
+  /**
+   * One type for each kind of value. A choice of the source stays the choice that it is: "exactly one" or "at least one".
+   * Alternatives of the same kind are one type together, so that a field that they share is there once.
+   */
+  private several(kinds: Set<Kind>, flat: Flat, w: Where): Union | undefined {
+    const every = ALL.every(k => kinds.has(k)), of = (o: Part[]) => { const k = this.kinds(o, false) ?? this.kinds(o, true); return k && new Set([...k].map(x => x === 'integer' && kinds.has('decimal') ? 'decimal' as const : x)); };
+    // Something that can be anything says nothing about the kinds.
+    if (every && !flat.looks.some(l => Object.keys(l.schema).some(k => Object.hasOwn(ABOUT, k))) && !flat.alternatives.some(a => a.options.every(o => { const k = of(o); return k && !ALL.every(x => k.has(x)); }))) return undefined;
+    const all = this.kindsOf(w), [a, more] = flat.alternatives;
+    const around = Boolean(more) || flat.looks.some(l => Object.keys(l.schema).some(k => RULES.has(k) && !['type', 'allOf', 'oneOf', 'anyOf', ...REFERENCES].includes(k))) || Boolean(a?.options.some(o => { const k = of(o); return !k || [...k].some(x => !kinds.has(x)); }));
+    if (!a || around) this.byRules(all, kinds, flat, w); else this.byAlternatives(all, a, of, w, flat);
+    for (const { look, schema } of flat.looks) for (const k of Object.keys(schema)) if (Object.hasOwn(ABOUT, k) && !kinds.has(ABOUT[k]) && !(ABOUT[k] === 'decimal' && kinds.has('integer'))) look.note(k, 'lost', 'no-effect', `"${k}" has no effect on these kinds of value`, false);
+    this.unsupported(flat);
+    // What was made here from the versions of one field is no choice of the source.
+    return { kind: !a || around || (!a.key && new Set(a.options.flatMap(o => [...of(o)!])).size === a.options.flatMap(o => [...of(o)!]).length) ? 'types' : a.kind, options: all.options };
+  }
+  /** The same rules for every kind. Each rule counts only for the kind that it is about. */
+  private byRules(all: ReturnType<Reader['kindsOf']>, kinds: Set<Kind>, flat: Flat, w: Where) {
+    for (const k of kinds) this.addKind(all, w, WORDS[k], flat.looks.map(l => l.part), x => { const inner = { ...x, among: kinds }, own = this.only(flat, k); this.own(inner, own); return this.byKind(new Set([k]), own, inner, this.noteAt(flat, inner)); });
+  }
+  private byAlternatives(all: ReturnType<Reader['kindsOf']>, a: OneOf, of: (o: Part[]) => Set<Kind> | undefined, w: Where, around: Flat) {
+    const members = new Map<Kind, Part[][]>(), done = new Set<Kind>();
+    for (const o of a.options) for (const k of of(o)!) members.set(k, [...members.get(k) ?? [], o]);
+    for (const o of a.options) {
+      const own = [...of(o)!], alone = own.every(k => members.get(k)!.length === 1);
+      if (alone && own.length > 1 && !this.refersOnly(o)) {
+        const w2: Where = { ...w }, f = this.flatten(o, w2), kinds = new Set(own);
+        // It says several kinds itself, so these are kinds of the whole.
+        if (f.alternatives.length === 1 && !f.looks.some(l => Object.keys(l.schema).some(k => RULES.has(k) && !['type', 'allOf', 'oneOf', 'anyOf', ...REFERENCES].includes(k)))) this.byAlternatives(all, { ...f.alternatives[0], options: f.alternatives[0].options }, of, w, f); else this.byRules(all, kinds, f, w);
+        for (const { look } of f.looks) { look.take('type'); look.note('default', 'lost', 'type-default', 'UDM has a default only for a field', false); look.note('description', 'lost', 'kind-description', 'UDM has no description of one of several kinds', false); }
+        this.unsupported(f);
+        continue;
+      }
+      if (alone) { this.addKind(all, w, this.kindName(o, own[0]), o, x => this.solve(o, x)); continue; }
+      for (const k of own) {
+        if (done.has(k)) continue;
+        done.add(k);
+        const same = members.get(k)!, flat: Flat = { looks: [], alternatives: [{ ...a, options: same }] }, each = k === 'object' ? this.reusable(flat) : undefined;
+        if (each) { for (const o of each) this.addKind(all, w, this.kindName(o, k), o, x => this.solve(o, x)); continue; }
+        this.addKind(all, w, WORDS[k], same.flat(), x => same.length === 1 && of(same[0])!.size === 1 ? this.solve(same[0], x) : (this.own(x, around), this.byKind(new Set([k]), flat, x, this.noteAt(flat, x))));
+      }
+    }
+  }
+  private noteAt(flat: Flat, w: Where) { return (outcome: 'approximated' | 'lost', code: string, text: string, significant = true) => this.report.note({ outcome, code, text, significant, ...this.at(flat.looks[0]?.part ?? flat.alternatives[0]?.options[0].find(p => !p.mixed) ?? { place: this.sources.main, pointer: '' }, w.label, w.udm) }); }
+  /** Without the alternatives that are never of this kind. */
+  private only(flat: Flat, kind: Kind): Flat {
+    if (this.reading < 4) return flat;
+    return { ...flat, alternatives: flat.alternatives.map(a => ({ ...a, options: a.options.filter(o => { const k = this.kinds(o, false) ?? this.kinds(o, true); return !k || k.has(kind) || (kind === 'decimal' && k.has('integer')); }) })).filter(a => a.options.length) };
+  }
+  /** It says nothing but which definition it is. */
+  private refersOnly(o: Part[]) { return o.length === 1 && !o[0].mixed && (() => { const said = Object.keys(this.rules(o[0])).filter(k => RULES.has(k)); return said.length === 1 && REFERENCES.includes(said[0]); })(); }
+  /**
+   * Alternatives that are definitions of their own, with no field that two of them have. Each stays the definition that it
+   * is, because there is nothing to map only once. If there are very many, a field that only some of them share is no reason
+   * against it: one object with hundreds of unrelated fields would help nobody.
+   */
+  private reusable(flat: Flat): Part[][] | undefined {
+    const [a, more] = flat.alternatives;
+    if (!a || more || a.options.length < 2 || !a.options.every(o => this.refersOnly(o)) || flat.looks.some(l => Object.keys(l.schema).some(k => RULES.has(k) && !['type', 'allOf', 'oneOf', 'anyOf', ...REFERENCES].includes(k)))) return undefined;
+    const to = a.options.map(o => REFERENCES.map(k => this.follow(o[0], k)).find(Boolean)), keys = to.map(t => t && `${t.place}#${t.pointer}`), names = to.map(t => t ? this.fieldNames([t]) : new Set<string>()), times = new Map<string, number>();
+    if (keys.includes(undefined) || new Set(keys).size < keys.length) return undefined;
+    for (const n of names) for (const x of n) times.set(x, (times.get(x) ?? 0) + 1);
+    return [...times.values()].every(n => a.options.length > 20 ? n < a.options.length : n === 1) ? a.options : undefined;
+  }
+  /** The names of all fields that are described somewhere in it. */
+  private fieldNames(parts: Part[], seen = new Set<string>()): Set<string> {
+    const out = new Set<string>();
+    for (const p of parts) {
+      const key = `${p.place}#${p.pointer}`, s = this.rules(p);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (isObject(s.properties)) Object.keys(s.properties).forEach(n => out.add(n));
+      const inner = [...REFERENCES.flatMap(k => this.follow(p, k) ?? []), ...(['allOf', 'oneOf', 'anyOf'] as const).flatMap(k => Array.isArray(s[k]) && s[k].length ? this.children(p, k) : [])];
+      this.fieldNames(inner, seen).forEach(n => out.add(n));
+    }
+    return out;
   }
   private refuse(flat: Flat, text: string): never {
     const a = flat.alternatives.find(a => a.key);
@@ -533,15 +649,16 @@ export class Reader {
     for (const k of known) items.push({ schema: undefined, place: this.sources.main, pointer: '', mixed: k.map(p => [p]) });
     ({ min, max } = this.alternativesOfLists(flat, w, items, min, max));
     const inner: Where = { ...w, path: w.path + ITEM, holder: `def ${w.path}${ITEM}`, depth: this.deeper(w), name: undefined }, index = this.definitions.length, r = items.length ? this.solve(items, inner) : undefined;
-    if (r && r.nullable !== r.any) note('lost', 'null-in-list', `The entries of the list ${r.nullable ? 'can' : 'cannot'} be null. UDM can only say this about a field.`);
+    const nulls = this.reading > 3 && r?.nullable && !r.any;
+    if (r && r.nullable !== r.any && !nulls) note('lost', 'null-in-list', `The entries of the list ${r.nullable ? 'can' : 'cannot'} be null. UDM can only say this about a field.`);
     if (r?.description !== undefined) note('lost', 'item-description', 'UDM has no description of the entries of a list', false);
     if (r?.default !== undefined) note('lost', 'type-default', 'UDM has a default only for a field', false);
-    return { type: { array: { items: r ? this.use(r, inner, index, items) : { builtin: 'any' }, ...min !== undefined && { minItems: min }, ...max !== undefined && { maxItems: max } } }, limits: new Map() };
+    return { type: { array: { items: r ? this.use(r, inner, index, items) : { builtin: 'any' }, ...min !== undefined && { minItems: min }, ...max !== undefined && { maxItems: max }, ...nulls && { nullableItems: true } } }, limits: new Map() };
   }
   /** What several alternatives that are all lists have in common. */
   private alternativesOfLists(flat: Flat, w: Where, items: Part[], min: number | undefined, max: number | undefined) {
     for (const a of flat.alternatives) {
-      const all = a.options.map(o => { const f = this.flatten(o, { ...w, copy: true }); this.own(w, f, true); return this.shapeOfList(f, w); });
+      const all = a.options.map(o => { const f = this.only(this.flatten(o, { ...w, copy: true }), 'array'); this.own(w, f, true); return this.shapeOfList(f, w); });
       const lists = all.map(x => x.items);
       min = Math.max(min ?? 0, Math.min(...all.map(x => x.min ?? 0))) || min;
       if (all.every(x => x.max !== undefined)) max = Math.min(max ?? Infinity, Math.max(...all.map(x => x.max!)));
@@ -570,7 +687,7 @@ export class Reader {
 
   /** The type for one place. Limits, lists and objects need a definition, which belongs to this place only. */
   private use(r: Solved, w: Where, index: number, parts: Part[]): Type {
-    if (!r.limits.size && !('object' in r.type) && !('array' in r.type)) return r.type;
+    if (!r.limits.size && !('object' in r.type) && !('array' in r.type) && !('union' in r.type)) return r.type;
     this.origins.link(w.holder, placesOf(parts));
     this.definitions.splice(index, 0, { id: w.holder, ...r.name !== undefined && { name: r.name }, type: r.type, ...r.limits.size && { constraints: [...r.limits].map(([kind, value]) => ({ kind, value })) } });
     return { ref: { definition: w.holder } };
@@ -676,7 +793,7 @@ export class Reader {
   /** The fields of all alternatives in one object. */
   private merge(f: Fields, a: OneOf, w: Where, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void) {
     const all = a.options.map(o => {
-      const x: Where = { ...w, copy: true }, flat = this.flatten(o, x), inner = this.fields(flat, x, note);
+      const x: Where = { ...w, copy: true }, flat = this.only(this.flatten(o, x), 'object'), inner = this.fields(flat, x, note);
       this.own(w, flat, true);
       this.withoutEffect(flat, 'object');
       this.unsupported(flat);
@@ -794,6 +911,8 @@ export class Reader {
       let t = e.type;
       const values: unknown[][] = [], seen = new Set<string>();
       while ('ref' in t && !seen.has(t.ref.definition)) { seen.add(t.ref.definition); const d = all.get(t.ref.definition)!; values.push(...(d.constraints ?? []).filter(c => c.kind === 'enum').map(c => c.value as unknown[])); t = d.type; }
+      // Of several kinds, it is the one that this value has.
+      if ('union' in t && v !== null) { const own = t.union.options.map(o => { let x = o.type; const limits: unknown[][] = [], seen = new Set<string>(); while ('ref' in x && !seen.has(x.ref.definition)) { seen.add(x.ref.definition); const d = all.get(x.ref.definition)!; limits.push(...(d.constraints ?? []).filter(c => c.kind === 'enum').map(c => c.value as unknown[])); x = d.type; } return { x, limits }; }).find(({ x }) => 'builtin' in x && (typeof v === 'number' ? ['integer', 'decimal', 'float'] : typeof v === 'string' ? ['string', 'date', 'time', 'dateTime', 'binary'] : [typeof v]).includes(x.builtin)); if (own) { t = own.x; values.push(...own.limits); } }
       const b = 'builtin' in t ? t.builtin : '', type = typeof v === 'number' ? b === 'decimal' || b === 'float' || (b === 'integer' && Number.isInteger(v)) : typeof v === 'string' ? ['string', 'date', 'time', 'dateTime', 'binary'].includes(b) : typeof v === 'boolean' && b === 'boolean';
       if (v === null ? e.nullable && 'builtin' in t : type && values.every(l => l.some(x => same(x, v)))) { e.default = v; this.report.preserved++; }
       else this.report.note({ outcome: 'lost', code: 'default', text: `The default ${JSON.stringify(v).slice(0, 60)} does not fit, or is no simple value`, significant: false, ...place });

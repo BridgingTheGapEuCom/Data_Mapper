@@ -255,6 +255,22 @@ Some objects have fields whose names nobody knows before, such as one label for 
 
 In a message and in an exported schema, they are ordinary fields of the object, not a list. XSD cannot say this, and an export to XSD reports it.
 
+
+### Several kinds
+
+Some values can be of several kinds, such as a text, an object or a list. The trees show each kind as a row of its own: **(as string)**, **(as Param)**, **(as list)**. The mark `1/n` means that exactly one fits, and `1+/n` that at least one fits.
+
+| To do this | Do this |
+| --- | --- |
+| Make a value of several kinds | Choose the type **one of several kinds**. What was there stays as the first kind |
+| Add a kind, or see all of them | **Add a kind** and the list of kinds in Properties |
+| Rename, change or remove one | Select its row. Two kinds always stay |
+| Say how many can fit | **Choice** in Properties |
+| Let a list have null in it | **Items can be null** in the properties of the list |
+| Map one kind | Map its row, or the fields in it, like any other field. Use a condition if the kinds need different rules |
+
+A message has only the value. The name of a kind is for people.
+
 ## Importing and exporting schemas
 
 The rules are in the [design](./PLAN_5_DESIGN.md).
@@ -269,7 +285,7 @@ The rules are in the [design](./PLAN_5_DESIGN.md).
 
 1. Choose a file and the files that it refers to, or their folder. A missing file is named. Nothing is downloaded. References can use a path, a name (`#address`) or an address (`$id`).
 2. Choose what to take over. What it uses comes with it.
-3. Look at the result and the report. Each entry leads to its field. If a field can be of several kinds, such as a text or an object, choose one in the report.
+3. Look at the result and the report. Each entry leads to its field. If there are too many alternatives without a common field, choose one in the report.
 4. **Import** adds the schema and its originals as one step, which undo takes back. **Save** writes them.
 
 | The report says | Meaning |
@@ -283,7 +299,7 @@ The rules are in the [design](./PLAN_5_DESIGN.md).
 
 | | Cases |
 | --- | --- |
-| **By design:** UDM cannot say it | A field that is a text or an object, depending on another field. If a field is simply of several kinds, you choose one in the report |
+| **By design:** UDM cannot say it | A field that is a text or an object, depending on another field. A field that is simply of [several kinds](#several-kinds) is imported with all of them |
 | **On purpose** | Files from the internet. Add them yourself |
 | **Not built yet** | A `$schema` without a version (`http://json-schema.org/schema#`); allowed values that are objects or lists |
 
@@ -315,6 +331,7 @@ An import also writes a file `….source.json` beside the schema. It says where 
 - **Conflict** means that a rule of the original stands against the change, such as `multipleOf` for a text. **Not possible** means that the change cannot be written. Both say why, and in which line.
 - If one change cannot be written, no file is made. Take that change back, change it in the schema, or decide the conflict.
 - A change inside of `oneOf` is only written if it is certain that messages of the other alternatives are not concerned. If not, it is a conflict or not possible. Removing all fields of an alternative removes the alternative.
+- For [several kinds](#several-kinds), a kind is changed, added or removed in the list of alternatives or types. In a list of types, a kind has no name of its own.
 - For [dynamic entries](#dynamic-entries), the rule for other names is changed. If the original has several different rules for names, they stay as they are, and only the fields with a name can be changed.
 - A schema that was imported with an older version is read as it was then.
 - Before you can save it, the result is read again and compared with your schema. What only the original says is compared with the original.

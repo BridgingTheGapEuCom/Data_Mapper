@@ -78,6 +78,7 @@ export function fits(definitions: Definition[], start: string, message: Node): b
     const limits: { kind: string; value: unknown }[] = [];
     let x = t;
     while ('ref' in x) { const d = by.get(x.ref.definition)!; limits.push(...d.constraints ?? []); x = d.type; }
+    if ('union' in x) return x.union.options.some(o => value(raw, o.type));
     if (!('builtin' in x)) return false;
     const b = x.builtin, s = b === 'string' || b === 'any' ? raw : raw.trim();
     const form: Record<string, RegExp> = { integer: /^[+-]?\d+$/, decimal: /^[+-]?(\d+(\.\d*)?|\.\d+)$/, boolean: /^(true|false|0|1)$/, date: /^\d{4}-\d\d-\d\d$/ };
@@ -120,6 +121,8 @@ export function randomXmlUdm(r: Random): { definitions: Definition[]; message: (
   const own = (more: Omit<Definition, 'id'>, id = `d${++n}`): Type => { const d = { id, ...more }; made.push(d); by.set(id, d); return { ref: { definition: id } }; };
   const VALUES: Record<string, string[]> = { string: ['', 'x', 'AB', 'ABC', 'abcdef', '7'], integer: ['0', '1', '5', '12', 'x', '1.5'], decimal: ['0.5', '1', '-3', 'x'], boolean: ['true', '0', 'x'], date: ['2026-01-31', '2026-02-30'] };
   const value = (): Type => {
+    // A text comes last, because everything is a text.
+    if (r.chance(0.12)) return own({ ...r.chance(0.4) && { name: `N${++n}` }, type: { union: { kind: 'anyOf', options: ['integer', 'boolean', 'date'].map(b => ({ id: `o${++n}`, name: b, type: { builtin: b } })).slice(r.below(2)) } } });
     const b = r.one(Object.keys(VALUES)), number = b === 'integer' || b === 'decimal', plain = { builtin: b };
     if (r.chance(0.5)) return plain;
     const limits: NonNullable<Definition['constraints']> = b === 'string' ? r.some<{ kind: string; value: unknown }>([{ kind: 'minLength', value: r.below(3) }, { kind: 'maxLength', value: 1 + r.below(4) }, { kind: 'pattern', value: r.one(['[A-Z]{2}', 'x|AB', '^[A-Z]+$', '(?:x|[^a-c])*?']) }], 0.4) : number ? r.some([{ kind: 'minimum', value: r.one([0, 0.5, 1]) }, { kind: 'maximum', value: r.one([4.5, 5, 0]) }], 0.6) : [];
@@ -142,7 +145,8 @@ export function randomXmlUdm(r: Random): { definitions: Definition[]; message: (
     return own({ type: { array: { items: one, ...r.chance(0.7) && { minItems }, ...r.chance(0.4) && { maxItems: minItems + r.below(3) + 1 } } } });
   };
   object(0, 'root');
-  const text = (t: Type): string => { while ('ref' in t) { const d = by.get(t.ref.definition)!, e = d.constraints?.find(c => c.kind === 'enum'); if (e && r.chance(0.7)) return String(r.one(e.value as unknown[])); t = d.type; } return r.one(VALUES[(t as { builtin: string }).builtin].slice(0, r.chance(0.8) ? 3 : undefined)); };
+  const text = (t: Type): string => { while ('ref' in t) { const d = by.get(t.ref.definition)!, e = d.constraints?.find(c => c.kind === 'enum'); if (e && r.chance(0.7)) return String(r.one(e.value as unknown[])); t = d.type; }
+    if ('union' in t) return text(r.one(t.union.options).type); return r.one(VALUES[(t as { builtin: string }).builtin].slice(0, r.chance(0.8) ? 3 : undefined)); };
   const say = (name: string, t: Type): string => {
     let x = t;
     while ('ref' in x) x = by.get(x.ref.definition)!.type;

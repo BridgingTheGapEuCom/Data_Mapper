@@ -1,4 +1,4 @@
-import type { Definition, Element, Entries, ObjectType, Type, UdmDocument } from '../formats';
+import type { Definition, Element, Entries, ObjectType, Type, UdmDocument, Union } from '../formats';
 import { elementName, SchemaModel } from '../schema';
 import { languageOf, toJson } from './pattern';
 import { step } from './read';
@@ -54,7 +54,7 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
   function behind(t: Type | undefined): string | undefined {
     const seen = new Set<string>();
     while (t && 'ref' in t && !seen.has(t.ref?.definition)) { seen.add(t.ref?.definition); t = all.get(t.ref?.definition)?.type; }
-    return !t || 'ref' in t ? undefined : 'builtin' in t ? t.builtin : 'object' in t ? 'object' : 'array';
+    return !t || 'ref' in t ? undefined : 'builtin' in t ? t.builtin : 'object' in t ? 'object' : 'union' in t ? 'union' : 'array';
   }
 
   function type(t: Type | undefined, look: Look, inside: string[]): Schema {
@@ -69,16 +69,46 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
     if (inside.length > LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`);
     if ('object' in t) return object(t.object, look, inside);
     if ('array' in t) {
-      const { minItems, maxItems } = t.array, l = report.look(t.array as unknown as Schema, look.place);
-      l.skip('items'); l.take('minItems', 'maxItems');
+      const { minItems, maxItems, nullableItems } = t.array, l = report.look(t.array as unknown as Schema, look.place);
+      l.skip('items'); l.take('minItems', 'maxItems', 'nullableItems');
       if (inside.length + 1 > LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`);
-      return { type: 'array', items: type(t.array.items, look, [...inside, '']), ...minItems !== undefined && { minItems }, ...maxItems !== undefined && { maxItems } };
+      const items = type(t.array.items, look, [...inside, '']);
+      return { type: 'array', items: nullableItems === true ? inValue(items, t.array.items, true) : items, ...minItems !== undefined && { minItems }, ...maxItems !== undefined && { maxItems } };
     }
+    if ('union' in t) return union(t.union, look, inside);
     if (!Object.hasOwn(TYPES, t.builtin)) throw new Blocked('unknown-type', `The type "${t.builtin}" is not known`);
     const remark = (code: string, words: string) => report.note({ outcome: 'approximated', code, text: words, significant: false, ...look.place });
     if (t.builtin === 'float' && !float.format) remark('float', 'JSON Schema does not tell "float" from other numbers');
     if (t.builtin === 'time' || t.builtin === 'dateTime') remark('time-zone', `${label} expects a time zone here. UDM does not say if there is one.`);
     return { ...t.builtin === 'float' ? float : TYPES[t.builtin] };
+  }
+
+  /** One of several kinds. "types" becomes a list of types if this says the same, because this is how JSON Schema says it. */
+  function union(u: Union, look: Look, inside: string[]): Schema {
+    const l = report.look(u as unknown as Schema, look.place), known = u.kind === 'types' || u.kind === 'oneOf' || u.kind === 'anyOf', key = u.kind === 'oneOf' ? 'oneOf' : 'anyOf', { definition: id } = look.place.udm!, made: Schema[] = [], named: [Schema, string, Place][] = [];
+    const usual = (o: Union['options'][number]) => {
+      let t: Type | undefined = o.type;
+      for (let n = 0; t && 'ref' in t && n < LIMITS.depth; n++) { const d = all.get(t.ref?.definition); if (d?.name) return o.name === d.name; t = d?.type; }
+      return !t || 'ref' in t || o.name === ('array' in t ? 'list' : 'object' in t ? 'object' : 'union' in t ? 'several kinds' : t.builtin) || ('builtin' in t && o.name === TYPES[t.builtin]?.type);
+    };
+    if (!known) { l.skip('options'); l.note('kind', 'approximated', 'choice', `The kind of choice "${u.kind}" is not known. Here, at least one of the kinds has to fit.`, true); } else l.take('kind', 'options');
+    for (const o of u.options) {
+      const place: Place = { at: `${look.place.at} / (as ${o.name})`, external: { pointer: `${look.place.external!.pointer}/${key}/${made.length}` }, udm: { definition: id, element: o.id } };
+      report.field();
+      report.attempt(place, () => { const x = report.look(o as unknown as Schema, place); x.skip('id', 'name'); x.take('type'); const s = inValue(type(o.type, x, inside), o.type, false); if (!usual(o)) named.push([s, o.name, place]); made.push(s); });
+    }
+    if (!made.length) throw new Blocked('no-type', 'None of its kinds can be written');
+    // A name that is only the one of its type is not written. The next import gives it again.
+    const titled = () => made.map(s => { const n = named.find(([x]) => x === s); return n && !('$ref' in s) ? { title: n[1], ...s } : s; }), unnamed = (all: typeof named) => { for (const [, name, place] of all) report.note({ outcome: 'lost', code: 'kind-name', text: `${label} has no place for the name "${name}" of this kind`, significant: false, ...place }); };
+    if (u.kind !== 'types') { unnamed(named.filter(([s]) => '$ref' in s)); return { [key]: titled() }; }
+    const words = made.flatMap(s => Object.keys(s).filter(k => k !== 'type' && k !== 'enum')), limited = made.filter(s => 'enum' in s).length;
+    if (made.length === u.options.length && made.every(s => typeof s.type === 'string') && new Set(made.map(s => s.type)).size === made.length && new Set(words).size === words.length && (!limited || limited === made.length)) {
+      unnamed(named);
+      return { ...Object.assign({}, ...made) as Schema, type: made.map(s => s.type), ...limited && { enum: made.flatMap(s => s.enum as unknown[]) } };
+    }
+    unnamed(named.filter(([s]) => '$ref' in s));
+    report.note({ outcome: 'approximated', code: 'types-as-any', text: `${label} says this with "anyOf". It means the same, because no value can be of two of these kinds.`, significant: false, ...look.place });
+    return { anyOf: titled() };
   }
 
   function definition(d: Definition, pointer: string, inside: string[]): Schema {
@@ -104,6 +134,7 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
   /** The same, and null. */
   function orNull(s: Schema): Schema {
     if ('$ref' in s) return { anyOf: [s, { type: 'null' }] };
+    for (const k of ['oneOf', 'anyOf']) if (!('type' in s) && Array.isArray(s[k])) return { ...s, [k]: [...s[k] as unknown[], { type: 'null' }] };
     return { ...s, ...'type' in s && { type: [s.type, 'null'].flat() }, ...Array.isArray(s.enum) && !s.enum.includes(null) && { enum: [...s.enum, null] } };
   }
 

@@ -1,9 +1,9 @@
 import type { JSONPath } from 'jsonc-parser';
-import { partsOf, type Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { objectOf, partsOf, type Finding } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { omissions } from './cells';
 import { words } from './change';
 import type { Relation } from './connections';
-import type { BmdlDocument, Element, Mapping, Operation, PartRef, Type } from './formats';
+import type { BmdlDocument, Element, Mapping, ObjectType, Operation, PartRef, Type } from './formats';
 import { append, cut } from './json';
 import { lineage, type OperationList, type Scope } from './lineage';
 import { Schemas, checkUnit, fileOf, folderOf, mappingsOf, openProject, type Content, type Project, type Unit } from './project';
@@ -54,17 +54,20 @@ export const operationsAt = (f: Found): JSONPath => ['mappings', f.doc.mappings.
 
 // ---- types ----
 
-export interface Look { list: boolean; object: boolean; builtin?: string; definition?: string }
+/** "object": it has parts. With "kinds", these are the kinds of value that it can be. */
+export interface Look { list: boolean; object: boolean; kinds?: true; builtin?: string; definition?: string }
 export function look(type: Type | undefined, schemas: Schemas, seen: string[] = []): Look {
   if (!type) return { list: false, object: false };
   if ('builtin' in type) return { list: false, object: false, builtin: type.builtin };
   if ('object' in type) return { list: false, object: true, definition: type.object.pair ?? seen.at(-1) };
+  if ('union' in type) return { list: false, object: true, kinds: true, definition: seen.at(-1) };
   if ('array' in type) return { ...look(type.array.items, schemas), list: true };
   const id = type.ref.definition;
   return seen.includes(id) ? { list: false, object: false } : look(schemas.definition(id)?.type, schemas, [...seen, id]);
 }
+export const lookText = (l: Look) => `${l.list ? 'list of ' : ''}${l.kinds ? 'several kinds' : l.object ? 'object' : l.builtin ?? 'unknown'}`;
 /** The fields of a type; for a list, those of its items. */
-export const partsIn = (t: Type | undefined, schemas: Schemas): Element[] => !t || 'builtin' in t ? [] : 'object' in t ? partsOf(t.object) : 'array' in t ? partsIn(t.array.items, schemas) : partsIn(schemas.definition(t.ref.definition)?.type, schemas);
+export const partsIn = (t: Type | undefined, schemas: Schemas): Element[] => !t || 'builtin' in t ? [] : 'array' in t ? partsIn(t.array.items, schemas) : 'ref' in t ? partsIn(schemas.definition(t.ref.definition)?.type, schemas) : partsOf(objectOf<ObjectType>(t));
 /** The type of every element on a path. */
 export function types(type: Type, path: string[], schemas: Schemas): (Type | undefined)[] {
   let now: Type | undefined = type;
@@ -173,7 +176,10 @@ export function connect(place: Place, a: string, b: string, strict = true): Plan
   const S = look(from.at(-1), schemas), T = look(to.at(-1), schemas), known = (x: Look) => x.list || x.object || (x.builtin && x.builtin !== 'any');
   const sourceName = name(source.at(-1)!);
   if (known(S) && known(T)) {
+    if (S.kinds && !S.list && S.definition !== T.definition) return { refused: `${sourceName} can be of several kinds. Connect one of the kinds inside it` };
+    if (T.kinds && !T.list && S.definition !== T.definition) return { refused: `${last} can be of several kinds. Connect ${sourceName} to one of the kinds inside it` };
     if (S.list !== T.list) return { refused: S.list ? `${sourceName} is a list, but ${last} takes one value` : `${last} is a list, but ${sourceName} is one value` };
+    if (S.object !== T.object && (S.kinds || T.kinds)) return { refused: `${S.kinds ? sourceName : last} is a list of several kinds, and the other list is not. Describe this in words, or write a loop` };
     if (S.object !== T.object) return { refused: S.object ? `${sourceName} contains fields, but ${last} is a single value` : `${last} contains fields, but ${sourceName} is a single value` };
     if (S.object && !S.list && S.definition !== T.definition) return { refused: `${sourceName} and ${last} have different fields. Map the fields inside them` };
   }

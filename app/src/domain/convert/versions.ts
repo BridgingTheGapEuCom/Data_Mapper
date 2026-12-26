@@ -1,12 +1,12 @@
 import type { Definition, Element, Entries, ObjectType, Type } from '../formats';
-import { allParts } from '../project';
+import { allParts, partsObject } from '../project';
 import { elementName, SchemaModel } from '../schema';
 import { isPart } from '../tree';
 
 // What is the same in two versions of a schema. Only equal names and equal places count. Whatever is not certain is
 // left to the architect, because a wrong match would give a mapping another meaning without a word.
 
-export interface Thing { id: string; kind: 'field' | 'definition' | 'entries'; /** Where it is, in words. */ at: string }
+export interface Thing { id: string; kind: 'field' | 'definition' | 'entries' | 'option'; /** Where it is, in words. */ at: string }
 export interface Comparison {
   /** Fields and reusable definitions. */
   unchanged: number;
@@ -25,11 +25,12 @@ export interface Rule { kind: string; required: boolean; options: string[][] }
 export const leftOf = (rules: Rule[] | undefined, there: { has: (id: string) => boolean }) => rules?.map(c => ({ ...c, options: c.options.map(o => o.filter(i => there.has(i))).filter(o => o.length) })).filter(c => c.options.length > 1);
 export function withIds(definitions: Definition[], at: (id: string) => string): Definition[] {
   const type = (t: Type): Type => 'ref' in t ? { ref: { definition: at(t.ref.definition) } } : 'array' in t ? { array: { ...t.array, items: type(t.array.items) } }
-    : 'object' in t ? { object: { ...t.object, elements: t.object.elements.map(e => ({ ...e, id: at(e.id), type: type(e.type) })), ...t.object.composition && { composition: t.object.composition.map(c => ({ ...c, options: c.options.map(o => o.map(at)) })) }, ...t.object.entries && { entries: { ...t.object.entries, id: at(t.object.entries.id), key: { ...t.object.entries.key, id: at(t.object.entries.key.id), type: type(t.object.entries.key.type) }, value: { ...t.object.entries.value, id: at(t.object.entries.value.id), type: type(t.object.entries.value.type) } } } } } : t;
+    : 'union' in t ? { union: { ...t.union, options: t.union.options.map(o => ({ ...o, id: at(o.id), type: type(o.type) })) } } : 'object' in t ? { object: { ...t.object, elements: t.object.elements.map(e => ({ ...e, id: at(e.id), type: type(e.type) })), ...t.object.composition && { composition: t.object.composition.map(c => ({ ...c, options: c.options.map(o => o.map(at)) })) }, ...t.object.entries && { entries: { ...t.object.entries, id: at(t.object.entries.id), key: { ...t.object.entries.key, id: at(t.object.entries.key.id), type: type(t.object.entries.key.type) }, value: { ...t.object.entries.value, id: at(t.object.entries.value.id), type: type(t.object.entries.value.type) } } } } } : t;
   return definitions.map(d => ({ ...d, id: at(d.id), type: type(d.type) }));
 }
 
-const objectOf = (d: Definition): ObjectType | undefined => 'object' in d.type ? d.type.object : undefined;
+/** Also for a value of several kinds: its kinds are then the elements. */
+const objectOf = (d: Definition): ObjectType | undefined => partsObject(d.type);
 class Side {
   readonly model: SchemaModel;
   readonly definitions: Map<string, Definition>;
@@ -43,34 +44,39 @@ class Side {
   }
   /** The lists around a type, and the definition of what is in them. */
   chain(t: Type) {
-    const lists: { definition?: Definition; min?: number; max?: number }[] = [], seen = new Set<string>();
+    const lists: { definition?: Definition; min?: number; max?: number; nulls?: boolean }[] = [], seen = new Set<string>();
     let entry: Definition | undefined, end: Type = t;
     for (;;) {
       const d: Definition | undefined = 'ref' in end ? this.definitions.get(end.ref.definition) : undefined, inner: Type = d && !d.name ? d.type : end;
       if (d && seen.has(d.id)) break;
       if (d) seen.add(d.id);
       if (!('array' in inner)) { entry = d; break; }
-      lists.push({ definition: d, min: inner.array.minItems, max: inner.array.maxItems });
+      lists.push({ definition: d, min: inner.array.minItems, max: inner.array.maxItems, nulls: inner.array.nullableItems });
       end = inner.array.items;
     }
     return { lists, entry, end };
   }
   thing(id: string): Thing {
     const f = this.fields.get(id);
-    return f ? { id, kind: dynamic(f.element) ? 'entries' : 'field', at: `${this.model.nameOf(f.owner)} / ${elementName(f.element)}` } : { id, kind: 'definition', at: this.model.nameOf(this.definitions.get(id)!) };
+    return f ? { id, kind: dynamic(f.element) ? 'entries' : f.element.role === 'option' ? 'option' : 'field', at: `${this.model.nameOf(f.owner)} / ${elementName(f.element)}` } : { id, kind: 'definition', at: this.model.nameOf(this.definitions.get(id)!) };
   }
 }
 /** Dynamic entries, or the name or the value of them. */
 const dynamic = (e: Element) => e.role === 'entries' || isPart(e);
+const special = (e: Element) => dynamic(e) || e.role === 'option';
 const partsIn = (d: Definition): Element[] => objectOf(d) ? allParts(d.type) : [];
 const keyOf = (e: Element) => `${e.role} ${e.name}`;
 const known = new Set(['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive', 'constraints']);
+/** A kind as it is in the file. */
+const optionOf = (s: Side, id: string) => { const t = s.fields.get(id)?.owner.type; return t && 'union' in t ? t.union.options.find(o => o.id === id) : undefined; };
 /** What the application does not know is not lost. */
 export const others = (o: object) => Object.fromEntries(Object.entries(o).filter(([k]) => !known.has(k)));
 
 /** "same" is what the architect has decided: from an ID of the old version to one of the new version. */
 export function compareVersions(old: Definition[], next: Definition[], same: Record<string, string> = {}): Comparison {
   const a = new Side(old), b = new Side(next), ids = new Map<string, string>(), found = new Map<string, string>(), open: [Definition, Definition][] = [], decided = new Set<string>();
+  const nameOf = (s: Side, d: Definition) => (s === b && ids.has(d.id) ? a.definitions.get(ids.get(d.id)!)!.name : undefined) ?? d.name!;
+  const fieldName = (s: Side, id: string) => elementName((s === b && ids.has(id) ? a.fields.get(ids.get(id)!) : undefined)?.element ?? s.fields.get(id)!.element);
   /** Connects two things, if none of them has a connection already. */
   function link(from: string, to: string) {
     if (found.has(from) || ids.has(to)) return false;
@@ -88,7 +94,7 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
     if (!q.entry.name || (!a.names.has(q.entry.name) && b.model.usesOf(q.entry.id).length === 1)) link(p.entry.id, q.entry.id);
   }
   for (const [from, to] of Object.entries(same)) {
-    const [x, y] = [a.fields.get(from)?.element, b.fields.get(to)?.element], fields = x && y && ((!dynamic(x) && !dynamic(y)) || x.role === y.role), definitions = a.definitions.has(from) && b.definitions.has(to);
+    const [x, y] = [a.fields.get(from)?.element, b.fields.get(to)?.element], fields = x && y && ((!special(x) && !special(y)) || x.role === y.role), definitions = a.definitions.has(from) && b.definitions.has(to);
     if ((fields || definitions) && link(from, to)) decided.add(from);
   }
   for (const [name, [d, ...more]] of a.names) { const all = b.names.get(name); if (!more.length && all?.length === 1) link(d.id, all[0].id); }
@@ -102,18 +108,20 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
       if (!all) continue;
       if (list.length === 1 && all.length === 1) { if (link(list[0].id, all[0].id)) inside(list[0].type, all[0].type); } else { list.forEach(e => unclear.add(e.id)); all.forEach(e => unclearNew.add(e.id)); }
     }
+    // A kind has a name that somebody made. With another one, it is the same if its type is the only one of this sort.
+    const kinds = (s: Side, d: Definition, has: { has: (id: string) => boolean }) => objectOf(d)?.union === undefined ? new Map<string, Element[]>() : Map.groupBy(partsIn(d).filter(e => !has.has(e.id)), e => JSON.stringify([...said(s, e.type)].sort()));
+    const left = kinds(b, y, ids);
+    for (const [type, [e, ...more]] of kinds(a, x, found)) { const all = left.get(type); if (!more.length && all?.length === 1 && link(e.id, all[0].id)) { unclear.delete(e.id); unclearNew.delete(all[0].id); inside(e.type, all[0].type); } }
   }
   for (const [name, list] of a.names) { const all = b.names.get(name); if (all && (list.length > 1 || all.length > 1)) { list.forEach(d => unclear.add(d.id)); all.forEach(d => unclearNew.add(d.id)); } }
 
   // ---- what is different ----
-  const nameOf = (s: Side, d: Definition) => (s === b && ids.has(d.id) ? a.definitions.get(ids.get(d.id)!)!.name : undefined) ?? d.name!;
-  const fieldName = (s: Side, id: string) => elementName((s === b && ids.has(id) ? a.fields.get(ids.get(id)!) : undefined)?.element ?? s.fields.get(id)!.element);
   function said(s: Side, t: Type, d?: Definition): Map<string, string> {
     const out = new Map<string, string>(), add = (k: string, v: unknown) => { if (v !== undefined) out.set(k, typeof v === 'string' ? v : JSON.stringify(v)); };
-    const limits = (x: Definition) => { for (const c of x.constraints ?? []) add(c.kind, c.value); for (const c of objectOf(x)?.composition ?? []) add(c.kind, `${c.required ? 'one of' : 'at most one of'} ${c.options.map(o => o.map(i => fieldName(s, i)).sort().join(' with ')).sort().join(', ')}`); };
-    const { lists, entry, end } = s.chain(t), last = entry && !entry.name ? entry : undefined, words = entry?.name ? nameOf(s, entry) : last && 'ref' in last.type ? said(s, last.type).get('type')! : ((x: Type) => 'builtin' in x ? x.builtin : 'object' in x ? 'object' : 'missing definition')(last?.type ?? end);
+    const limits = (x: Definition) => { for (const c of x.constraints ?? []) add(c.kind, c.value); if (objectOf(x)?.union !== undefined) { add('choice', { types: 'one of several kinds', oneOf: 'exactly one of several kinds', anyOf: 'one or more of several kinds' }[objectOf(x)!.union!] ?? objectOf(x)!.union); return; } for (const c of objectOf(x)?.composition ?? []) add(c.kind, `${c.required ? 'one of' : 'at most one of'} ${c.options.map(o => o.map(i => fieldName(s, i)).sort().join(' with ')).sort().join(', ')}`); };
+    const { lists, entry, end } = s.chain(t), last = entry && !entry.name ? entry : undefined, words = entry?.name ? nameOf(s, entry) : last && 'ref' in last.type ? said(s, last.type).get('type')! : ((x: Type) => 'builtin' in x ? x.builtin : 'object' in x ? 'object' : 'union' in x ? 'several kinds' : 'missing definition')(last?.type ?? end);
     add('type', `${lists.map(() => 'list of ').join('')}${words}`);
-    lists.forEach(l => { add('minimum entries', l.min); add('maximum entries', l.max); if (l.definition && l.definition !== d) limits(l.definition); });
+    lists.forEach(l => { if (l.nulls) add('entries', 'can be null'); add('minimum entries', l.min); add('maximum entries', l.max); if (l.definition && l.definition !== d) limits(l.definition); });
     if (d) limits(d);
     if (last) limits(last);
     return out;
@@ -158,7 +166,7 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
   const kept = (e: { description?: string }, x: Element) => ({ ...e.description === undefined && x.description !== undefined && { description: x.description }, ...x.sensitive !== undefined && { sensitive: x.sensitive }, ...others(x) });
   const definitions = withIds(next.map(d => {
     const was = ids.has(d.id) ? a.definitions.get(ids.get(d.id)!)! : undefined, o = objectOf(d);
-    const type: Type = !o ? d.type : { object: { ...o, elements: o.elements.map(e => {
+    const type: Type = 'union' in d.type ? { union: { ...d.type.union, options: d.type.union.options.map(e => ({ ...e, ...others(ids.has(e.id) ? optionOf(a, ids.get(e.id)!) ?? {} : {}) })) } } : !o ? d.type : { object: { ...o, elements: o.elements.map(e => {
       const x = ids.has(e.id) ? a.fields.get(ids.get(e.id)!)!.element : undefined;
       // What an architect has written stays, unless the source says something itself.
       return x ? { ...e, ...kept(e, x) } : e;

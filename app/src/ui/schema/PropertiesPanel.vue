@@ -17,10 +17,10 @@ import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
 const { model, editor, selected, findings, names, path, copies, users, change, origin } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined>; /** The files that the schema was imported from. */ originals: { path: string; there: boolean }[]; origin: Original }>();
 /** "definition" shows a definition; "place" shows a field, or a definition that uses another one. */
-const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: []; newer: []; compare: []; connect: [] }>();
+const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: []; newer: []; compare: []; connect: []; kind: [definition: string] }>();
 
 interface Line { label: string; text: string; definition?: Definition; quiet?: boolean; input?: Input }
-interface Section { title: string; note?: string; definition?: Definition; lines: Line[]; uses?: Use[] }
+interface Section { title: string; note?: string; definition?: Definition; lines: Line[]; uses?: Use[]; /** The kinds of a value of several kinds. */ kinds?: { id: string; name: string; text: string }[]; /** The definition that can get one more. */ more?: string }
 
 const item = computed(() => selected ? model.item(selected) : undefined);
 const json = (v: unknown) => JSON.stringify(v);
@@ -105,10 +105,11 @@ function limitLines(builtin: string | undefined, now: Limit[], set: (kind: strin
 
 // ---- what is shown ----
 
-const entryTitle: Record<string, string> = { entries: 'Dynamic entries', entryKey: 'Name of an entry', entryValue: 'Value of an entry' };
+const entryTitle: Record<string, string> = { entries: 'Dynamic entries', entryKey: 'Name of an entry', entryValue: 'Value of an entry', option: 'One of several kinds' };
 const entryNote: Record<string, string> = {
   entries: 'Properties of the object whose names are not known before. In a mapping, they are used like a list: each entry has a name and a value. In a message, they are ordinary properties beside the fields.',
   entryKey: 'What the property is called. It is always a text, and can have limits such as a pattern.', entryValue: 'What each of these properties contains.',
+  option: 'What the value can be. In a mapping, this is a step of its own: "params, if it is a list". The name is only for people. A message has just the value.',
 };
 
 /** Dynamic entries have no name, no role and no "required": there can be any number of them. */
@@ -123,8 +124,19 @@ function entryLines(x: Item): Line[] {
     ...others(e, ['id', 'name', 'description', 'type', 'required', 'nullable', 'role', 'sensitive']),
   ];
 }
+/** A kind is only a name and a type. If the value can be missing or null is said once, at the field. */
+function kindLines(x: Item): Line[] {
+  const o = editor.option(x);
+  return [
+    text('Name', o?.name, v => v.trim() ? editor.setField(x.element!.id, 'name', v.trim()) : { refused: 'A kind needs a name' }),
+    ...typeLines(x),
+    { label: 'Belongs to', text: model.nameOf(x.definition), definition: x.definition },
+    ...others(o ?? {}, ['id', 'name', 'type']),
+  ];
+}
 function fieldLines(x: Item): Line[] {
   const e = x.element!, owner = x.definition;
+  if (e.role === 'option') return kindLines(x);
   if (e.role in entryTitle) return entryLines(x);
   return [
     { ...text('Name', e.name, v => v.trim() ? editor.setField(e.id, 'name', v.trim()) : { refused: 'A field needs a name' }) },
@@ -139,17 +151,24 @@ function fieldLines(x: Item): Line[] {
     ...others(e, ['id', 'name', 'description', 'type', 'required', 'nullable', 'role', 'sensitive', 'default']),
   ];
 }
+const choices: Record<string, string> = { types: 'Kinds that can never be mixed up', oneOf: 'Exactly one kind fits', anyOf: 'At least one kind fits' };
+const kindsOf = (d: Definition, editable: boolean) => 'union' in d.type ? { kinds: d.type.union.options.map(o => ({ id: o.id, name: o.name, text: model.typeText(o.type) })), ...editable && { more: d.id } } : {};
 /** Only a definition that belongs to what is selected can be changed here. A reusable one is changed on its own page. */
 function definitionLines(d: Definition, editable: boolean, type = true): Line[] {
-  const t = d.type, list = t && 'array' in t ? t.array : undefined, object = t && 'object' in t ? t.object : undefined;
+  const t = d.type, list = t && 'array' in t ? t.array : undefined, object = t && 'object' in t ? t.object : undefined, union = t && 'union' in t ? t.union : undefined;
   const elements = new Map(object?.elements.map(e => [e.id, elementName(e)]));
   const items = list && model.typesOf(list.items)[0], fixed = (label: string, v: unknown): Line => ({ label, ...v === undefined ? { text: 'None', quiet: true } : { text: json(v) } });
   return [
     ...type && editable ? typeLines({ definition: d, types: model.typesOf(t) }) : [{ label: 'Type', text: model.missing(t) ? 'Uses a definition that is not in this schema' : model.typeText(t) }],
     ...list ? [
+      editable ? choice('Items can be null', String(list.nullableItems === true), [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }], v => editor.setItems(d.id, 'nullableItems', v === 'true' ? true : undefined)) : { label: 'Items can be null', text: list.nullableItems === true ? 'Yes' : 'No' },
       ...editable ? [number('Minimum items', list.minItems, v => editor.setItems(d.id, 'minItems', v), true), number('Maximum items', list.maxItems, v => editor.setItems(d.id, 'maxItems', v), true)] : [fixed('Minimum items', list.minItems), fixed('Maximum items', list.maxItems)],
       ...items ? [{ label: 'Definition', text: model.nameOf(items), definition: items }] : [],
-      ...others(list, ['items', 'minItems', 'maxItems']),
+      ...others(list, ['items', 'minItems', 'maxItems', 'nullableItems']),
+    ] : [],
+    ...union ? [
+      editable ? choice('Choice', union.kind, [...union.kind in choices ? [] : [{ value: union.kind, label: `${union.kind} (not known)` }], ...Object.entries(choices).map(([value, label]) => ({ value, label }))], v => editor.setKind(d.id, v)) : { label: 'Choice', text: choices[union.kind] ?? `${union.kind} (not known)` },
+      ...others(union, ['kind', 'options']),
     ] : [],
     ...object ? [
       { label: 'Fields', text: String(object.elements.length) },
@@ -179,11 +198,11 @@ const sections = computed((): Section[] => {
   const places = model.placesOf(x.definition.id).length, shared = (n: number) => `Used in ${many(n)}. A change here applies to all of them.`;
   if (!x.element) {
     const d = x.definition, name = d.name ? [text('Name', d.name, v => editor.setDefinitionName(d.id, v))] : [];
-    return [{ title: 'Definition', note: d.name && places > 1 ? shared(places) : undefined, lines: [...name, ...definitionLines(d, true)], uses: model.placesOf(d.id) }, ...newLimits(x)];
+    return [{ title: 'Definition', note: d.name && places > 1 ? shared(places) : undefined, lines: [...name, ...definitionLines(d, true)], ...kindsOf(d, true), uses: model.placesOf(d.id) }, ...newLimits(x)];
   }
   const about = (d: Definition, title: string): Section => d.name
-    ? { title: `${title}: ${d.name}`, note: 'Reusable definition. Show it to change it.', definition: d, lines: definitionLines(d, false), uses: model.placesOf(d.id) }
-    : { title, note: 'Anonymous definition, only for this place', definition: d, lines: definitionLines(d, true, false) };
+    ? { title: `${title}: ${d.name}`, note: 'Reusable definition. Show it to change it.', definition: d, lines: definitionLines(d, false), ...kindsOf(d, false), uses: model.placesOf(d.id) }
+    : { title, note: 'Anonymous definition, only for this place', definition: d, lines: definitionLines(d, true, false), ...kindsOf(d, true) };
   // What is behind a reusable definition is its own matter, and shown there.
   const until = x.types.findIndex(d => d.name), types = until < 0 ? x.types : x.types.slice(0, until + 1);
   // A list has a definition for itself and one for its items.
@@ -274,6 +293,11 @@ const about = computed((): Line[] => {
             <dd :class="{ muted: l.quiet }"><button v-if="l.definition" class="link" :title="`Show the definition ${l.text}`" @click="emit('definition', l.definition.id)">{{ l.text }}</button><template v-else>{{ l.text }}</template></dd></template>
           </template>
         </dl>
+        <details v-if="s.kinds" class="kinds" :open="s.kinds.length <= 12">
+          <summary><Icon name="chevron" />{{ s.kinds.length }} kinds</summary>
+          <ul><li v-for="k in s.kinds" :key="k.id"><button class="link" @click="emit('place', k.id)">{{ k.name }}</button><span v-if="k.text !== k.name" class="muted">{{ ' ' }}{{ k.text }}</span></li></ul>
+        </details>
+        <button v-if="s.more" class="bordered" title="Add one more kind that the value can be" @click="emit('kind', s.more)">Add a kind</button>{{ ' ' }}
         <template v-for="d in [canPromote(s)]" :key="d?.id">
           <form v-if="d && promoting === d.id" class="promote" @submit.prevent="promote(d)" @keydown.esc.stop="promoting = undefined">
             <label :for="`promote-${d.id}`">Name of the reusable definition</label>
@@ -309,6 +333,7 @@ const about = computed((): Line[] => {
 .promote { display: block; margin-bottom: 6px; }
 .promote input { width: 100%; margin: 4px 0 6px; }
 .promote .wrong { margin-bottom: 6px; }
+.kinds { margin-bottom: 6px; }
 .copy { margin-bottom: 8px; }
 .path { overflow-wrap: anywhere; }
 .give { margin: 10px 0; }

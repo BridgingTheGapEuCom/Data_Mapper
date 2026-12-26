@@ -123,6 +123,13 @@ async function add(item: NewField | NewDefinition): Promise<string | undefined> 
   await reveal(here, model.value?.item(key) ? key : keyIn(here, id)!);
   return undefined;
 }
+/** A new kind has a simple type at first. It is selected, so the right type can be chosen at once. */
+async function addKind(definition: string) {
+  const from = selected.value!, c = editor.value!.addKind(definition);
+  if ('refused' in c || !await session.applyFile(doc, c.edit)) return;
+  const id = c.edit.select!, key = `${from}/${id}`;
+  await reveal(tab.value, tab.value === 'structure' && model.value?.item(key) ? key : keyIn(tab.value, id)!);
+}
 async function removeSelected() {
   const key = selected.value!, item = model.value!.item(key)!, r = editor.value!.removal(item);
   if (!('edit' in r) || !await session.applyFile(doc, r.edit)) return;
@@ -186,7 +193,7 @@ const info = (node: TreeNode) => { const l = level(node); return { notes: l ? [`
         <SplitHandle v-model="properties.width" after label="Width of the properties" :min="260" :max="700" />
         <div class="side" :style="{ width: `${properties.width}px` }">
           <NewItem v-if="adding" :key="adding.into ?? ''" :doc="model.doc" :field="adding.field" :add @cancel="cancelAdding" />
-          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies :users :originals :origin="original" @connect="session.openDoc('connect', doc.path)" @original="session.openDoc('payload', $event)" @export="session.openDoc('export', doc.path)" @newer="session.openDoc('import', doc.path)" @compare="session.openDoc('compare', doc.path)" @user="session.showUser" @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
+          <PropertiesPanel v-else :key="selected" :model :editor="editor!" :change :selected :findings :names :path="doc.path" :copies :users :originals :origin="original" @kind="addKind" @connect="session.openDoc('connect', doc.path)" @original="session.openDoc('payload', $event)" @export="session.openDoc('export', doc.path)" @newer="session.openDoc('import', doc.path)" @compare="session.openDoc('compare', doc.path)" @user="session.showUser" @definition="go('definitions', $event)" @place="go(tab, $event)" @remove="removeSelected" @close="closeProperties" />
         </div>
       </template>
     </div>

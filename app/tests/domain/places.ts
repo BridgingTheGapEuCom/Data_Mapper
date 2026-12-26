@@ -6,6 +6,7 @@ export function places(definitions: Definition[]) {
   const type = (t: Type, at: string): unknown => {
     if ('ref' in t) { const d = all.get(t.ref.definition)!; return d.name ? { uses: d.name } : one(d, at); }
     if ('array' in t) return { ...t.array, items: type(t.array.items, at) };
+    if ('union' in t) return { [t.union.kind]: Object.fromEntries(t.union.options.map(o => [o.name, type(o.type, `${at} / (as ${o.name})`)])) };
     if (!('object' in t)) return t.builtin;
     // A field that is alone in its option is there when the option is used, whatever it says itself.
     const name = new Map(t.object.elements.map(e => [e.id, e.name])), alone = new Set(t.object.composition?.flatMap(c => c.options.filter(o => o.length === 1).flat()));

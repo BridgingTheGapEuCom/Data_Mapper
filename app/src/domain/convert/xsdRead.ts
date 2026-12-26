@@ -1,6 +1,7 @@
-import type { Definition, Element, ObjectType, Type } from '../formats';
+import type { Definition, Element, ObjectType, Type, Union } from '../formats';
 import { Origins } from './adapter';
 import { fileName } from '../project';
+import { READING } from './jsonRead';
 import { step } from './read';
 import { Blocked, LIMITS, Look, Report, type Alternatives, type Place } from './report';
 import type { Component, File, Schema } from './xsd';
@@ -12,7 +13,7 @@ import { BUILT_IN, valueOf, XSD } from './xsdTypes';
 
 type Limits = Map<string, unknown>;
 /** A simple value. "of" is its definition, if it says all of it. */
-interface Simple { builtin: string; limits: Limits; list?: boolean; of?: () => Type }
+interface Simple { builtin: string; limits: Limits; list?: boolean; of?: () => Type; /** Its name in the file. */ name?: string; /** It is one of these. "builtin" is then "any". */ kinds?: { kind: string; options: { name: string; simple: Simple }[]; at: Node; file: File } }
 interface Where { label: string; path: string; holder: string; udm: Place['udm']; depth: number }
 /** A field that can occur between min and max times. */
 interface Field { /** Its place in the order of the file. */ nr?: number; role: 'element' | 'attribute' | 'text'; name: string; uri: string; min: number; max: number; node: Node; file: File; /** Its descriptions in several alternatives. */ versions?: Field[]; /** All other places that describe it. */ also?: { node: Node; file: File }[]; choice?: Alternatives; /** For a text: what it is. */ simple?: (w: Where) => Type; /** For the names of XML itself. */ fixed?: Type }
@@ -55,7 +56,7 @@ export class XsdReader {
   private readonly derived = new Map<Component, Component[]>();
   private readonly endless = new Map<Node, boolean>();
 
-  constructor(private readonly schema: Schema, private readonly report: Report, private readonly picked: Record<string, number>) {
+  constructor(private readonly schema: Schema, private readonly report: Report, private readonly picked: Record<string, number>, private readonly reading = READING) {
     const link = (map: Map<Component, Component[]>, c: Component, kind: 'element' | 'type', name: string | undefined, at: Node) => {
       // A name that leads nowhere is reported where it is used.
       try { if (name) { const to = schema.find(kind, schema.name(name, at, c.file)); map.set(to, [...map.get(to) ?? [], c]); } } catch (e) { if (!(e instanceof Blocked)) throw e; }
@@ -166,6 +167,7 @@ export class XsdReader {
   private whole(s: Simple, w: Where): Type {
     const d = this.byId.get(w.holder)!;
     if (s.of) return s.of();
+    if (s.kinds) return this.kinds(s.kinds, w);
     if (s.limits.size) d.constraints = [...s.limits].map(([kind, value]) => ({ kind, value }));
     return { builtin: s.builtin };
   }
@@ -174,7 +176,16 @@ export class XsdReader {
     this.definitions.push({ id, type, ...limits.size && { constraints: [...limits].map(([kind, value]) => ({ kind, value })) } });
     return { ref: { definition: id } };
   }
-  private value(s: Simple, w: Where): Type { return s.of ? s.of() : s.limits.size ? this.own({ builtin: s.builtin }, s.limits, w.holder) : { builtin: s.builtin }; }
+  private value(s: Simple, w: Where): Type { return s.of ? s.of() : s.kinds ? this.own(this.kinds(s.kinds, w), new Map(), w.holder) : s.limits.size ? this.own({ builtin: s.builtin }, s.limits, w.holder) : { builtin: s.builtin }; }
+
+  private kinds({ kind, options, at, file }: NonNullable<Simple['kinds']>, w: Where): { union: Union } {
+    return { union: { kind, options: options.map(o => {
+      const path = `${w.path}${step(o.name)}`, id = `opt ${path}`;
+      this.report.field(); this.report.preserved++;
+      for (const x of [id, `def ${path}`]) this.origins.link(x, [{ file: file.place, pointer: at.pointer }]);
+      return { id, name: o.name, type: this.value(o.simple, { ...w, label: `${w.label} / (as ${o.name})`, path, holder: `def ${path}`, udm: { definition: w.holder, element: id } }) };
+    }) } };
+  }
 
   // ---- the type of an element or attribute ----
 
@@ -254,7 +265,7 @@ export class XsdReader {
     const c = this.schema.find('type', q);
     if (!isXs(c.node, 'simpleType')) throw new Blocked('not-a-schema', `"${name}" is not a simple type`);
     // What it says is reported where it is described.
-    return { ...this.inside(c, `"${c.local}"`, () => this.simple(c.node, c.file, { ...w, label: c.local, udm: undefined })), of: () => ({ ref: { definition: this.definition(c) } }) };
+    return { ...this.inside(c, `"${c.local}"`, () => this.simple(c.node, c.file, { ...w, label: c.local, udm: undefined })), name: c.local, of: () => ({ ref: { definition: this.definition(c) } }) };
   }
   private simple(n: Node, f: File, w: Where): Simple {
     const look = this.look(n, f, w, ['name', '<restriction>', '<list>', '<union>'], Boolean(n.attrs.name));
@@ -275,9 +286,9 @@ export class XsdReader {
     return this.oneOf(each, by, f, w);
   }
   /** Any of several simple values. */
-  private oneOf(each: Simple[], n: Node, f: File, w: Where): Simple {
-    const [first] = each;
-    if (each.length === 1) return first;
+  private oneOf(all: Simple[], n: Node, f: File, w: Where, kind = 'anyOf'): Simple {
+    const each = all.flatMap(s => s.kinds ? s.kinds.options.map(o => o.simple) : [s]), [first] = each;
+    if (all.length === 1) return all[0];
     const types = new Set(each.map(s => s.builtin)), free = each.find(s => !s.limits.size && !s.list), list = each.some(s => s.list);
     if (types.size === 1) {
       const values = each.map(s => s.limits.size === 1 ? s.limits.get('enum') as unknown[] | undefined : undefined);
@@ -287,6 +298,18 @@ export class XsdReader {
       return { builtin: first.builtin, limits: new Map(), list };
     }
     if ([...types].every(t => t === 'integer' || t === 'decimal')) { this.say(n, f, w, 'approximated', 'union', 'It allows whole and other numbers. The limits are not kept.', !free || free.builtin !== 'decimal'); return { builtin: 'decimal', limits: new Map() }; }
+    if (this.reading > 3 && !types.has('any')) {
+      // One option for each type. What is there several times is one, like a union of only these.
+      const sort = (s: Simple) => s.builtin === 'integer' && types.has('decimal') ? 'decimal' : s.builtin, names = new Set<string>();
+      const options = [...Map.groupBy(each, sort)].map(([builtin, list]) => {
+        const wanted = (list.length === 1 && list[0].name) || builtin;
+        let name = wanted;
+        for (let i = 2; names.has(name); i++) name = `${wanted} ${i}`;
+        names.add(name);
+        return { name, simple: this.oneOf(list, n, f, w) };
+      });
+      return { builtin: 'any', limits: new Map(), kinds: { kind, options, at: n, file: f } };
+    }
     this.say(n, f, w, 'approximated', 'union', `It can be ${[...types].join(' or ')}. UDM has only "any" for this.`);
     return { builtin: 'any', limits: new Map() };
   }
@@ -609,13 +632,14 @@ export class XsdReader {
     const text = this.words(n) ?? (ref && this.words(target));
     if (text !== undefined) e.description = text;
     e.nullable = valueOf(target.attrs.nillable ?? 'false', 'boolean')?.value === true;
-    let inner = w, id = '';
+    let inner = w, id = '', holder: Definition | undefined;
     if (list) {
       id = w.holder; inner = { ...w, path: `${w.path} item`, holder: `def ${w.path} item` };
       this.definitions.push({ id, type: { array: { items: { builtin: 'any' }, ...x.min > 0 && { minItems: x.min }, ...x.max < Infinity && { maxItems: x.max } } } });
-      if (e.nullable) { e.nullable = false; this.say(n, f, w, 'lost', 'null-in-list', 'The entries of the list can be null. UDM can only say this about a field.'); }
+      holder = this.definitions.at(-1)!;
+      if (e.nullable && this.reading > 3 && holder && 'array' in holder.type) { e.nullable = false; holder.type.array.nullableItems = true; } else if (e.nullable) { e.nullable = false; this.say(n, f, w, 'lost', 'null-in-list', 'The entries of the list can be null. UDM can only say this about a field.'); }
     }
-    const holder = list && this.definitions.at(-1)!, fixed = n.attrs.fixed ?? target.attrs.fixed, preset = n.attrs.default ?? target.attrs.default;
+    const fixed = n.attrs.fixed ?? target.attrs.fixed, preset = n.attrs.default ?? target.attrs.default;
     let type = x.fixed ?? (x.versions ? this.several(x, inner) : fixed !== undefined ? this.constant(fixed, target, from, inner, x) : undefined);
     if (!type) type = ref && child(target, 'complexType', 'simpleType') ? { ref: { definition: this.definition(ref) } } : this.contentOf(target, from, inner);
     if (holder && 'array' in holder.type) { holder.type.array.items = type; e.type = { ref: { definition: id } }; } else e.type = type;
@@ -650,7 +674,7 @@ export class XsdReader {
     const type = (v: Field) => v.node.attrs.type !== undefined && ((q = this.schema.name(v.node.attrs.type, v.node, v.file)) => `${q.uri} ${q.local}`)(), [first] = x.versions!;
     if (type(first) && x.versions!.every(v => type(v) === type(first))) return this.use(first.node.attrs.type, first.node, first.file, w);
     if (each.some(s => !s)) throw new Blocked('several-kinds', `"${x.name}" has another type in each alternative, and not all of them are simple values. A mapping could not say which of them it fills.`, x.choice);
-    return this.value(this.oneOf(each as Simple[], x.node, x.file, w), w);
+    return this.value(this.oneOf(each as Simple[], x.node, x.file, w, 'types'), w);
   }
 
   /** An empty element is then allowed, even if its type is not a text. */
@@ -665,6 +689,14 @@ export class XsdReader {
       const values: unknown[][] = [], seen = new Set<string>();
       let limited = false;
       while ('ref' in t && !seen.has(t.ref.definition)) { seen.add(t.ref.definition); const d = all.get(t.ref.definition)!; limited ||= Boolean(d.constraints?.length); values.push(...(d.constraints ?? []).filter(c => c.kind === 'enum').map(c => c.value as unknown[])); t = d.type; }
+      // Of several types, the first one that it fits counts.
+      if ('union' in t) for (const o of t.union.options) {
+        let x = o.type;
+        const own: unknown[][] = [];
+        while ('ref' in x && !seen.has(x.ref.definition)) { seen.add(x.ref.definition); const d = all.get(x.ref.definition)!; own.push(...(d.constraints ?? []).filter(c => c.kind === 'enum').map(c => c.value as unknown[])); x = d.type; }
+        const v = 'builtin' in x && x.builtin !== 'any' ? valueOf(raw, x.builtin) : undefined;
+        if (v && own.every(l => l.includes(v.value))) { t = x; values.push(...own); break; }
+      }
       if (e.role === 'element') this.emptyDefault(place, 'builtin' in t && (t.builtin !== 'string' || limited));
       const v = 'builtin' in t && t.builtin !== 'any' ? valueOf(raw, t.builtin) : undefined;
       if (v && values.every(l => l.includes(v.value))) { e.default = v.value; this.report.preserved++; } else this.report.note({ outcome: 'lost', code: 'default', text: `The default "${raw.slice(0, 60)}" does not fit, or is no simple value`, significant: false, ...place });

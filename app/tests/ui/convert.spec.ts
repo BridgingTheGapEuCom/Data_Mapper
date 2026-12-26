@@ -229,20 +229,20 @@ test('an imported XSD is exported as XSD and as OpenAPI, with the keyboard, and 
 const json = (name: string, v: unknown) => ({ name, mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(v)) });
 const inReport = (page: Page) => form(page).getByRole('region', { name: 'Report' });
 
-test('what a file does not say is asked, and one of several kinds can be chosen in the report', async ({ page }) => {
+test('what a file does not say is asked, and one of too many alternatives can be chosen in the report', async ({ page }) => {
   await start(page);
-  await choose(page, 'Choose files', json('a.json', { type: 'object', properties: { size: { oneOf: [{ type: 'string', title: 'Text' }, { type: 'object', title: 'Measures', properties: { height: { type: 'number' } } }] }, kind: { const: 'x' } } }));
+  await choose(page, 'Choose files', json('a.json', { type: 'object', properties: { size: { oneOf: [{ type: 'string', title: 'Text' }, { type: 'object', title: 'Measures', properties: { height: { type: 'number' } } }] }, part: { oneOf: Array.from({ length: 21 }, (_, i) => ({ type: 'object', title: `Part ${i}`, properties: { [`only${i}`]: { type: 'string' } } })) }, kind: { const: 'x' } } }));
   await expect(inReport(page)).toContainText('does not say which version of JSON Schema');
   await page.getByLabel('Version of JSON Schema').selectOption('Draft 7');
-  await expect(inReport(page)).toContainText('It can be string or object');
+  await expect(inReport(page)).toContainText('These are 21 alternatives without a common field');
   await expect(go(page)).toBeDisabled();
-  const pick = page.getByLabel('What to take over for a / size');
+  const pick = page.getByLabel('What to take over for a / part');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  await pick.selectOption('Measures');
-  await expect(inReport(page)).toContainText('Only the alternative "Measures" was taken over');
-  await expect(page.getByRole('treeitem', { name: /^size, object/ })).toBeVisible();
-  await pick.selectOption('Text');
-  await expect(page.getByRole('treeitem', { name: /^size, string/ })).toBeVisible();
+  await pick.selectOption('Part 3');
+  await expect(inReport(page)).toContainText('Only the alternative "Part 3" was taken over');
+  await expect(page.getByRole('treeitem', { name: /^part, object/ })).toBeVisible();
+  // Several kinds are no question. Both are there.
+  await expect(page.getByRole('treeitem', { name: /^size, Text or Measures/ })).toBeVisible();
   await seen(page).check();
   await expect(go(page)).toBeEnabled();
 });

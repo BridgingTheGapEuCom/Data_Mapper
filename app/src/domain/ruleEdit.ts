@@ -1,10 +1,10 @@
 import type { JSONPath } from 'jsonc-parser';
-import { functions, partsOf, type Finding, type ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { functions, objectOf, partsOf, type Finding, type ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { refuse, Refusal } from './change';
 import type { Relation } from './connections';
 import { conditionText, findingText } from './describe';
-import { added, cutOf, ends, freeId, goalOf, listAround, listAt, look, operationsAt, partsIn, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
-import type { BmdlDocument, Calculation, Condition, Element, Omission, Operand, Operation, Type } from './formats';
+import { added, cutOf, ends, freeId, goalOf, listAround, listAt, look, lookText, operationsAt, partsIn, spotOf, starts, takenBy, types, waysTo, type Edit, type Found, type Place } from './edit';
+import type { BmdlDocument, Calculation, Condition, Element, ObjectType, Omission, Operand, Operation, Type } from './formats';
 import { append, cut, put, update } from './json';
 import { lineage, operand, type OperationList } from './lineage';
 import { checkUnit, folderOf, Schemas } from './project';
@@ -159,7 +159,7 @@ function elementsOf(type: Type | undefined, schemas: Schemas): Element[] {
     seen.add(type.ref.definition);
     type = schemas.definition(type.ref.definition)?.type;
   }
-  return type && 'object' in type ? partsOf(type.object) : [];
+  return type ? partsOf(objectOf<ObjectType>(type)) : [];
 }
 
 /** What the operations of a list can read. */
@@ -185,7 +185,7 @@ export function readableIn(scope: Record<string, ValueType> | undefined, schemas
   const out: Readable[] = [];
   function visit(type: ValueType, from: string, path: string[], seen: string[]) {
     const row = type && 'row' in type ? type.row : undefined, list = itemsOf(type, schemas), rows = list && 'row' in list, l = type && !row && !rows ? look(type as Type, schemas) : undefined;
-    out.push({ key: [from, ...path].join('/'), label: operandText({ from, path }, names), detail: row ? 'row' : rows ? 'list of rows' : !l ? '' : `${l.list ? 'list of ' : ''}${l.object ? 'object' : l.builtin ?? 'unknown'}`, operand: { from, ...path.length && { path } }, type, ...l?.object && !l.list && { definition: l.definition }, ...l && !l.list && !l.object && { builtin: l.builtin, values: valuesOf(type as Type, schemas) }, ...list && { items: list } });
+    out.push({ key: [from, ...path].join('/'), label: operandText({ from, path }, names), detail: row ? 'row' : rows ? 'list of rows' : !l ? '' : lookText(l), operand: { from, ...path.length && { path } }, type, ...l?.object && !l.list && { definition: l.definition }, ...l && !l.list && !l.object && { builtin: l.builtin, values: valuesOf(type as Type, schemas) }, ...list && { items: list } });
     if (row) { for (const [name, t] of Object.entries(row)) visit(t, `${from}.${name}`, path, seen); return; }
     let now = type as Type | null;
     // A definition that contains itself is followed once.
@@ -195,7 +195,7 @@ export function readableIn(scope: Record<string, ValueType> | undefined, schemas
       seen = [...seen, id];
       now = schemas.definition(id)?.type ?? null;
     }
-    if (now && 'object' in now) for (const e of partsOf(now.object)) visit(e.type as ValueType, from, [...path, e.id], seen);
+    if (now) for (const e of partsOf(objectOf<ObjectType>(now))) visit(e.type as ValueType, from, [...path, e.id], seen);
   }
   for (const [name, type] of Object.entries(scope ?? {})) visit(type, name, [], []);
   return out;
@@ -253,7 +253,7 @@ function casesFor(found: Found, list: OperationList, goal: string[], names: Read
 function inObject(type: Type | undefined, schemas: Schemas, deep: boolean, path: string[] = [], before = '', seen: string[] = []): (CopyField & { look: ReturnType<typeof look>; name: string })[] {
   return elementsOf(type, schemas).flatMap(e => {
     const l = look(e.type, schemas), here = [...path, e.id], label = before + e.name, inner = deep && l.object && !l.list && !(l.definition && seen.includes(l.definition));
-    return [{ path: here, label, name: e.name, look: l, sensitive: Boolean(e.sensitive), detail: `${l.list ? 'list of ' : ''}${l.object ? 'object' : l.builtin ?? 'unknown'}` },
+    return [{ path: here, label, name: e.name, look: l, sensitive: Boolean(e.sensitive), detail: lookText(l) },
       ...inner ? inObject(e.type, schemas, deep, here, `${label}.`, [...seen, ...l.definition ? [l.definition] : []]) : []];
   });
 }

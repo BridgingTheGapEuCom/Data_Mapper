@@ -1,7 +1,7 @@
 import type { JSONPath } from 'jsonc-parser';
 import { listed, many, Refusal, refuse, Text, words, type Change, type FileEdit } from './change';
 import { readCompanion } from './convert/companion';
-import type { Definition, Element, Entries, ObjectType, Type, UdmDocument } from './formats';
+import type { Definition, Element, Entries, ObjectType, Type, UdmDocument, Union } from './formats';
 import { allParts, folderOf, linksOf, mappingsOf, Schemas, usesNew, type Project } from './project';
 import { elementName, SchemaModel, type Item } from './schema';
 import { isPart } from './tree';
@@ -11,7 +11,7 @@ import { isPart } from './tree';
 export type { Change };
 
 /** What a type is, without the anonymous definitions that are only there to hold it. */
-export type Base = { builtin: string } | { definition: string } | { object: true };
+export type Base = { builtin: string } | { definition: string } | { object: true } | { union: true };
 /** The place of that type: a field, or the items of a list, or a definition that is only a type. */
 export interface Slot { at: { element: string } | { items: string } | { definition: string }; type: Type; base?: Base; /** The anonymous list around it. */ list?: string; /** The anonymous definition with its limits. */ holder?: string }
 export interface NewField { name: string; base: Base; list: boolean; required: boolean; nullable: boolean; role: string }
@@ -22,8 +22,10 @@ const ORDER = {
   object: ['elements', 'composition', 'entries'],
   element: ['id', 'name', 'role', 'required', 'nullable', 'default', 'description', 'sensitive', 'type'],
   definition: ['id', 'name', 'type', 'constraints'],
-  list: ['items', 'minItems', 'maxItems'],
+  list: ['items', 'nullableItems', 'minItems', 'maxItems'],
 };
+/** JSON has fewer types than UDM, so an import calls a date "string". */
+const JSON_NAMES: Record<string, string> = { date: 'string', time: 'string', dateTime: 'string', binary: 'string', decimal: 'number', float: 'number' };
 
 /** The file while it is being changed. */
 class Draft extends Text<UdmDocument> {
@@ -31,6 +33,7 @@ class Draft extends Text<UdmDocument> {
   at(id: string): JSONPath {
     const found: JSONPath[] = [], inside = (t: Type | undefined, at: JSONPath): void => {
       if (t && 'array' in t) inside(t.array.items, [...at, 'array', 'items']);
+      if (t && 'union' in t) t.union.options.forEach((o, i) => { if (o.id === id) found.push([...at, 'union', 'options', i]); });
       if (!t || !('object' in t)) return;
       t.object.elements.forEach((e, i) => { if (e.id === id) found.push([...at, 'object', 'elements', i]); });
       const free = t.object.entries;
@@ -111,11 +114,13 @@ export class SchemaEditor {
     }
     return [...found];
   }
-  private freeId(draft: Draft, kind: 'el' | 'def', name: string): string {
+  private freeId(draft: Draft, kind: 'el' | 'def' | 'opt', name: string): string {
     const used = new Set([...idsOf(draft.doc), ...this.project.schemas.flatMap(s => [...idsOf(s.doc)]), ...this.project.units.flatMap(u => mappingsOf(u).map(m => m.mapping.id))]);
-    const id = `${kind}_${words(name) || (kind === 'el' ? 'field' : 'type')}`;
+    const id = `${kind}_${words(name) || ({ el: 'field', def: 'type', opt: 'kind' })[kind]}`;
     for (let n = 1; ; n++) if (!used.has(n > 1 ? `${id}_${n}` : id)) return n > 1 ? `${id}_${n}` : id;
   }
+  /** A kind as it is in the file. The model has it as a part of an object. */
+  option(x: Item): Union['options'][number] | undefined { return 'union' in x.definition.type ? x.definition.type.union.options.find(o => o.id === x.element?.id) : undefined; }
   private element(id: string): Element { return this.model.item(this.model.own(id) ?? '')?.element ?? refuse('This field is no longer in the schema'); }
 
   // ---- the schema, fields and definitions ----
@@ -144,7 +149,60 @@ export class SchemaEditor {
   setDefinitionName(id: string, name: string): Change {
     const d = this.model.doc.definitions.find(x => x.id === id);
     if (!name.trim()) return { refused: 'A reusable definition needs a name' };
-    return this.make(d?.name ? `new name of ${d.name}` : `promotion of ${name.trim()}`, x => { x.put(x.at(id), 'name', name.trim(), ORDER.definition); return id; });
+    return this.make(d?.name ? `new name of ${d.name}` : `promotion of ${name.trim()}`, x => {
+      const called = this.called(x.doc);
+      x.put(x.at(id), 'name', name.trim(), ORDER.definition);
+      this.follow(x, called);
+      return id;
+    });
+  }
+
+  // ---- several kinds ----
+
+  /** What a kind is called as long as nobody gives it a name of its own. The same as after an import. */
+  private kindName(doc: UdmDocument, t: Type | undefined): string {
+    const d = t && 'ref' in t ? doc.definitions.find(d => d.id === t.ref?.definition) : undefined;
+    if (d) return d.name ?? this.kindName(doc, d.type);
+    return !t || 'ref' in t ? 'kind' : 'array' in t ? 'list' : 'object' in t ? 'object' : 'union' in t ? 'several kinds' : doc.source?.format === 'xsd' ? t.builtin : JSON_NAMES[t.builtin] ?? t.builtin;
+  }
+  private freeName(doc: UdmDocument, u: Union, t: Type, but?: string): string {
+    const used = new Set(u.options.filter(o => o.id !== but).map(o => o.name)), name = this.kindName(doc, t), all = [name, ...'builtin' in t ? [t.builtin] : []];
+    for (let n = 2; ; n++) { const free = all.find(x => !used.has(x)); if (free) return free; all.push(`${name} ${n}`); }
+  }
+  /** The kinds that are called after their type. They go on being called after it. */
+  private called(doc: UdmDocument): Set<string> {
+    return new Set(doc.definitions.flatMap(d => 'union' in d.type ? d.type.union.options.filter(o => [this.kindName(doc, o.type), ...'builtin' in o.type ? [o.type.builtin] : []].includes(o.name)).map(o => o.id) : []));
+  }
+  private follow(d: Draft, called: Set<string>) {
+    for (const x of d.doc.definitions) if ('union' in x.type) for (const { id } of x.type.union.options) {
+      const u = (d.doc.definitions.find(y => y.id === x.id)!.type as { union: Union }).union, o = u.options.find(o => o.id === id)!, name = called.has(id) ? this.freeName(d.doc, u, o.type, id) : o.name;
+      if (name !== o.name) d.put(d.at(id), 'name', name, ORDER.element);
+    }
+  }
+  /** What is there stays as the first kind. The second one is an example, because one kind alone is no choice. */
+  private several(d: Draft, name: string, first?: Type): Type {
+    const u: Union = { kind: 'oneOf', options: [] }, is = first && 'builtin' in first ? first.builtin : undefined;
+    for (const type of [first ?? { builtin: 'string' }, { builtin: first && is !== 'string' && this.kindName(d.doc, first) !== 'string' ? 'string' : 'integer' }] as Type[]) {
+      const called = this.freeName(d.doc, u, type);
+      let id = this.freeId(d, 'opt', `${name} ${called}`);
+      while (u.options.some(o => o.id === id)) id += '_2';
+      u.options.push({ id, name: called, type });
+    }
+    return { union: u };
+  }
+  setKind(definition: string, kind: string): Change {
+    return this.make('change of how many kinds can fit', d => d.put([...d.at(definition), 'type', 'union'], 'kind', kind, ['kind', 'options']));
+  }
+  /** One more kind, with a simple type that is not there yet. */
+  addKind(definition: string): Change {
+    const d = this.model.doc.definitions.find(x => x.id === definition), u = d && 'union' in d.type ? d.type.union : undefined;
+    if (!d || !u) return { refused: 'This is not a value of several kinds' };
+    const there = new Set(u.options.map(o => this.kindName(this.model.doc, o.type))), type: Type = { builtin: ['string', 'integer', 'boolean', 'date'].find(b => !there.has(this.kindName(this.model.doc, { builtin: b })) && !(b === 'integer' && there.has('number'))) ?? 'string' };
+    return this.make(`new kind of ${this.model.nameOf(d)}`, x => {
+      const name = this.freeName(x.doc, u, type), id = this.freeId(x, 'opt', `${this.model.nameOf(d).split(' / ').at(-1)} ${name}`);
+      x.add([...x.at(definition), 'type', 'union', 'options'], { id, name, type });
+      return id;
+    });
   }
 
   // ---- types ----
@@ -160,10 +218,11 @@ export class SchemaEditor {
     if ('builtin' in t) return { ...slot, base: { builtin: t.builtin } };
     if ('object' in t) return { ...slot, base: { object: true } };
     if ('array' in t) return undefined;
+    if ('union' in t) return { ...slot, base: { union: true } };
     if (!inner) return { ...slot, base: { definition: t.ref?.definition } };
     if (its && 'builtin' in its) return { ...slot, base: { builtin: its.builtin }, holder: inner.id };
     // A list of lists, or a reference to a reference, is shown but not changed here.
-    return its && 'object' in its ? { ...slot, base: { object: true }, holder: inner.id } : undefined;
+    return its && ('object' in its || 'union' in its) ? { ...slot, base: 'object' in its ? { object: true } : { union: true }, holder: inner.id } : undefined;
   }
   private write(d: Draft, at: Slot['at'], type: Type) {
     if ('element' in at) d.put(d.at(at.element), 'type', type, ORDER.element);
@@ -176,19 +235,29 @@ export class SchemaEditor {
     return { ref: { definition: id } };
   }
   private typeFor(d: Draft, name: string, base: Base): Type {
-    return 'object' in base ? this.define(d, name, { type: { object: { elements: [] } } }) : 'builtin' in base ? { builtin: base.builtin } : { ref: { definition: base.definition } };
+    return 'object' in base ? this.define(d, name, { type: { object: { elements: [] } } }) : 'builtin' in base ? { builtin: base.builtin } : 'definition' in base ? { ref: { definition: base.definition } } : this.define(d, name, { type: this.several(d, name) });
   }
-  private nameFor(x: Item) { return x.element ? elementName(x.element) : this.model.nameOf(x.definition); }
+  private nameFor(x: Item) { return x.element ? x.element.role === 'option' ? this.option(x)?.name ?? '' : elementName(x.element) : this.model.nameOf(x.definition); }
 
   setBase(x: Item, base: Base): Change {
     const slot = this.slot(x), name = this.nameFor(x);
     if (!slot) return { refused: 'This type can only be changed in the file' };
-    if (slot.base && 'object' in slot.base && 'object' in base) return this.make('', () => {});
+    if (slot.base && (('object' in slot.base && 'object' in base) || ('union' in slot.base && 'union' in base))) return this.make('', () => {});
     return this.make(`change of the type of ${name}`, d => {
+      const called = this.called(d.doc);
+      if ('union' in base) {
+        // What was there is the first kind, with its limits and its fields.
+        if ('definition' in slot.at) {
+          const { type, constraints } = this.model.doc.definitions.find(x => x.id === (slot.at as { definition: string }).definition)!, first = 'builtin' in type && !constraints ? type : 'ref' in type ? type : this.define(d, `${name} ${this.kindName(d.doc, type)}`, { type, ...constraints && { constraints } });
+          if (constraints) d.put(d.at(slot.at.definition), 'constraints', undefined, ORDER.definition);
+          this.write(d, slot.at, this.several(d, name, first));
+        } else this.write(d, slot.at, this.define(d, name, { type: this.several(d, name, slot.type && Object.keys(slot.type).length ? slot.type : undefined) }));
+      }
       // Limits stay when a simple type becomes another one: whether they still make sense is for the architect.
-      if (slot.holder && slot.base && 'builtin' in slot.base && 'builtin' in base) d.put(d.at(slot.holder), 'type', { builtin: base.builtin }, ORDER.definition);
+      else if (slot.holder && slot.base && 'builtin' in slot.base && 'builtin' in base) d.put(d.at(slot.holder), 'type', { builtin: base.builtin }, ORDER.definition);
       else if ('definition' in slot.at && 'object' in base) this.write(d, slot.at, { object: { elements: [] } });
-      else this.write(d, slot.at, this.typeFor(d, name, base));
+      else this.write(d, slot.at, 'definition' in slot.at && 'builtin' in base ? { builtin: base.builtin } : this.typeFor(d, name, base));
+      this.follow(d, called);
     });
   }
   /** Turns the type of a field into a list of it, or the other way round. What is in the list stays. */
@@ -196,13 +265,17 @@ export class SchemaEditor {
     const slot = this.slot(x), name = this.nameFor(x);
     if (!slot || !x.element) return { refused: 'This type can only be changed in the file' };
     if (list === Boolean(slot.list)) return this.make('', () => {});
-    return this.make(`change of the type of ${name}`, d => this.write(d, { element: x.element!.id }, list ? this.define(d, `${name} list`, { type: { array: { items: slot.type } } }) : slot.type));
+    return this.make(`change of the type of ${name}`, d => {
+      const called = this.called(d.doc);
+      this.write(d, { element: x.element!.id }, list ? this.define(d, `${name} list`, { type: { array: { items: slot.type } } }) : slot.type);
+      this.follow(d, called);
+    });
   }
 
   // ---- limits ----
 
-  setItems(definition: string, key: 'minItems' | 'maxItems', value: number | undefined): Change {
-    return this.make(`change of ${key}`, d => d.put([...d.at(definition), 'type', 'array'], key, value, ORDER.list));
+  setItems(definition: string, key: 'minItems' | 'maxItems' | 'nullableItems', value: number | true | undefined): Change {
+    return this.make(key === 'nullableItems' ? 'change of whether items can be null' : `change of ${key}`, d => d.put([...d.at(definition), 'type', 'array'], key, value, ORDER.list));
   }
   /** Limits belong to a definition. For a simple type without one, an anonymous definition is made. */
   setConstraint(on: { definition: string } | { slot: Slot; name: string }, kind: string, value: unknown): Change {
@@ -259,7 +332,7 @@ export class SchemaEditor {
     if (!n.name.trim()) return { refused: 'Give the definition a name' };
     return this.make(`new definition ${n.name.trim()}`, d => {
       const name = n.name.trim(), id = this.freeId(d, 'def', name);
-      d.add(['definitions'], { id, name, type: n.list ? { array: { items: { builtin: 'string' } } } : 'object' in n.base ? { object: { elements: [] } } : this.typeFor(d, name, n.base) });
+      d.add(['definitions'], { id, name, type: n.list ? { array: { items: { builtin: 'string' } } } : 'object' in n.base ? { object: { elements: [] } } : 'union' in n.base ? this.several(d, name) : this.typeFor(d, name, n.base) });
       if (n.list) this.write(d, { items: id }, this.typeFor(d, `${name} item`, n.base));
       return id;
     });
@@ -268,6 +341,8 @@ export class SchemaEditor {
   removal(x: Item): { refused: string } | { what: string; edit: FileEdit } {
     const { element, definition } = x;
     if (element && isPart(element)) return { refused: 'Dynamic entries always have a name and a value. Remove the dynamic entries as a whole' };
+    const kinds = element?.role === 'option' && 'union' in definition.type ? definition.type.union.options.length : 0;
+    if (kinds && kinds < 3) return { refused: 'A value of several kinds needs at least two. If there is only one, give it another type' };
     if (!element) {
       // A definition that contains itself is not kept by that.
       const places = this.model.placesOf(definition.id).filter(u => u.definition.id !== definition.id);
@@ -277,12 +352,12 @@ export class SchemaEditor {
     const id = element?.id ?? definition.id, name = this.nameFor(x), change = this.make(`removing ${name}`, d => d.cut(id));
     if ('refused' in change) return change;
     const now = idsOf(JSON.parse(change.edit.text) as UdmDocument, true), inside = [...idsOf(this.model.doc, true)].filter(i => i !== id && !now.has(i)).length;
-    return { what: `Remove ${element?.role === 'entries' ? 'the dynamic entries' : `this ${element ? 'field' : 'definition'}`}${inside ? ` and the ${many(inside, 'field')} in it` : ''}`, edit: change.edit };
+    return { what: `Remove ${element?.role === 'entries' ? 'the dynamic entries' : `this ${kinds ? 'kind' : element ? 'field' : 'definition'}`}${inside ? ` and the ${many(inside, 'field')} in it` : ''}`, edit: change.edit };
   }
 }
 
 function idsOf(doc: UdmDocument, onlyFields = false): Set<string> {
-  const ids = new Set<string>(), inside = (t: Type | undefined) => { for (const e of allParts(t)) if (!onlyFields || !isPart(e)) ids.add(e.id); };
+  const ids = new Set<string>(), inside = (t: Type | undefined) => { for (const e of allParts(t)) if (!onlyFields || !(isPart(e) || e.role === 'option')) ids.add(e.id); };
   for (const d of doc.definitions) { if (!onlyFields) ids.add(d.id); inside(d.type); }
   return ids;
 }

@@ -96,6 +96,34 @@ export function partsOf(object) {
     type: { array: { items: { object: { elements: [part(key, '(name)', 'entryKey', false), part(value, '(value)', 'entryValue', value.nullable === true)], pair: free.id } } } } }];
 }
 
+// A value of several kinds ("union") is like an object, too: its parts are the kinds, so "params, if it is a list" is a path.
+// In a message, there is only the value. Exactly one part is there, or at least one for "anyOf".
+const virtual = new WeakMap();
+export function objectOf(type) {
+  const union = type?.union;
+  if (!union) return type?.object;
+  if (!Array.isArray(union.options)) return undefined;
+  if (!virtual.has(union)) {
+    const options = union.options.filter(o => o?.id);
+    virtual.set(union, {
+      elements: options.map(o => ({ id: o.id, name: `(as ${o.name})`, role: 'option', required: false, nullable: false, type: o.type })),
+      composition: [{ kind: union.kind === 'anyOf' ? 'anyOf' : 'oneOf', required: true, options: options.map(o => [o.id]), types: options.map(o => o.type) }],
+      union: union.kind,
+    });
+  }
+  return virtual.get(union);
+}
+// What version 0.1 of UDM does not have. Only a file that uses it says 0.2, so that other tools can still read all others.
+export function newerThan01(definitions) {
+  const found = new Set(), see = t => {
+    if (t?.array) { if (t.array.nullableItems !== undefined) found.add('entries of a list that can be null ("nullableItems")'); see(t.array.items); }
+    if (t?.union) { found.add('values of several kinds ("union")'); if (Array.isArray(t.union.options)) t.union.options.forEach(o => see(o?.type)); }
+    if (t?.object) { if (t.object.entries) { found.add('dynamic entries ("entries")'); see(t.object.entries.key?.type); see(t.object.entries.value?.type); } t.object.elements?.forEach(e => see(e?.type)); }
+  };
+  definitions.forEach(d => see(d?.type));
+  return [...found];
+}
+
 export function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn, files }) {
   const findings = [];
   let current = null; // operation, mapping or call being checked: { id, accepted, used, at }
@@ -177,7 +205,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     seen.add(owner.key);
   };
   const usable = new Set(); // the valid oneOf rules
-  const FORMATS = { udm: ['0.1', '0.2'], links: ['0.1', '0.2'] }, READING = 3; // the versions of the formats, and of the way to read an original
+  const FORMATS = { udm: ['0.1', '0.2'], links: ['0.1', '0.2'] }, READING = 4; // the versions of the formats, and of the way to read an original
   const limitKinds = ['enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum'];
   const builtins = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
   // A name that is used twice. XML can use one name for an attribute and for an element of the same object.
@@ -191,7 +219,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     if (docs.has(key)) stop('syntax', `${doc.id} has two documents with version ${doc.version}`);
     docs.set(key, { id: doc.id, defs });
     if (doc.udmVersion !== undefined && !FORMATS.udm.includes(doc.udmVersion)) report('warning', 'syntax', `is written in version ${doc.udmVersion} of UDM, and only ${FORMATS.udm.join(' and ')} are known here. Not all of it is checked.`, doc.id);
-    if (doc.definitions.some(d => d.type.object?.entries) && (doc.udmVersion === undefined || doc.udmVersion === '0.1')) report('warning', 'syntax', `has dynamic entries ("entries"), so "udmVersion" has to be 0.2`, doc.id);
+    const newer = doc.udmVersion === undefined || doc.udmVersion === '0.1' ? newerThan01(doc.definitions) : [];
+    if (newer.length) report('warning', 'syntax', `has ${newer.join(' and ')}, so "udmVersion" has to be 0.2`, doc.id);
     strange(doc, ['udmVersion', 'id', 'version', 'name', 'source', 'definitions'], doc.id);
     strange(doc.source, ['format', 'main', 'others', 'links'], doc.id, 'source: ');
     if (doc.source !== undefined) {
@@ -248,6 +277,21 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
           if (x.description !== undefined && typeof x.description !== 'string') report('error', 'syntax', 'description is not text', x.id);
         }
       });
+      const union = d.type.union;
+      if (union !== undefined) guard(() => {
+        const bad = text => { throw Object.assign(new Error(`several kinds: ${text}`), { rule: 'syntax', id: d.id }); };
+        strange(union, ['kind', 'options'], d.id, 'several kinds: ');
+        if (!Array.isArray(union?.options) || union.options.length < 2 || union.options.some(o => !o || typeof o !== 'object')) bad('"options" has to be a list of at least two');
+        // "Exactly one" and "at least one" are not the same, so an unknown word is not taken as one of them.
+        if (!['types', 'oneOf', 'anyOf'].includes(union.kind)) report('warning', 'syntax', `several kinds: "${union.kind}" is not known here. It is checked like "oneOf"`, d.id);
+        for (const o of union.options) {
+          if (typeof o.id !== 'string' || !o.id) bad('an option has no "id"');
+          unique(o.id, { key, id: doc.id });
+          strange(o, ['id', 'name', 'type'], o.id);
+          if (typeof o.name !== 'string' || !o.name.trim()) report('error', 'syntax', 'has no name', o.id);
+        }
+        for (const o of twice(union.options, () => true)) report('warning', 'syntax', `the name "${o.name}" is used by two options`, o.id);
+      });
       const members = new Set();
       for (const c of d.type.object?.composition ?? []) guard(() => {
         if (c.kind !== 'oneOf') return report('info', 'syntax', `composition "${c.kind}" is not supported`, d.id);
@@ -264,21 +308,35 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       });
     }
     // What a type says, down to the next element or definition, which is reported by itself.
-    const checkType = (t, id) => {
-      strange(t, [['array', 'ref', 'builtin', 'object'].find(k => t?.[k] !== undefined)], id, 'type: ');
-      strange(t?.array, ['items', 'minItems', 'maxItems'], id, 'list: '); strange(t?.ref, ['definition'], id, 'reference: '); strange(t?.object, ['elements', 'composition', 'entries'], id, 'object: ');
+    const checkType = (t, id, own = false) => {
+      strange(t, [['array', 'ref', 'builtin', 'object', 'union'].find(k => t?.[k] !== undefined)], id, 'type: ');
+      strange(t?.array, ['items', 'minItems', 'maxItems', 'nullableItems'], id, 'list: '); strange(t?.ref, ['definition'], id, 'reference: '); strange(t?.object, ['elements', 'composition', 'entries'], id, 'object: ');
       if (t?.array) {
         if (above(t.array.minItems, t.array.maxItems)) report('error', 'syntax', `needs at least ${t.array.minItems} items but allows at most ${t.array.maxItems}`, id);
+        if (t.array.nullableItems !== undefined && typeof t.array.nullableItems !== 'boolean') report('error', 'syntax', '"nullableItems" must be true or false', id);
         checkType(t.array.items, id);
       } else if (t?.ref) {
         if (!defs.has(t.ref.definition)) report('error', 'reference', `its type ${t.ref.definition} does not exist in this schema`, id);
       } else if (t?.builtin !== undefined) {
         if (!builtins.includes(t.builtin)) report('warning', 'syntax', `type "${t.builtin}" is not known`, id);
+      } else if (t?.union) {
+        if (!own) report('error', 'syntax', 'a type of several kinds has to be a definition of its own', id);
       } else if (!t?.object) report('error', 'syntax', 'has no type', id);
     };
+    // Where a type leads to through its references: "family" is what cannot be told apart in a message.
+    const last = t => { for (const seen = new Set(); t?.ref && defs.has(t.ref.definition) && !seen.has(t); ) { seen.add(t); t = defs.get(t.ref.definition).type; } return t; };
+    const family = t => { const e = last(t); return !e || e.ref ? undefined : e.array ? 'list' : e.object ? 'object' : ['integer', 'decimal', 'float'].includes(e.builtin) ? 'number' : e.builtin; };
     for (const d of doc.definitions) {
       const elements = d.type.object?.elements ?? [], limit = kind => (d.constraints ?? []).find(c => c.kind === kind)?.value;
-      checkType(d.type, d.id);
+      checkType(d.type, d.id, true);
+      if (Array.isArray(d.type.union?.options)) {
+        const all = d.type.union.options.filter(o => o?.id);
+        for (const o of all) { checkType(o.type, o.id); if (last(o.type) === d.type) report('error', 'reference', 'leads back to the same choice, so it is no kind of its own', o.id); }
+        if (d.type.union.kind === 'types') for (const [i, o] of all.entries()) {
+          const f = family(o.type), same = f && f !== 'any' && all.slice(0, i).find(x => family(x.type) === f);
+          if (same) report('warning', 'syntax', `cannot be told apart from ${same.id}, so it is not "types" but "oneOf" or "anyOf"`, o.id);
+        }
+      }
       for (const c of d.constraints ?? []) { if (!limitKinds.includes(c?.kind)) report('info', 'syntax', `the limit "${c?.kind}" is not known here, so it is not checked`, d.id); else strange(c, ['kind', 'value'], d.id, `${c.kind}: `); }
       for (const [low, high] of [['minLength', 'maxLength'], ['minimum', 'maximum']]) if (above(limit(low), limit(high))) report('error', 'syntax', `${low} ${limit(low)} is more than ${high} ${limit(high)}`, d.id);
       for (const e of elements) {
@@ -288,8 +346,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       const { key: k, value: v } = d.type.object?.entries ?? {};
       for (const x of [k, v]) if (x?.id) checkType(x.type, x.id);
       if (k?.id && k.type) {
-        let t = k.type;
-        for (const seen = new Set(); t?.ref && defs.has(t.ref.definition) && !seen.has(t); ) { seen.add(t); t = defs.get(t.ref.definition).type; }
+        const t = last(k.type);
         if (!t?.ref && t?.builtin !== 'string') report('error', 'syntax', 'the name of a field is always a text, so its type has to be "string"', k.id);
       }
       for (const e of twice(elements.filter(e => e.role !== 'text'), (x, y) => (x.role === 'attribute') === (y.role === 'attribute'))) report('warning', 'syntax', `the name "${e.name}" is used twice in this object`, e.id);
@@ -298,7 +355,14 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     // Defaults come last, because the type may refer to a later definition.
     for (const e of doc.definitions.flatMap(d => d.type.object?.elements ?? [])) if (e.default !== undefined) {
       let t = e.type, limits = [];
-      while (t?.ref && defs.has(t.ref.definition)) { const d = defs.get(t.ref.definition); limits.push(...d.constraints ?? []); t = d.type; }
+      const follow = () => { while (t?.ref && defs.has(t.ref.definition)) { const d = defs.get(t.ref.definition); limits.push(...d.constraints ?? []); t = d.type; } };
+      follow();
+      // Of several kinds, it is the one that this value has.
+      for (let n = 0; Array.isArray(t?.union?.options) && e.default !== null && n < 9; n++) {
+        const is = typeof e.default === 'number' ? ['number'] : typeof e.default === 'string' ? ['string', 'date', 'time', 'dateTime', 'binary'] : [typeof e.default];
+        t = (t.union.options.find(o => is.includes(family(o?.type))) ?? t.union.options.find(o => last(o?.type)?.union))?.type;
+        follow();
+      }
       const v = e.default, is = typeof v === 'number' ? (Number.isInteger(v) ? ['integer', 'decimal', 'float'] : ['decimal', 'float']) : typeof v === 'string' ? ['string', 'date', 'time', 'dateTime', 'binary'] : typeof v === 'boolean' ? ['boolean'] : [];
       const values = limits.find(c => c.kind === 'enum')?.value;
       if (!t?.ref && !(v === null ? e.nullable : is.includes(t?.builtin))) report('error', 'syntax', `default ${JSON.stringify(v)} does not fit its type`, e.id);
@@ -370,16 +434,19 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     : stop('reference', `${r.definition} is not in ${r.document}`);
   // An element of a oneOf can always be absent. Its own "required" counts only when its option is used: "needed".
   const derived = new Map();
-  const choices = t => (resolve(t)?.object?.composition ?? []).filter(c => usable.has(c));
+  const inner = t => objectOf(resolve(t));
+  const choices = t => { const o = inner(t); return (o?.composition ?? []).filter(c => o.union !== undefined || usable.has(c)); };
   const elements = t => {
-    const o = resolve(t)?.object;
+    const o = inner(t);
     if (!o?.composition && !o?.entries) return o?.elements ?? [];
-    if (!derived.has(o)) derived.set(o, partsOf(o).map(e => {
-      const c = choices(t).find(c => c.options.flat().includes(e.id));
-      return c ? { ...e, required: false, needed: e.required, choice: c } : e;
-    }));
+    if (!derived.has(o)) {
+      const of = new Map(choices(t).flatMap(c => c.options.flat().map(id => [id, c])));
+      derived.set(o, partsOf(o).map(e => of.has(e.id) ? { ...e, required: false, needed: e.required || e.role === 'option', choice: of.get(e.id) } : e));
+    }
     return derived.get(o);
   };
+  // Two options of "anyOf" can be there together, but only as fields of one object. A value is never a text and a list.
+  const joint = (c, i, j) => c.kind === 'anyOf' && [i, j].every(n => [null, 'object'].includes(kind(c.types[n])));
   // Inside an unknown type nothing can be checked, so one mistake is not reported again by everything after it.
   const steps = (type, path = []) => path.map(id => {
     if (type === null) return { type, required: true, nullable: false };
@@ -388,16 +455,33 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     return e;
   });
   const at = (type, path) => path?.length ? steps(type, path).at(-1).type : type;
+  // An entry that can be null is like a row of "flatten" that can be empty.
   const itemType = (t, what) => {
     const r = resolve(t);
     if (r && !r.array && r.builtin !== 'any') warn('notAList', `${what} is not a list`);
-    return r?.array?.items ?? null;
+    return r?.array?.items ? r.array.nullableItems === true ? { ...r.array.items, absent: 'null' } : r.array.items : null;
   };
-  const kind = t => { const r = resolve(t); return !r || r.builtin === 'any' ? null : r.builtin ?? (r.array ? 'list' : 'object'); };
+  const kind = t => { const r = resolve(t); return !r || r.builtin === 'any' ? null : r.builtin ?? (r.array ? 'list' : r.union ? 'one of several kinds' : 'object'); };
+  const options = t => resolve(t)?.union?.options?.filter(o => o?.id);
+  const nullItems = (from, to) => resolve(from).array.nullableItems === true && resolve(to).array.nullableItems !== true;
+  // The same question as "fits", for kinds inside of kinds: every kind of the source has to be one of the target.
+  const agrees = (from, to, seen = []) => {
+    const [a, b] = [kind(from), kind(to)], [x, y] = [resolve(from), resolve(to)];
+    if (!a || !b || x === y || seen.some(([p, q]) => p === x && q === y)) return true;
+    seen = [...seen, [x, y]];
+    if (x.union) return options(from).every(o => agrees(o.type, to, seen));
+    if (y.union) return options(to).some(o => agrees(from, o.type, seen));
+    if (a === 'list' && b === 'list') return !nullItems(from, to) && agrees(x.array.items, y.array.items, seen);
+    return a === b ? a !== 'object' : a === 'integer' && b === 'decimal';
+  };
   const fits = (from, to, where) => {
     const [a, b] = [kind(from), kind(to)];
     if (!a || !b) return report('info', 'compatibility', `${where}: not checked, type unknown`);
-    if (a === 'list' && b === 'list') return fits(resolve(from).array.items, resolve(to).array.items, where);
+    if (options(from) || options(to)) return agrees(from, to) ? undefined : warn('typeMismatch', `${where}: ${a} does not fit ${b}`);
+    if (a === 'list' && b === 'list') {
+      if (nullItems(from, to)) warn('optionalToRequired', `${where}: an entry of the list can be null in the source, but not in the target`);
+      return fits(resolve(from).array.items, resolve(to).array.items, where);
+    }
     // Two dynamic entries fit if their names and their values do, whatever object they are from.
     const [p, q] = [from, to].map(t => a === 'object' && b === 'object' && resolve(t).object.pair !== undefined ? resolve(t).object.elements : undefined);
     if (p && q) {
@@ -430,6 +514,10 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   const literalFits = (v, to, where, nullable = true) => {
     if (v === null) return nullable ? undefined : warn('literalValue', `${where}: null is not allowed`);
     const k = kind(to), type = literalType(v);
+    if (type && options(to)) {
+      const ok = t => { const k = kind(t); return !k || (options(t)?.some(o => ok(o.type)) ?? ((type.builtin === k || (typeof v === 'string' && temporal[k]) || (typeof v === 'number' && (k === 'float' || (k === 'decimal')))) && !problem(v, t))); };
+      return options(to).some(o => ok(o.type)) ? undefined : warn('literalValue', `${where}: ${JSON.stringify(v)} fits none of its kinds`);
+    }
     if (!type || !k || !((typeof v === 'string' && temporal[k]) || (typeof v === 'number' && k === 'float') || type.builtin === k || (type.builtin === 'integer' && k === 'decimal'))) return fits(type, to, where);
     const text = problem(v, to);
     if (text) warn('literalValue', `${where}: ${JSON.stringify(v)} ${text}`);
@@ -556,18 +644,40 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   const unanswered = f => ['find', 'lookup'].includes(f.function) && f.onNoMatch === undefined;
   const warnNoMatch = (name, where) => warn('noMatch', `the lookup "${name}" may find nothing, but ${where} is required`);
 
+  // Can this value be absent, and what has to be there for it?
+  const presence = (from, whole, scope) => {
+    const base = from ? scopeType({ from }, scope) : null, along = steps(base, whole), absent = base?.absent && !known(scope, from);
+    const stepKey = (i, id) => key({ from, path: [...whole.slice(0, i), id] });
+    const missing = along.map((e, i) => (!e.required || e.nullable) && !known(scope, stepKey(i, e.id)));
+    // Elements of one oneOf option are present together, unless they are optional within it.
+    const gates = along.flatMap((e, i) => {
+      if (!missing[i]) return [];
+      const own = !e.choice || !e.needed || e.nullable ? [stepKey(i, e.id)] : [];
+      const mates = e.choice?.options.find(x => x.includes(e.id));
+      return !mates || mates.some(id => known(scope, stepKey(i, id))) ? own : [...own, `one of ${stepKey(i, mates[0])}`];
+    });
+    if (absent) gates.push(from);
+    const tags = along.flatMap((e, i) => e.choice ? [{ key: key({ from, path: [...whole.slice(0, i), e.choice.options.flat()[0]] }), choice: e.choice, option: e.choice.options.findIndex(x => x.includes(e.id)), always: e.needed && !e.nullable && !missing.slice(i + 1).some(Boolean) }] : []);
+    return { base, along, absent, optional: missing.some(Boolean), gates, tags };
+  };
+  // A loop or a function gives nothing for a kind that is not there. "default" does, and words can.
+  const ofKinds = (operands, scope) => {
+    const all = operands.filter(o => o?.from).map(o => presence(o.from, o.path ?? [], scope)).filter(p => p.along.some(e => e.role === 'option'));
+    return all.length ? { maybe: all.some(p => p.absent || p.optional), tags: all.flatMap(p => p.tags), gates: all.flatMap(p => p.gates) } : undefined;
+  };
+
   // ---- operations; returns { all, sure }: targets possibly filled, and filled in every branch ----
   const show = p => p.join('/') || '(whole target)';
   const covers = (list, p) => list.some(q => q.every((x, i) => x === p[i]));
   const full = (type, prefix, sure) => elements(type).every(e => {
     const p = [...prefix, e.id];
-    return !e.required || covers(sure, p) || (resolve(e.type)?.object && full(e.type, p, sure));
+    return !e.required || covers(sure, p) || (inner(e.type) && full(e.type, p, sure));
   }) && choices(type).every(c => !c.required || c.options.some(o => used(type, prefix, o, sure)));
   // Is this option of a oneOf completely filled? "maybe": targets copied from a source that can be absent.
   const used = (type, prefix, option, sure, maybe = []) => {
     const done = e => {
       const p = [...prefix, e.id];
-      return (covers(sure, p) && !covers(maybe, p)) || (resolve(e.type)?.object && sure.some(q => q.length > p.length && covers([p], q)) && full(e.type, p, sure));
+      return (covers(sure, p) && !covers(maybe, p)) || (inner(e.type) && sure.some(q => q.length > p.length && covers([p], q) && !(e.role === 'option' && covers(maybe, q))) && full(e.type, p, sure));
     };
     const es = elements(type).filter(e => option.includes(e.id));
     return es.some(done) && es.every(e => !e.needed || done(e));
@@ -588,24 +698,25 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     const described = [], loops = []; // for the progress counts
     const maybe = [], tagged = [], pairs = new Set(), met = new Map(); // for oneOf; "pairs": targets that can be filled together
     // "half": elements that a used option needs but that can be empty. "gates": what has to be present in the source for a target to be filled.
-    const half = new Map(), gates = [], parts = [];
-    const apart = (p, q) => tagged.some(a => show(a.path) === show(p) && tagged.some(b => show(b.path) === show(q) && a.key === b.key && a.option !== b.option));
+    // "waiting": a required field of a kind that can be empty. That is right if nothing else of this kind is there then.
+    const half = new Map(), gates = [], parts = [], waiting = [];
+    const apart = (p, q) => tagged.some(a => show(a.path) === show(p) && tagged.some(b => show(b.path) === show(q) && a.key === b.key && a.option !== b.option && !joint(a.choice, a.option, b.option)));
     const add = r => {
       described.push(...r.described ?? []); loops.push(...r.loops ?? []);
       maybe.push(...r.maybe ?? []); tagged.push(...r.tagged ?? []);
       for (const p of r.all) for (const q of all) if (!apart(p, q)) pairs.add(pair(p, q));
       r.pairs?.forEach(x => pairs.add(x)); r.met?.forEach((v, x) => met.set(x, v));
-      gates.push(...r.gates ?? []); parts.push({ all: r.all, half: r.half });
+      gates.push(...r.gates ?? []); parts.push({ all: r.all, half: r.half, gates: r.gates ?? [], waiting: r.waiting ?? [] }); waiting.push(...r.waiting ?? []);
       for (const p of r.all) if (all.some(q => overlaps(p, q))) report('error', 'conflict', `${show(p)} is filled more than once`, current?.id, { target: [...base, ...p] });
       all.push(...r.all); sure.push(...r.sure); units.push(...r.units ?? []); partial.push(...r.partial ?? []);
     };
     // An object or a list whose content nobody can check, because the value is described in words or its type is unknown.
     const verify = (from, to, p) => {
-      if (kind(from) || !['object', 'list'].includes(kind(to))) return fits(from, to, show(p));
+      if (kind(from) || !['object', 'list', 'one of several kinds'].includes(kind(to))) return fits(from, to, show(p));
       described.push(p);
       report('info', 'completeness', `${show(p)}: described, not verifiable`, current?.id, { target: [...base, ...p] });
     };
-    const write = (p, from) => add({ all: [p], sure: [p], gates: [{ path: p, on: from?.gates ?? [] }], maybe: from?.maybe ? [p] : [], tagged: (from?.tags ?? []).map(t => ({ ...t, path: p })) });
+    const write = (p, from) => add({ all: [p], sure: [p], waiting: from?.waiting, gates: [{ path: p, on: from?.gates ?? [] }], maybe: from?.maybe ? [p] : [], tagged: (from?.tags ?? []).map(t => ({ ...t, path: p })) });
     for (const op of ops) guard(() => {
       const outer = current;
       const copy = Boolean(op.map?.fields);
@@ -617,7 +728,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
           if (!a.reason?.trim()) stop('syntax', `accepted "${a.check}" has no "reason"`);
         }
         one(op);
-        current.accepted.filter(a => !current.used.has(a)).forEach(a => report('info', 'compatibility', `accepted "${a.check}"${a.target ? ` for ${show(a.target)}` : ''} no longer applies: ${a.reason}`));
+        current.accepted.filter(a => !current.used.has(a) && !(current.waits && a.check === 'optionalToRequired')).forEach(a => report('info', 'compatibility', `accepted "${a.check}"${a.target ? ` for ${show(a.target)}` : ''} no longer applies: ${a.reason}`));
       } finally { current = outer; }
     });
     function one(op) {
@@ -642,7 +753,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         }
         const paths = [...new Map(rs.flatMap(r => r.all).map(p => [show(p), p])).values()];
         return add({ all: paths, sure: paths.filter(p => rs.every(r => covers(r.sure, p))), units: [...units, ...rs.flatMap(r => r.units)], partial: [...partial, ...rs.flatMap(r => r.partial)],
-          described: rs.flatMap(r => r.described), loops: rs.flatMap(r => r.loops), maybe: rs.flatMap(r => r.maybe), pairs: rs.flatMap(r => [...r.pairs]), gates: rs.flatMap(r => r.gates), half: new Map(rs.flatMap(r => [...r.half])),
+          described: rs.flatMap(r => r.described), loops: rs.flatMap(r => r.loops), maybe: rs.flatMap(r => r.maybe), pairs: rs.flatMap(r => [...r.pairs]), gates: rs.flatMap(r => r.gates), waiting: rs.flatMap(r => r.waiting), half: new Map(rs.flatMap(r => [...r.half])),
           // A branch that fills the whole object meets the rules inside it.
           met: new Map(rs.flatMap(r => [...r.met]).filter(([x, prefix]) => rs.every(r => r.met.has(x) || covers(r.sure, prefix)))) });
       }
@@ -650,6 +761,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       if (k !== 'map' && k !== 'use') need(o, ['target'], k);
       if (o.target?.length === 0) stop('syntax', `${k} has an empty target`);
       const path = o.target ?? [], to = at(target, path), where = show(path);
+      let part;
       if (k === 'map') {
         need(o, ['source'], 'map');
         const from = operand(o.source, scope);
@@ -657,23 +769,15 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         const assign = (source, sourcePath, targetPath) => {
           const p = [...path, ...targetPath], sources = steps(source, sourcePath ?? []), targets = steps(target, p);
           verify(sources.length ? sources.at(-1).type : source, targets.length ? targets.at(-1).type : target, p);
-          const base = o.source.from ? scopeType(o.source, scope) : null, whole = [...(o.source.path ?? []), ...(o.fields ? sourcePath : [])];
+          const whole = [...(o.source.path ?? []), ...(o.fields ? sourcePath : [])], { base, along, absent, optional, gates, tags } = presence(o.source.from, whole, scope);
           if (base?.unanswered && targets.at(-1)?.required) warnNoMatch(o.source.from, show(p));
-          const absent = base?.absent && !known(scope, o.source.from);
-          const stepKey = (i, id) => key({ from: o.source.from, path: [...whole.slice(0, i), id] });
-          const missing = steps(base, whole).map((e, i) => (!e.required || e.nullable) && !known(scope, stepKey(i, e.id)));
-          const optional = missing.some(Boolean);
-          // Elements of one oneOf option are present together, unless they are optional within it.
-          const gates = steps(base, whole).flatMap((e, i) => {
-            if (!missing[i]) return [];
-            const own = !e.choice || !e.needed || e.nullable ? [stepKey(i, e.id)] : [];
-            const mates = e.choice?.options.find(x => x.includes(e.id));
-            return !mates || mates.some(id => known(scope, stepKey(i, id))) ? own : [...own, `one of ${stepKey(i, mates[0])}`];
-          });
-          if (absent) gates.push(o.source.from);
-          if ((absent || optional) && targets.at(-1)?.required) warn('optionalToRequired', `${show(p)}: optional source, required target${unusedDefault(steps(base, whole).at(-1))}`);
-          const tags = steps(base, whole).flatMap((e, i) => e.choice ? [{ key: key({ from: o.source.from, path: [...whole.slice(0, i), e.choice.options.flat()[0]] }), choice: e.choice, option: e.choice.options.findIndex(x => x.includes(e.id)), always: e.needed && !e.nullable && !missing.slice(i + 1).some(Boolean) }] : []);
-          return { maybe: absent || optional, tags, gates };
+          if (absent && base.absent === 'null' && !p.length && !whole.length && target && !target.absent) warn('optionalToRequired', `${show(p)}: the entry can be null in the source, but not in the target`);
+          const waiting = [], own = targets.slice(0, -1).findLastIndex(e => e.role === 'option');
+          if ((absent || optional) && targets.at(-1)?.required) {
+            const text = `${show(p)}: optional source, required target${unusedDefault(along.at(-1))}`;
+            if (own < 0) warn('optionalToRequired', text); else { current.waits = true; waiting.push({ path: p, option: p.slice(0, own + 1), on: gates, text, at: { ...current } }); }
+          }
+          return { maybe: absent || optional, tags, gates, waiting };
         };
         if (!o.fields) {
           if (o.exclude) stop('syntax', 'map has "exclude" but no "fields"');
@@ -700,6 +804,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         const nullable = steps(target, path).at(-1)?.nullable, fallback = o.function === 'default' ? [o.inputs?.fallback].flat()[0] : undefined;
         if ('literal' in o && (o.literal === null || typeof o.literal !== 'object')) literalFits(o.literal, to, where, nullable);
         else verify('literal' in o ? null : result(o, scope, where), to, path);
+        if (o.function && o.function !== 'default') part = ofKinds(Object.values(o.inputs ?? {}).flat(), scope);
+        if (part?.maybe && steps(target, path).at(-1)?.required && !steps(target, path).slice(0, -1).some(e => e.role === 'option')) warn('optionalToRequired', `${where}: optional source, required target`);
         // The fallback also ends up in the target.
         if (fallback?.literal === null && nullable === false) literalFits(null, to, where, false);
         else if (fallback && 'literal' in fallback && kind(literalType(fallback.literal)) === kind(to)) literalFits(fallback.literal, to, where);
@@ -716,6 +822,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
           base = [...base, ...path];
           complete(o, define(scope, o.as, itemType(operand(o.source, scope), 'forEach source')), itemType(to, where), stack);
         } finally { base = outer; }
+        part = ofKinds([o.source], scope);
+        if (part?.maybe && steps(target, path).at(-1)?.required && !steps(target, path).slice(0, -1).some(e => e.role === 'option')) warn('optionalToRequired', `${where}: optional source, required target`);
         loops.push(path);
       } else {
         need(o, ['mapping', 'inputs'], 'use');
@@ -731,15 +839,22 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         fits(named(m.output), to, where);
         mapping(m, stack);
       }
-      write(path);
+      write(path, part);
     }
+    // Something else of the same kind can be there without the required field.
+    parts.forEach((x, i) => x.waiting.forEach(w => {
+      const inside = g => w.option.every((s, n) => s === g.path[n]) && !covers([w.path], g.path);
+      if (w.done || !parts.some((y, j) => i !== j && y.gates.some(g => inside(g) && !w.on.every(k => g.on.includes(k))))) return;
+      const outer = current;
+      try { w.done = true; current = w.at; warn('optionalToRequired', w.text); } finally { current = outer; }
+    }));
     // Which required oneOf rules are met here? Remembered per branch, so an "if" may fill another option in each branch.
     for (const prefix of new Map([[], ...all.flatMap(p => p.map((_, i) => p.slice(0, i)))].map(p => [show(p), p])).values()) {
       const type = at(target, prefix);
       choices(type).forEach((c, i) => {
         if (c.options.some(o => used(type, prefix, o, sure, maybe)) || carried(type, prefix, c, { sure, maybe, tagged })) met.set(`${show(prefix)} ${i}`, prefix);
         // When an option is used, is each element it needs filled too?
-        for (const option of c.options) {
+        if (inner(type).union === undefined) for (const option of c.options) {
           const paths = option.map(id => [...prefix, id]), inside = q => paths.some(p => covers([p], q));
           const users = parts.filter(x => x.all.some(inside));
           for (const e of elements(type).filter(e => e.needed && option.includes(e.id))) {
@@ -753,7 +868,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         }
       });
     }
-    return { all, sure, units, partial, described, loops, maybe, pairs, met, gates, half };
+    return { all, sure, units, partial, described, loops, maybe, pairs, met, gates, half, waiting };
   }
 
   // ---- completeness, including "notMapped" ----
@@ -780,10 +895,11 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       elements(type).forEach(e => field(e, prefix, e.choice && met.has(`${show(prefix)} ${choices(type).indexOf(e.choice)}`)));
     };
     const alternatives = (type, prefix, c, i) => {
-      const text = c.options.map(o => [...prefix, o.join(' + ')].join('/')).join(' or ');
+      const kinds = inner(type).union !== undefined, some = kinds && c.options.length > 6 ? c.options.slice(0, 5) : c.options;
+      const text = some.map(o => [...prefix, o.join(' + ')].join('/')).join(' or ') + (some === c.options ? '' : ` or ${c.options.length - some.length} more`);
       const inside = c.options.map(o => all.filter(p => o.some(id => overlaps([...prefix, id], p) && p.length > prefix.length)));
-      const both = inside.some((a, n) => inside.slice(n + 1).some(b => a.some(p => b.some(q => pairs.has(pair(p, q))))));
-      if (both) report('warning', 'completeness', `only one is allowed, but more than one can be filled: ${text}`, current?.id, { target: [...base, ...prefix] });
+      const both = inside.some((a, n) => a.length > 0 && inside.slice(n + 1).some((b, k) => b.length > 0 && !joint(c, n, n + 1 + k) && a.some(p => b.some(q => pairs.has(pair(p, q))))));
+      if (both) report('warning', 'completeness', `only one is allowed, but more than one can be filled: ${kinds ? c.options.filter((_, n) => inside[n].length).map(o => [...prefix, o[0]].join('/')).join(' and ') : text}`, current?.id, { target: [...base, ...prefix] });
       const unmet = c.required && !met.has(`${show(prefix)} ${i}`);
       // The two warnings around this one already say it for a required oneOf, or for one that can be used twice.
       if (!both && !unmet) for (const [name, { path: p, option }] of half) {
@@ -800,7 +916,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     // "chosen": this element belongs to a oneOf that is filled in every case, possibly with another option.
     const field = (e, prefix, chosen) => {
       const p = [...prefix, e.id];
-      const inside = all.some(q => q.length > p.length && overlaps(p, q)), object = resolve(e.type)?.object;
+      const inside = all.some(q => q.length > p.length && overlaps(p, q)), object = inner(e.type);
       // An object filled as a whole in one branch and field by field in another is counted by its fields.
       const byField = object && inside && !covers(sure, p);
       // A list filled by a "forEach" is counted by the fields of its items.
@@ -828,7 +944,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     else if (!covers(loops, [])) {
       const always = covers(sure, []);
       tally[covers(described, []) ? 'described' : always ? 'mapped' : 'some']++;
-      if (!always && resolve(target)?.object) report('warning', 'completeness', `${show([])} is filled only in some cases`);
+      if (!always && inner(target)) report('warning', 'completeness', `${show([])} is filled only in some cases`);
     }
     return open;
   }
@@ -864,6 +980,16 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     if (from.ref && to.ref) { if (seen.has(pair)) return []; seen = new Set([...seen, pair]); }
     const [a, b] = [kind(from), kind(to)], here = where.join('/') || 'the whole part';
     if (!a || !b) return [];
+    // Every kind of the source has to be one of the target, by its name or by what it is.
+    if (options(from) || options(to)) {
+      const [x, y] = [from, to].map(t => options(t) ?? [{ type: t }]), same = (p, q) => !differences(p.type, q.type, where, seen).length;
+      const strict = options(from) && options(to) && resolve(from).union.kind === 'anyOf' && resolve(to).union.kind !== 'anyOf' && x.some((_, i) => x.some((_, j) => i < j && joint(choices(from)[0], i, j)));
+      return [
+        ...x.filter(p => !y.some(q => same(p, q))).flatMap(p => { const q = p.name && y.find(q => q.name === p.name); return q ? differences(p.type, q.type, [...where, `(as ${p.name})`], seen) : [`${here} can be ${p.name ? `"${p.name}"` : kind(p.type)} in the source, and the target has no such kind`]; }),
+        ...strict ? [`several kinds of ${here} can be there together in the source, but only one in the target`] : [],
+      ];
+    }
+    if (a === 'list' && b === 'list' && nullItems(from, to)) return [`an entry of ${here} can be null in the source but not in the target`, ...differences(resolve(from).array.items, resolve(to).array.items, where, seen)];
     if (a !== b && !(a === 'integer' && b === 'decimal')) return [`${here} is ${a} in the source and ${b} in the target`];
     if (a === 'list') return differences(resolve(from).array.items, resolve(to).array.items, where, seen);
     if (a !== 'object') return [];
@@ -1003,7 +1129,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       // response, so nothing has to be mapped into them.
       for (const [id, p] of parts) {
         if (done.has(id) || (p.message === 'request' ? !parent : !c.calls?.length)) continue;
-        const optional = p.type && resolve(p.type).object && elements(p.type).every(e => !e.required) && !choices(p.type).some(c => c.required);
+        const optional = p.type && inner(p.type) && elements(p.type).every(e => !e.required) && !choices(p.type).some(c => c.required);
         if (!optional) counts.missing++;
         report(optional ? 'info' : 'warning', 'completeness', `${id} has no mapping`, c.id, { part: id });
       }

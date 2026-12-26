@@ -27,6 +27,7 @@ function said(all: Definition[], name = 'Item') {
     if ('builtin' in t) return Object.keys(more).length ? { is: t.builtin, ...more } : t.builtin;
     if ('array' in t) return { list: type(t.array.items) };
     if ('object' in t) return t.object.entries ? { map: type(t.object.entries.value.type) } : { fields: t.object.elements.map(e => e.name) };
+    if ('union' in t) return { [t.union.kind]: t.union.options.map(o => type(o.type)) };
     const d = all.find(d => d.id === t.ref.definition)!;
     return d.name ? { uses: d.name } : type(d.type, Object.fromEntries((d.constraints ?? []).map(c => [c.kind, c.value])));
   }, x = u.free(u.named(name));

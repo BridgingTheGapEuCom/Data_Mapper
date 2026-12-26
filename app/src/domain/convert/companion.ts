@@ -17,7 +17,7 @@ type WasField = Omit<Element, 'id' | 'required' | 'nullable' | 'description'> & 
 interface WasDefinition { name?: string; type: 'object' | Type; composition?: { kind: string; required: boolean; options: string[][] }[]; constraints?: Definition['constraints'] }
 interface WasPart { id: string; at: string[]; was: { type: Type; nullable?: true; description?: Words } }
 /** "at" are places in the originals: the number of the file, "#" and a pointer. */
-interface ImportedDefinition { at: string[]; was: WasDefinition; fields?: Record<string, { at: string[]; was: WasField }>; entries?: { id: string; at: string[]; key: WasPart; value: WasPart } }
+interface ImportedDefinition { at: string[]; was: WasDefinition; fields?: Record<string, { at: string[]; was: WasField }>; entries?: { id: string; at: string[]; key: WasPart; value: WasPart }; /** The places of the kinds, by their ID. What they are is in the type. */ options?: Record<string, string[]> }
 export interface Companion {
   sourceVersion: string; document: string; version: string;
   files: { path: string; sha256: string }[];
@@ -50,6 +50,7 @@ export function companionOf(doc: { id: string; version: string }, files: Compani
       was: { ...d.name !== undefined && { name: d.name }, type: object ? 'object' : d.type, ...object?.composition && { composition: object.composition }, ...d.constraints && { constraints: d.constraints } },
       ...object && { fields: Object.fromEntries(object.elements.map(({ id, required, nullable, description, ...e }) => [id, { at: places.get(id) ?? [], was: { ...e, ...required && { required }, ...nullable && { nullable }, ...description !== undefined && { description: short(description) } } }])) },
       ...object?.entries && { entries: { id: object.entries.id, at: places.get(object.entries.id) ?? [], key: part(object.entries.key), value: part(object.entries.value) } },
+      ...'union' in d.type && { options: Object.fromEntries(d.type.union.options.map(o => [o.id, places.get(o.id) ?? []])) },
     }];
   }));
   return { sourceVersion: decided.reading === undefined ? VERSIONS.plain : VERSIONS.reading, document: doc.id, version: doc.version, files, import: decided, imported, changes: [], decisions: [] };
@@ -61,7 +62,7 @@ export function companionText({ imported, ...head }: Companion): string {
   return `${JSON.stringify(first, null, 2).slice(0, -2)},\n  "imported": ${block(definitions, '  ')},\n  ${line('changes', changes)},\n  ${line('decisions', decisions)}\n}\n`;
 }
 
-const isType = (t: unknown, depth = 0): t is Type => isObject(t) && depth < 100 && (typeof t.builtin === 'string' || (isObject(t.ref) && typeof t.ref.definition === 'string') || (isObject(t.array) && isType(t.array.items, depth + 1)));
+const isType = (t: unknown, depth = 0): t is Type => isObject(t) && depth < 100 && (typeof t.builtin === 'string' || (isObject(t.ref) && typeof t.ref.definition === 'string') || (isObject(t.array) && isType(t.array.items, depth + 1)) || (isObject(t.union) && isText(t.union.kind) && isList(t.union.options, o => isObject(o) && isText(o.id) && isText(o.name) && isType(o.type, depth + 1))));
 const isList = (x: unknown, ok: (v: unknown) => boolean) => Array.isArray(x) && x.every(ok), isText = (x: unknown) => typeof x === 'string';
 const isMap = (x: unknown, ok: (v: Record<string, unknown>) => boolean) => isObject(x) && Object.values(x).every(v => isObject(v) && isList(v.at, isText) && isObject(v.was) && ok(v));
 const isWords = (x: unknown) => x === undefined || isText(x) || (isObject(x) && isText(x.sha256));
@@ -70,7 +71,8 @@ const isWas = (d: Record<string, unknown>) => {
   return (w.name === undefined || isText(w.name)) && (w.type === 'object' || isType(w.type)) && (w.constraints === undefined || isList(w.constraints, c => isObject(c) && isText(c.kind)))
     && (w.composition === undefined || isList(w.composition, c => isObject(c) && isText(c.kind) && isList(c.options, o => isList(o, isText))))
     && (d.fields === undefined || isMap(d.fields, f => { const x = f.was as Record<string, unknown>; return isText(x.name) && isText(x.role) && isType(x.type) && isWords(x.description); }))
-    && (d.entries === undefined || (isObject(d.entries) && isText(d.entries.id) && isList(d.entries.at, isText) && [d.entries.key, d.entries.value].every(x => isObject(x) && isText(x.id) && isList(x.at, isText) && isObject(x.was) && isType(x.was.type) && isWords(x.was.description))));
+    && (d.entries === undefined || (isObject(d.entries) && isText(d.entries.id) && isList(d.entries.at, isText) && [d.entries.key, d.entries.value].every(x => isObject(x) && isText(x.id) && isList(x.at, isText) && isObject(x.was) && isType(x.was.type) && isWords(x.was.description))))
+    && (d.options === undefined || (isObject(d.options) && Object.values(d.options).every(o => isList(o, isText))));
 };
 /** The companion file of a schema, or why it cannot be used. The checker says the same as a warning. */
 export function readCompanion(value: unknown, doc: UdmDocument): Companion | { problem: string } {
@@ -102,7 +104,7 @@ export interface Change { id: string; at: string; text: string; own?: boolean; /
 export const elementsOf = (all: Definition[]) => new Map(all.flatMap(d => allParts(d.type).map(e => [e.id, e] as const)));
 export const idsOf = (all: Definition[]) => all.flatMap(d => [d.id, ...allParts(d.type).map(e => e.id)]);
 /** The places of everything in the originals, by its ID. */
-export const placesIn = (c: Companion): Record<string, string[]> => Object.fromEntries(Object.entries(c.imported).flatMap(([id, { at, fields = {}, entries: x }]) => [[id, at] as const, ...Object.entries(fields).map(([k, f]) => [k, f.at] as const), ...x ? [x, x.key, x.value].map(p => [p.id, p.at] as const) : []]));
+export const placesIn = (c: Companion): Record<string, string[]> => Object.fromEntries(Object.entries(c.imported).flatMap(([id, { at, fields = {}, entries: x, options = {} }]) => [[id, at] as const, ...Object.entries(options), ...Object.entries(fields).map(([k, f]) => [k, f.at] as const), ...x ? [x, x.key, x.value].map(p => [p.id, p.at] as const) : []]));
 /** How the original of this schema has to be read for a comparison: in the way that made the schema. */
 export const readingOf = (c: Companion | undefined, doc: UdmDocument): { reading?: number; like?: Definition[] } =>
   c?.import.reading !== undefined ? { reading: c.import.reading } : { like: doc.definitions, ...c && { reading: UNMARKED } };

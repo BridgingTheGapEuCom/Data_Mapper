@@ -567,3 +567,95 @@ In the Schema Editor, a removed field now also leaves its rule. Before, the rule
 - Values of several kinds, also in an entry, are still blocked (checkpoint 3).
 - The rule "one of several" itself cannot be changed in the original.
 - A change of an entry in OpenAPI is not written into the original yet, like every other change there (phase D).
+
+## 13. What checkpoint 3 has
+
+Values of several kinds, and lists with null in them, through all layers. The format is the one of [section 4](#several-kinds). BMDL did not change: a kind is a step of a path, so "params, if it is a list" can already be said.
+
+| Layer | What is there |
+| --- | --- |
+| **UDM** | `union` with `kind` and `options`, and `nullableItems` of a list. An option has only `id`, `name` and `type`. `udmVersion` is 0.2 only in a file that uses them |
+| **Checker** | Errors for what is missing or impossible. In a mapping, "exactly one" and "at least one" are told apart, also in branches of a condition |
+| **Schema Editor** | The type **one of several kinds**. What was there stays as the first kind, with its IDs and limits. Kinds are added, renamed, changed and removed in Properties. Two always stay. **Items can be null** for a list |
+| **Mapping Editor** | Each kind is a row, such as **(as string)**, with the mark `1/n` or `1+/n`. All ways of mapping work for it |
+| **JSON Schema, OpenAPI** | Import and export. `oneOf` stays `oneOf`, and `anyOf` stays `anyOf` |
+| **XSD** | Simple kinds are an `xs:union`. An object or a list as one of the kinds cannot be said in XSD: the export has a significant loss |
+| **Updated original** | Changes inside of a kind, new and removed kinds, names, the choice, and null are written into the right place |
+| **Versions** | A kind keeps its ID if it has the same name, or if it is the only one of its type. If two could be meant, nobody guesses |
+
+### The three words
+
+| `kind` | Meaning | Comes from |
+| --- | --- | --- |
+| `types` | The kinds can never be mixed up | A list of types in JSON Schema |
+| `oneOf` | Exactly one fits | `oneOf` |
+| `anyOf` | At least one fits | `anyOf`, `xs:union` |
+
+- They are never exchanged. If `types` has to become `anyOf` in an export, because a list of types cannot say all of it, the report says so.
+- Null is no kind. It is asked of the field, or of the entries of a list.
+
+### Alternatives that are objects
+
+| Alternatives | UDM |
+| --- | --- |
+| Objects with a field in common | One kind with all of their fields, so a shared field is mapped once. **Approximation:** which fields belong together is only kept where UDM has a rule for it |
+| Reusable definitions with nothing in common | One kind for each definition |
+| More than 20 without a common field, and not all of them reusable | Still blocked. One can be chosen in the report |
+
+### Changes in the original
+
+| Change | Result |
+| --- | --- |
+| Limits and fields of one kind; one more kind; one less; null; the choice between `oneOf` and `anyOf`; one kind becomes several, or the reverse | Written |
+| One more kind in a `oneOf`, and a message could fit it and another one | Conflict |
+| Removing a type from a list of types, and a rule that only the original has is about it | Conflict, with the way out to take that rule out |
+| A name for a type in a list of types; a list of types becomes `oneOf`; an object in a list of types | Refused. The original has no place for it |
+| Several alternatives of the original that are one kind in UDM | They stay. A change of what they have in common is refused, because nobody knows which one is meant |
+
+### Old imports
+
+- A new import has reading 4. The number of the reading, of the file with the links and of UDM are three different numbers.
+- Older imports are still read in the way of their time. New kinds, or null in a list, cannot be written into their originals. The export says why.
+
+### The effect on the same files
+
+| Group | Blocked definitions, before → now | Files that can be imported whole |
+| --- | --- | --- |
+| JSON Schema, messages | 86 → 14 | 61 → 67 of 71 |
+| JSON Schema, settings | 38 → 4 | 11 → 23 of 27 |
+| OpenAPI | 0 → 0 | 9 → 9 of 9 |
+| OpenAPI, generated | 2 → 2 | 34 → 34 of 35 |
+| XSD | 0 → 0 | 11 → 11 of 11 |
+| **All** | **126 → 20** | |
+
+What is still blocked: 11 definitions and 1 file that are missing, 3 files from the internet, 2 with too many alternatives, 2 lists with an object for each position, 1 that allows nothing.
+
+**This does not say that the imports are exact.** These are counted separately, with the new definitions in them:
+
+| In the reports of all files | Before → now |
+| --- | --- |
+| Approximations | 557 → 508 |
+| Significant losses | 620 → 622 |
+
+- There are 55 fewer approximations of `oneOf` and 6 fewer of a list of types, because the kinds are kept now.
+- There are 12 more of `anyOf`. They are in files where definitions were blocked before.
+
+**The Language Server Protocol:** all 27 definitions are there, before it were 13. Its report has 4 approximations and 1 significant loss. All of the approximations are alternatives that are one object now. The file is in `tests/samples/lsp`, with its license (MIT).
+
+### How it was tested
+
+| Test | Result |
+| --- | --- |
+| Test suite | 1,281 tests |
+| In the browser | 193 tests. The mapping of `tests/domain/union.ts` is written in the forms, with the mouse and with the keyboard. One schema has 60 kinds |
+| Changes of schemas from all three older versions, exported with that version and with this one: 5,219 in all | Nothing that was written before is refused now, and what is written has the same bytes. The one change that is written now and was refused before is from checkpoint 2 |
+| Frozen imports of all three older versions | The same as those versions wrote |
+| Export without changes, for every file that can be imported | Byte for byte the same |
+| Random schemas and changes with kinds | What is written gives the changed schema again when it is read, or no file is made. Messages are judged in the same way by an independent validator, or by `xmllint` for XSD |
+
+### What is left
+
+- Which fields belong to which object, when several objects are one kind. Rules by value are checkpoint 5.
+- A list with an object for each position is still blocked.
+- In the Schema Editor, a list that is written directly in a field, without a definition of its own, is still only changed in the file. An import never makes one.
+- A change in OpenAPI is not written into the original yet (phase D).
