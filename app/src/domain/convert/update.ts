@@ -4,7 +4,7 @@ import { decode, encode } from './bytes';
 import type { FormatId } from './adapter';
 import { changesSince, companionOf, elementsOf, idsOf, importedState, placesIn, UNMARKED, type Change, type Companion, type Decision } from './companion';
 import { readSchema } from './convert';
-import { around, mirrored, placeIn, resolved, undone, validDecisions, type Step } from './decide';
+import { around, mediaOf, mirrored, placeIn, resolved, undone, validDecisions, type Step } from './decide';
 import { references, SCHEMA_MAPS, visit } from './jsonDrafts';
 import { effects } from './jsonEffects';
 import { copyable, kept, plain as same } from './jsonKept';
@@ -27,7 +27,10 @@ import { compareVersions, withIds } from './versions';
 
 type File = { path: string; bytes: Uint8Array };
 /** The originals in the order of the companion file, with their places relative to each other. */
-export interface UpdateRequest { doc: UdmDocument; companion: Companion; files: File[] }
+export interface UpdateRequest {
+  doc: UdmDocument; companion: Companion; files: File[];
+  /** Only this change is asked about, with this answer for each other type of its content. By the place of the content. */ scope?: { id: string; media: Record<string, 'for-all' | 'only-here'> };
+}
 /** What can be decided. It was tried, and its result has passed all checks. */
 export interface Option {
   choice: Choice | 'undo'; rule: string; about: string; mirror?: 'fields' | 'all';
@@ -44,7 +47,10 @@ export interface Impact {
   /** They come from the same part too, but UDM says nothing else about them afterwards. */ stay: { id: string; at: string }[];
   /** What UDM does not show, and that changes too. It has to be acknowledged. */ usages: Usage[];
   /** The operations of the API that get the change, and what is certain for their callers. Never that they are compatible. */ api?: { uses: Used[]; unsure: string[]; callers: Callers };
+  /** Whose schema it is. */ owner?: { kind: 'schema' | 'part' | 'operation'; name?: string };
+  /** The content is written once for each of its types. The first one is the one that UDM has. For the others, it has to be said. */ media?: { of: Occurs; others: (Occurs & { about: string; choice: 'for-all' | 'only-here' })[] };
 }
+export interface Occurs { media: string; file: string; line?: number; uses: Used[] }
 /** "chosen": the import took this operation. */
 export type Used = ApiUse & { chosen: boolean };
 interface Why { text: string; file?: string; line?: number; also?: string[] }
@@ -80,7 +86,7 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
     answer.rows = answer.rows.map(r => r.state === 'updated' ? found.get(r.id) ?? r : r);
     got.reasons.forEach((v, k) => { if (!reasons.has(k)) reasons.set(k, v); });
   }
-  for (const row of refused()) {
+  for (const row of refused().filter(r => !request.scope || r.id === request.scope.id)) {
     if (late()) { answer.unfinished = true; break; }
     if (!changed.has(row.id)) continue;
     const options: Option[] = [], rest = new Set([...all].filter(id => id !== row.id && changed.has(id))), without = (ids: Set<string>) => ids.size ? undone(doc, companion, ids) : doc;
@@ -89,16 +95,17 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
     if (!alone) { for (const r of answer.rows) if (r.text === 'was added' && doc.definitions.some(d => d.id === r.id)) rest.delete(r.id); alone = without(rest); }
     const said = row.reasons.length;
     let last = '';
-    for (const way of reasons.get(row.id)?.flatMap(r => r.ways ?? []) ?? []) {
+    for (const question of reasons.get(row.id)?.flatMap(r => r.ways ?? []) ?? []) {
       if (!alone || late()) continue;
       // Without knowing everything that changes, nobody could agree to it.
-      if (way.shared?.unsure.length) { row.reasons = [...row.reasons, ...doubt(way.shared.unsure)]; continue; }
+      if (question.shared?.unsure.length) { row.reasons = [...row.reasons, ...doubt(question.shared.unsure)]; continue; }
       const own = validDecisions(companion, doc).filter(d => d.on === row.id && !rest.has(d.on)), files = first.names ?? [];
       let failed = '';
+      const aboutOf = (way: Way) => `${request.files.findIndex((_, i) => files[i] === way.place.file)}#${way.place.pointer}`;
       /** One answer, tried. It works, or it leads to the next question, or it is nothing. */
       const answered = async (way: Way, now: { alone: UdmDocument; doc: UdmDocument; companion: Companion }): Promise<Answered | undefined> => {
-        const about = `${request.files.findIndex((_, i) => files[i] === way.place.file)}#${way.place.pointer}`;
-        for (const mirror of way.choice === 'for-all' ? [undefined, 'fields', 'all'] as const : [undefined]) {
+        const about = aboutOf(way);
+        for (const mirror of way.choice === 'for-all' && way.rule !== 'media' ? [undefined, 'fields', 'all'] as const : [undefined]) {
           const done = resolved(now.alone, now.companion, row.id, { ...way, about, mirror });
           // Both states have to be possible: the one with all other changes gets the same ones.
           const whole = mirror && mirrored(now.doc, companion, row.id, mirror === 'all');
@@ -111,20 +118,27 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
         }
         return undefined;
       };
+      // Without a question about the API, the types of the content are the first question.
+      let way = question.rule === 'media' ? { ...question, choice: request.scope?.media[aboutOf(question)] ?? question.choice } : question;
       let at = await answered(way, { alone, doc, companion: { ...companion, decisions: own } });
+      if (!at && way.rule === 'media' && !request.scope) { way = { ...way, choice: 'only-here' }; at = await answered(way, { alone, doc, companion: { ...companion, decisions: own } }); }
       if (!at) { last = failed; continue; }
       const { step } = at, then: Step[] = [], parts = [way], further = at.further?.text;
       // "For everything" is one answer, also when several places of the original have to change for it. All of them are
       // followed to the end, because nobody could agree to consequences that are not known yet.
-      if (way.choice === 'for-all') {
+      if (way.choice === 'for-all' || way.rule === 'media') {
         let unsure: string[] = [];
         while (at?.further && !late() && then.length < MOST) {
-          const next: Way | undefined = at.further.ways.find(w => w.choice === 'for-all');
+          let next: Way | undefined = at.further.ways.find(w => w.choice === 'for-all');
           if (next?.shared?.unsure.length) { unsure = next.shared.unsure; break; }
           const was = at.further.text;
           failed = '';
-          const on: Answered | undefined = next && !parts.some(p => equal(p.place, next.place)) ? await answered(next, at.now) : undefined;
-          if (!on) { row.reasons = [...row.reasons, { text: `To change it for everything that uses it, another place has to change too, and this is not possible: ${failed || was}` }]; at = undefined; break; }
+          const fresh = next && !parts.some(p => p.rule === next!.rule && equal(p.place, next!.place)), asked = next?.rule === 'media' ? { ...next, choice: request.scope?.media[aboutOf(next)] ?? next.choice } : next;
+          let on: Answered | undefined = fresh ? await answered(asked!, at.now) : undefined;
+          next = asked;
+          // It may still be possible for the one type that UDM has.
+          if (!on && fresh && next!.rule === 'media' && !request.scope) { next = { ...next!, choice: 'only-here' }; on = await answered(next, at.now); }
+          if (!on) { row.reasons = [...row.reasons, { text: next?.rule === 'media' ? `This is not possible for ${mediaOf(aboutOf(next))}: ${failed || was}` : `To change it for everything that uses it, another place has to change too, and this is not possible: ${failed || was}` }]; at = undefined; break; }
           then.push(on.step); parts.push(next!); at = on;
         }
         if (unsure.length) { row.reasons = [...row.reasons, ...doubt(unsure)]; continue; }
@@ -132,16 +146,18 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
         if (at.further) { if (late()) answer.unfinished = true; else row.reasons = [...row.reasons, { text: `To change it for everything that uses it, more than ${MOST} places of the original would have to be decided` }]; continue; }
       }
       const { got } = at, follow = got.rows.filter(r => r.id !== row.id).map(({ id, at, text }) => ({ id, at, text })), pieces = got.files?.flatMap(f => f.hunks?.map(h => ({ path: f.path, ...h })) ?? []) ?? [];
-      const shared = parts.flatMap(p => p.shared ? [{ ...p.shared, file: p.place.file }] : []), moved = new Set([row.id, ...follow.map(f => f.id)]), holds = around(doc, moved);
-      const impact: Impact | undefined = way.choice !== 'for-all' ? undefined : {
+      const types = parts.filter(p => p.shared?.scope), occurs = (o: { media: string; at: At; line?: number; uses: ApiUse[] }): Occurs => ({ media: o.media, file: o.at.file, line: o.line, uses: used(o.uses, companion) }), uses = got.rows.find(r => r.id === row.id)?.uses ?? [];
+      const shared = parts.filter(p => p.choice === 'for-all').flatMap(p => p.shared ? [{ ...p.shared, file: p.place.file }] : []), moved = new Set([row.id, ...follow.map(f => f.id)]), holds = around(doc, moved);
+      const impact: Impact | undefined = way.choice !== 'for-all' && way.rule !== 'media' ? undefined : {
         source: shared.map(({ file, line }) => ({ file, line })), usages: [...new Map(shared.flatMap(x => x.usages).map(u => [`${u.file}#${u.pointer}`, u])).values()],
-        ...shared.some(x => x.api) && { api: { uses: used(shared.flatMap(x => x.api?.uses ?? []), companion), unsure: [...new Set(shared.flatMap(x => x.api?.unsure ?? []))], callers: callersOf(doc, companion, [row.id, ...follow.map(f => f.id)]) } },
+        owner: parts[0].shared?.owner, ...types.length && { media: { of: occurs(types[0].shared!.scope!.of), others: types.map(p => ({ ...occurs(p.shared!.scope!), about: aboutOf(p), choice: p.choice as 'for-all' | 'only-here' })) } },
+        ...shared.some(x => x.api) && { api: { uses: used([...shared.flatMap(x => x.api?.uses ?? []), ...uses], companion), unsure: [...new Set(shared.flatMap(x => x.api?.unsure ?? []))], callers: callersOf(doc, companion, [row.id, ...follow.map(f => f.id)]) } },
         stay: [...new Set(shared.flatMap(x => x.values))].filter(id => !moved.has(id) && !holds.has(id)).flatMap(id => { const at = placeIn(doc, id); return at === undefined ? [] : [{ id, at }]; }),
       };
       options.push({ ...step, ...then.length && { then }, ...impact && { impact }, follow, pieces: pieces.slice(0, 20), more: Math.max(0, pieces.length - 20), notes: [...got.rows.find(r => r.id === row.id)?.notes ?? [], ...!then.length && further !== undefined ? [`Another decision is needed after this one: ${further}`] : []] });
     }
     // Only what can really be written is asked. Otherwise somebody would agree to it for nothing.
-    if (row.state === 'confirm' && !options.some(o => o.choice === 'for-all')) {
+    if (row.state === 'confirm' && !options.some(o => o.impact)) {
       if (late()) answer.unfinished = true;
       else { row.state = 'unsupported'; if (row.reasons.length === said) row.reasons = [...row.reasons, { text: alone ? `Even if this is confirmed, it cannot be written${last ? `: ${last}` : ''}` : 'It cannot be tried without the other changes of this schema. Decide about them first, or take them back' }]; }
     }
@@ -212,7 +228,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   // ---- a copy for one use, before anything else ----
   let base = start;
   const copies: { ids: string; text: string }[] = [];
-  for (const d of decisions.filter(d => d.choice === 'only-here')) {
+  for (const d of decisions.filter(d => d.choice === 'only-here' && d.rule !== 'media')) {
     const copy = copied(base, placeOf(d.about, names), editor(base)), next = copy && await read(base.files.map((f, i) => i === names.indexOf(copy.file) ? { path: f.path, bytes: encode(copy.text, f.bytes) } : f));
     // The copy says the same. So UDM is the same, and everything else in the files too.
     if (!copy || !next || !equal(next.answer.conversion.result, base.answer.conversion.result) || !equal(valueAt(next.sources.placed.get(copy.file)!.parsed.value, copy.at), copy.value)) continue;
@@ -267,6 +283,12 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   }
   // What only the original knows is still there. UDM never knew it, so reading the result cannot tell.
   const nextApi = api && new ApiPlaces(again.sources), facts = keptIn(base, again.sources, plan, was, now, links, names, api);
+  // A type of content that was not chosen says the same as before, and one that was chosen says the same as the one of UDM.
+  if (api) {
+    const at = (s: Sources, p: At) => same(valueAt(s.placed.get(p.file)?.parsed.value, p.pointer)), names = new Set(plan.touched.map(t => api.occurrence(t.at)).map(o => o && `${o.file}#${o.pointer}`)), free = !rows.some(r => 'gone' in r && r.gone) && !now.some(n => n.name && was.some(w => w.id === n.id && w.name !== n.name));
+    for (const m of plan.media) if (m.how === 'too' ? at(again.sources, m.to) !== at(again.sources, m.from) : m.how === 'not' && free && at(again.sources, m.to) !== at(sources, m.to)) return wrong('a type of content is not as it was decided');
+    if (free) for (const o of api.occurrences.values()) if (o.role !== 'named' && !names.has(`${o.file}#${o.pointer}`) && at(again.sources, o) !== at(sources, o)) return wrong('a part of an operation is different that nobody wanted to change');
+  }
   // The operations, their parameters and their types of content are the same.
   if (api && !equal([...api.outline], [...nextApi!.outline])) return wrong('an operation is different');
   if (facts.lost.length) { const { at, key } = facts.lost[0]; return wrong(`"${key}" of ${at.file}${line(at) ? `, line ${line(at)}` : ''} is not there any more, or is different`); }
@@ -299,7 +321,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   if (rest.length) { rows = check(rows, rest); return answer(); }
   // What the import says about the result is what it said about the original. A new difference would be a loss that nobody planned.
   const said = (n: typeof again.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [first, next] = [base.answer, again.answer].map(x => said(x.conversion.notes));
-  for (const [code, list] of next) if (list.length > (first.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type' && !(plan.closes && code === 'closed')) { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
+  for (const [code, list] of next) if (list.length > (first.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type' && !(plan.closes && code === 'closed') && !(code === 'other-content' && plan.media.some(m => m.how !== 'too'))) { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
   return answer({ facts: facts.facts, files: made.map(({ path, bytes }, i) => { const w = plan.texts.get(names[i]), copy = base.files[i] !== files[i]; return { path, bytes, ...(w || copy) && { hunks: hunks(decode(files[i].bytes), { text: decode(bytes), edits: copy ? undefined : w?.edits }) } }; }) });
 }
 

@@ -6,7 +6,7 @@ import type { Used } from '../../domain/convert/update';
 const { uses, place } = defineProps<{ uses: Used[]; /** The path of an original in the project. */ place: (file: string) => string | undefined }>();
 const emit = defineEmits<{ show: [file: string, line?: number] }>(), id = useId();
 const PART: Record<string, string> = { path: 'path parameter', query: 'query parameter', header: 'header', cookie: 'cookie', form: 'form field' };
-const what = (u: Used) => [PART[u.part] ? `${PART[u.part]} ${u.name}` : u.part === 'request' ? 'request' : `response ${u.status}`, ...!PART[u.part] && u.name !== undefined ? [`header ${u.name}`] : [], ...u.media ? [u.media] : [], ...u.over ? [`over "${u.over}"`] : []].join(', ');
+const what = (u: Used) => [PART[u.part] ? `${PART[u.part]} ${u.name}` : u.part === 'request' ? 'request' : `response ${u.status}`, ...!PART[u.part] && u.name !== undefined ? [`header ${u.name}`] : [], ...u.media ? [u.media] : [], ...u.types && u.types.length > 1 ? [`one schema for ${u.types.join(', ')}`] : [], ...u.over ? [`over "${u.over}"`] : []].join(', ');
 const groups = computed(() => [{ title: 'In requests', all: uses.filter(u => u.part !== 'response' && u.part !== 'response header') }, { title: 'In responses', all: uses.filter(u => u.part === 'response' || u.part === 'response header') }].filter(g => g.all.length));
 const count = (n: number) => n.toLocaleString('en');
 </script>

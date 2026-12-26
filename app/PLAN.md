@@ -70,7 +70,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | UDM coverage, checkpoint 5 | Fields that depend on the value of another one, and "at least one of", in all layers | Done, see [what it has](./PLAN_6_DESIGN.md#15-what-checkpoint-5-has) |
 | UDM coverage, checkpoint 6 | *Read the original again* for older imports, and versions compared with all new parts | Done, see [what it has](./PLAN_6_DESIGN.md#16-what-checkpoint-6-has) |
 | UDM coverage, checkpoint 7 | Validation: real schemas, meaning, workflows, recovery, speed, older projects | Done, see [what it found](./PLAN_6_DESIGN.md#17-what-checkpoint-7-found). With it, checkpoints 0 to 7 are complete. What is left is in [the backlog](./PLAN_6_DESIGN.md#18-limits-and-backlog) |
-| Part 2, phase D | Changes in the original of an OpenAPI file | [Design](./PLAN_8_DESIGN.md) approved. D1, the foundation, is approved. D2, changes of named schemas in one file, is approved, see [what it has](./PLAN_8_DESIGN.md#17-what-checkpoint-d2-has) |
+| Part 2, phase D | Changes in the original of an OpenAPI file | [Design](./PLAN_8_DESIGN.md) approved. D1, the foundation, is approved. D2, changes of named schemas in one file, is approved, see [what it has](./PLAN_8_DESIGN.md#17-what-checkpoint-d2-has). D3, requests and responses, is built and waits for a review, see [what it has](./PLAN_8_DESIGN.md#18-what-checkpoint-d3-has) |
 | Part 2, phases E and F | XSD; newer versions and other formats | Designed. Each one waits for the review of the one before |
 
 How phase 2a works, to be judged with the examples:

@@ -90,7 +90,7 @@ function saveOriginal() {
 /** Where an original is in the project. The report has only its place relative to the others. */
 const inProject = (file: string) => link.value.state === 'connected' ? link.value.files[files.value.findIndex(f => f.path === file)]?.path : undefined;
 const showLine = (file: string, line?: number) => { const at = inProject(file); if (at !== undefined) session.showLine(at, line); };
-const labelOf = (c: Row, o: Option) => c.state === 'confirm' && o.choice === 'for-all' ? 'Look at the operations and confirm' : optionText(o);
+const labelOf = (c: Row, o: Option) => c.state === 'confirm' && o.impact ? o.impact.media ? 'Choose the types of the content and confirm' : 'Look at the operations and confirm' : optionText(o);
 /** The one whose consequences are shown. Nothing happens before "Apply". */
 const open = ref<string>(), heading = useTemplateRef('heading');
 let tried = '';
@@ -177,7 +177,7 @@ function save() {
                 <div v-if="c.options && !update.answer.value?.problem" class="options-of" role="group" :aria-label="`What can be done about ${c.at}`">
                   <button v-for="(o, k) in c.options" :key="k" class="bordered" :aria-expanded="open === `${g.state} ${i} ${k}`" @click="open = open === `${g.state} ${i} ${k}` ? undefined : `${g.state} ${i} ${k}`">{{ labelOf(c, o) }}…</button>
                 </div>
-                <template v-for="(o, k) in c.options" :key="k"><ChangeForAll v-if="o.impact && open === `${g.state} ${i} ${k}`" :path="doc.path" :companion="link.companion" :row="c" :option="o" :place="inProject" @apply="apply(c, o)" @cancel="open = undefined; back()" /><section v-else-if="open === `${g.state} ${i} ${k}`" class="would" :aria-label="`What this means: ${optionText(o)}`">
+                <template v-for="(o, k) in c.options" :key="k"><ChangeForAll v-if="o.impact && open === `${g.state} ${i} ${k}`" :path="doc.path" :companion="link.companion" :row="c" :option="o" :files="files" :place="inProject" @apply="apply(c, $event)" @cancel="open = undefined; back()" /><section v-else-if="open === `${g.state} ${i} ${k}`" class="would" :aria-label="`What this means: ${optionText(o)}`">
                   <p v-if="o.choice === 'undo'">{{ c.at }} becomes what it was in the import. Other changes stay.</p>
                   <template v-else>
                     <p v-for="n in o.notes" :key="n">{{ n }}<template v-if="!/[.…]$/.test(n)">.</template></p>

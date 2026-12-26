@@ -419,16 +419,18 @@ If there is something of the last kind, or a new error or warning, you confirm i
 
 #### Changes in an OpenAPI file
 
-Changes of the named schemas (`components/schemas`, or `definitions` in 2.0) are written into the file, for 2.0, 3.0 and 3.1, as JSON and YAML. All of the above is true here too. In addition:
+Changes of the named schemas (`components/schemas`, or `definitions` in 2.0), and of the schemas inside of requests and responses, are written into the file, for 2.0, 3.0 and 3.1, as JSON and YAML. All of the above is true here too. In addition:
 
 - **To confirm** means that the change can be written, and that operations of the API use what changes. **Look at the operations and confirm** shows all of them: method, address, request or response, status, type of content, and line. No file is made before you have confirmed it.
 - That every reference is right does not mean that callers still work. The application says that this is not known, and lists what can go wrong, for example *Calls without it can fail*. It never says that a change is compatible.
-- A description, an example or the name of a schema needs no confirmation. The report lists the operations.
+- A content can be there once for each type, such as JSON and XML. **Choose the types of the content and confirm** shows each of them with its line. For each other type, you say if it **changes too** or **stays as it is**. The type that was imported always changes. A type with other rules is never changed, and the report says so.
+- A shared response or request changes for all operations that use it. A change of one content never changes the same content in another operation or for another status.
+- A description, an example or the name of a schema needs no confirmation, except for the choice of types. The report lists the operations.
 - Some names are only a text, for example in a discriminator, a link or a callback. They are changed together with the field if this is certain. If not, the change is refused, and the report says in which line the name is.
 - Examples are not changed. The report says which ones show the old state.
 - What a version cannot say is refused, for example null in 2.0.
 
-**Not built yet:** changes of a request or a response without a named schema, of parameters and of headers, and any change in an API with several files. Paths and operations are never changed.
+**Not built yet:** changes of parameters and of headers, and any change in an API with several files. Paths and operations are never changed.
 
 **What cannot be written into an original JSON Schema**
 

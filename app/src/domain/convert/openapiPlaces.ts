@@ -82,6 +82,7 @@ export interface ApiUse {
   /** Such as: callback "done" of POST /orders. */ inside?: string;
   /** A shared part of the file on the way, such as "Problem". */ over?: string;
   /** The import takes this part, if its operation is chosen. */ taken: boolean;
+  /** In 2.0, one schema is for all types of content. These are the ones of the operation. */ types?: string[];
 }
 type Context = Omit<ApiUse, 'at' | 'line'>;
 const START: Context = { method: '', address: '', part: 'request', taken: false };
@@ -197,7 +198,7 @@ export class ApiPlaces {
   private operation(item: At, at: At, c: Context, way: string[]) {
     this.note(c);
     const old = this.version.draft === 2, o = object(this.value(at)), root = object(this.value({ file: this.sources.main, pointer: '' }));
-    const types = (k: 'consumes' | 'produces') => { const all = [o[k] ?? root[k]].flat().filter((x): x is string => typeof x === 'string'); return !all.length || usable(all).length > 0; };
+    const listed = (k: 'consumes' | 'produces') => [o[k] ?? root[k]].flat().filter((x): x is string => typeof x === 'string'), types = (k: 'consumes' | 'produces') => { const all = listed(k); return !all.length || usable(all).length > 0; }, said = (k: 'consumes' | 'produces') => listed(k).length ? { types: listed(k) } : {};
     // An operation can have its own form of a parameter that its path has. Then the other one says nothing here.
     const parameters = new Map<string, { at: At; c: Context }>();
     for (const from of [item, at]) for (const p of this.inside(from, from === at ? 'operation' : 'item')) if (p.kind === 'parameter') {
@@ -207,7 +208,7 @@ export class ApiPlaces {
     for (const [id, { at: p, c: over }] of parameters) {
       const v = object(this.value(p)), where = String(v.in), name = String(v.name);
       this.note(c, `, ${id}${v.required === true ? ', required' : ''}`);
-      if (old && where === 'body') { this.use(under(p, 'schema'), { ...over, part: 'request', taken: c.taken && types('consumes') }); continue; }
+      if (old && where === 'body') { this.use(under(p, 'schema'), { ...over, part: 'request', taken: c.taken && types('consumes'), ...said('consumes') }); continue; }
       const part = where === 'path' || where === 'query' || where === 'cookie' ? where : where === 'formData' ? 'form' : 'header', next: Context = { ...over, part, name, taken: c.taken && part !== 'cookie' && part !== 'form' && !(!old && part === 'header' && IGNORED_HEADER.test(name)) };
       if (old) this.use(p, next); else this.described(p, next);
     }
@@ -216,7 +217,7 @@ export class ApiPlaces {
       const real = this.real(r, { ...c, part: 'response', status });
       this.note(c, `, response ${status}`);
       if (!real) continue;
-      if (old) { const s = under(real.at, 'schema'); this.use(s, { ...real.c, taken: c.taken && types('produces') && object(this.value(s)).type !== 'file' }); } else this.content(real.at, real.c);
+      if (old) { const s = under(real.at, 'schema'); this.use(s, { ...real.c, ...said('produces'), taken: c.taken && types('produces') && object(this.value(s)).type !== 'file' }); } else this.content(real.at, real.c);
       this.headers(real.at, real.c);
     }
     if (!old) for (const name of Object.keys(object(o.callbacks))) {
@@ -312,6 +313,13 @@ export class ApiPlaces {
       for (const k of words) if (!means(k, draft)) says(`${label} does not have "${k}"`);
     });
     return [...found.values()];
+  }
+
+  /** Whose schema it is: a named one, one that a shared part of the file has, or one of a single operation. */
+  owner(p: At): { kind: 'schema' | 'part' | 'operation'; name?: string } {
+    const way = steps(p.pointer);
+    if (this.occurrence(p)?.role === 'named') return { kind: 'schema', name: way[steps(this.version.schemas).length] };
+    return way[0] === 'components' ? { kind: 'part', name: way[2] } : way[0] === 'responses' || way[0] === 'parameters' ? { kind: 'part', name: way[1] } : { kind: 'operation' };
   }
 
   /** The other types of the content that this place belongs to. */

@@ -219,4 +219,6 @@ export function placeIn(doc: Pick<UdmDocument, 'definitions'>, id: string): stri
   return path.length ? path.join(' / ') : undefined;
 }
 const sharedName = (about: string) => { const way = steps(about.slice(about.indexOf('#') + 1)); return ['$defs', 'definitions', 'properties'].includes(way.at(-2)!) ? `"${way.at(-1)}"` : 'the shared part'; };
-export const optionText = (o: { choice: string; rule: string; about: string }) => o.choice === 'take-out' ? `Take "${o.rule}" out of the original` : o.choice === 'for-all' ? `Change ${sharedName(o.about)} for everything that uses it` : o.choice === 'only-here' ? 'Give this use a copy of its own' : 'Undo this change';
+/** The type of content that a decision is about. */
+export const mediaOf = (about: string) => { const way = steps(about.slice(about.indexOf('#') + 1)); return way.at(-1) === 'schema' ? way.at(-2)! : 'another type'; };
+export const optionText = (o: { choice: string; rule: string; about: string }) => o.rule === 'media' ? o.choice === 'for-all' ? `Change ${mediaOf(o.about)} too` : `Leave ${mediaOf(o.about)} as it is` : o.rule === 'api' ? 'Change it for the operations that use it' : o.choice === 'take-out' ? `Take "${o.rule}" out of the original` : o.choice === 'for-all' ? `Change ${sharedName(o.about)} for everything that uses it` : o.choice === 'only-here' ? 'Give this use a copy of its own' : 'Undo this change';

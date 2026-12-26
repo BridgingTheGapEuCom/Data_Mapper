@@ -8,7 +8,7 @@ import { digitsOfStep, stepOfDigits } from './limits';
 import { toJson } from './pattern';
 import { isObject, step, steps, valueAt } from './read';
 import type { Owners } from './adapter';
-import { COMPONENT, operationsOf, type ApiUse } from './openapiPlaces';
+import { COMPONENT, operationsOf, type ApiUse, type Beside } from './openapiPlaces';
 import type { Sources } from './sources';
 import { JSON_SCHEMA, type Surround } from './surround';
 
@@ -22,7 +22,10 @@ export interface Reason { kind: 'conflict' | 'unsupported' | /** It can be writt
 export type Choice = 'take-out' | 'for-all' | 'only-here';
 export interface Way { choice: Choice; rule: string; place: At; /** For "for-all": what else gets what the place says. */ shared?: Shared }
 /** "values" are the things of UDM that come from the same place. */
-export interface Shared { values: string[]; line?: number; usages: Usage[]; unsure: string[]; /** The operations that it reaches, and why the list may not be complete. */ api?: { uses: ApiUse[]; unsure: string[] } }
+export interface Shared { values: string[]; line?: number; usages: Usage[]; unsure: string[]; /** The operations that it reaches, and why the list may not be complete. */ api?: { uses: ApiUse[]; unsure: string[] }; /** Whose schema it is. */ owner?: { kind: 'schema' | 'part' | 'operation'; name?: string };
+  /** For the rule "media": the content is described several times, and this is one of them. */ scope?: Scope }
+/** A content that is described once for each of its types. "of" is the one that the import took. */
+export interface Scope { of: { media: string; at: At; line?: number; uses: ApiUse[] }; media: string; at: At; line?: number; uses: ApiUse[] }
 class Refuse extends Error { constructor(readonly reason: Reason) { super(reason.text); } }
 const conflict = (text: string, place?: At, also?: string[], ways?: Way[]): never => { throw new Refuse({ kind: 'conflict', text, place, also, ways }); };
 const unsupported = (text: string, place?: At): never => { throw new Refuse({ kind: 'unsupported', text, place }); };
@@ -99,7 +102,7 @@ export function nearest(touched: { at: At; ids: string[] }[], { file, pointer }:
   const all = touched.filter(t => t.at.file === file), inside = all.filter(t => t.at.pointer === pointer || t.at.pointer.startsWith(`${pointer}/`)), around = all.filter(t => pointer.startsWith(`${t.at.pointer}/`)), deepest = Math.max(...around.map(t => t.at.pointer.length));
   return [...new Set((inside.length ? inside : around.filter(t => t.at.pointer.length === deepest)).flatMap(t => t.ids))];
 }
-export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[]; /** The operations of an API that use what was changed. */ uses: Map<string, ApiUse[]> }
+export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[]; /** The operations of an API that use what was changed. */ uses: Map<string, ApiUse[]>; /** The same content in another type: whether it changes too. "mixed": for some of the changes. */ media: { from: At; to: At; how: 'too' | 'not' | 'mixed' }[] }
 interface Input { sources: Sources; /** What is around the schemas. Without it, it is a JSON Schema. */ surround?: Surround; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** How the original was read. */ reading: number; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
 
 const AMOUNTS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'], TOTAL = 'JSON Schema cannot say how many digits a number has in all', TOO_SMALL = 'A step for so many digits after the point is too small for a number here';
@@ -1112,27 +1115,30 @@ export class Planner {
     for (const [value, works] of this.works) for (const w of works.values()) if (w.said() !== new Work(w.spot, w.was).said()) all.push({ value, w });
     // The same change of the same place, wanted by another field that comes from it, is agreed to with the first one.
     const agreed = new Map<string, Set<string>>();
-    if (this.surround.api) for (const { value, w } of all) if ([...w.why].some(id => this.input.decided?.(id, w.spot, 'shared') === 'for-all')) agreed.set(spotKey(w.spot), (agreed.get(spotKey(w.spot)) ?? new Set()).add(value));
+    // A copy is at the place of its reference. So what was decided there is about the copy, and the operations need a decision of their own.
+    const says = (id: string, at: At) => { const said = this.input.decided?.(id, at, 'shared'); return said === 'only-here' ? this.input.decided?.(id, at, 'api') : said; };
+    if (this.surround.api) for (const { value, w } of all) if ([...w.why].some(id => says(id, w.spot) === 'for-all')) agreed.set(spotKey(w.spot), (agreed.get(spotKey(w.spot)) ?? new Set()).add(value));
     for (const { value, w } of all) {
       const place = this.surround.api?.occurrence(w.spot);
-      if (this.surround.api && (place?.role !== 'named' || w.spot.file !== this.input.sources.main)) { for (const id of w.why) this.refuse(id, { kind: 'unsupported', text: w.spot.file !== this.input.sources.main ? 'It is described in another file too. Changing another file of an API is not possible yet' : 'It is described inside of an operation too. Changing this is not possible yet', place: w.spot }); continue; }
+      if (this.surround.api && (!['named', 'request', 'response'].includes(place?.role ?? '') || w.spot.file !== this.input.sources.main)) { for (const id of w.why) this.refuse(id, { kind: 'unsupported', text: w.spot.file !== this.input.sources.main ? 'It is described in another file too. Changing another file of an API is not possible yet' : 'It is described in a parameter or a header too. Changing this is not possible yet', place: w.spot }); continue; }
       const reached = this.surround.api?.reached(w.spot), touches = Boolean(reached?.uses.length) && !onlyRemarks(w);
       if (reached) for (const id of w.why) { meets(id, reached.uses); this.examples(id, w); }
-      const by = this.reach.usedOutside(w.spot), others = this.reach.shared(w.spot, value).filter(v => this.works.get(v)?.get(spotKey(w.spot))?.said() !== w.said() && this.there(v)), site0 = by !== undefined || others.length ? this.reach.site(value, w.spot) : undefined, site = site0 && this.surround.api && this.surround.api.occurrence({ file: site0.file, pointer: site0.at })?.role !== 'named' ? undefined : site0;
+      const by = this.reach.usedOutside(w.spot), others = this.reach.shared(w.spot, value).filter(v => this.works.get(v)?.get(spotKey(w.spot))?.said() !== w.said() && this.there(v)), site0 = by !== undefined || others.length ? this.reach.site(value, w.spot) : undefined, site = site0 && this.surround.api && !this.copyFits({ file: site0.file, pointer: site0.at }) ? undefined : site0;
       const all = by !== undefined || others.length || touches ? this.reach.usages(w.spot) : { usages: [], unsure: [] }, apart = [...new Set(all.usages.filter(u => u.why === 'apart').map(u => u.name))], names = apart.length ? apart : by !== undefined ? [by] : [], line = this.input.sources.placed.get(w.spot.file)?.parsed.line(w.spot.pointer);
-      const shared: Shared = { ...all, ...reached && { api: { uses: reached.uses, unsure: reached.unsure } }, line, values: [...new Set(this.reach.shared(w.spot, value).map(v => v.replace(/( item)+$/, '')))] };
+      const shared: Shared = { ...all, ...reached && { api: { uses: reached.uses, unsure: reached.unsure }, owner: this.surround.api!.owner(w.spot) }, line, values: [...new Set(this.reach.shared(w.spot, value).map(v => v.replace(/( item)+$/, '')))] };
       const ways: Way[] = [...others.some(v => this.works.get(v)?.has(spotKey(w.spot))) ? [] : [{ choice: 'for-all' as const, rule: 'shared', place: w.spot, shared }], ...site ? [{ choice: 'only-here' as const, rule: 'shared', place: { file: site.file, pointer: site.at } }] : []];
       for (const id of w.why) {
-        if ((by !== undefined || others.length || touches) && ways[0]?.choice === 'for-all' && this.input.decided?.(id, w.spot, 'shared') === 'for-all') { if (by !== undefined || others.length) this.note(id, `It is changed for everything that uses this place of the original${by !== undefined ? `: also for ${names.slice(0, 5).map(n => `"${n}"`).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}, which ${names.length === 1 ? 'was' : 'were'} not imported` : ''}`); continue; }
+        if ((by !== undefined || others.length || touches) && ways[0]?.choice === 'for-all' && says(id, w.spot) === 'for-all') { if (by !== undefined || others.length) this.note(id, `It is changed for everything that uses this place of the original${by !== undefined ? `: also for ${names.slice(0, 5).map(n => `"${n}"`).join(', ')}${names.length > 5 ? ` and ${names.length - 5} more` : ''}, which ${names.length === 1 ? 'was' : 'were'} not imported` : ''}`); continue; }
         if (by !== undefined) this.refuse(id, { kind: 'conflict', text: `The same place of the original is used by "${by}" too, which was not imported`, place: w.spot, also: names, ways });
         else if (others.length) this.refuse(id, { kind: 'conflict', text: `The same place of the original is used in ${count(others.length, 'other place')} too, which would change as well`, place: w.spot, also: others.map(this.nameOf), ways });
-        else if (touches && !this.reasons.has(id) && ![...agreed.get(spotKey(w.spot)) ?? []].some(v => v !== value)) this.refuse(id, { kind: 'confirm', text: `${count(operationsOf(reached!.uses), 'operation')} of the API ${operationsOf(reached!.uses) === 1 ? 'uses' : 'use'} it, so this changes what is sent there`, place: w.spot, ways });
+        else if (touches && !this.reasons.has(id) && ![...agreed.get(spotKey(w.spot)) ?? []].some(v => v !== value)) this.refuse(id, { kind: 'confirm', text: `${count(operationsOf(reached!.uses), 'operation')} of the API ${operationsOf(reached!.uses) === 1 ? 'uses' : 'use'} it, so this changes what is sent there`, place: w.spot, ways: this.input.decided?.(id, w.spot, 'shared') === 'only-here' ? [{ choice: 'for-all', rule: 'api', place: w.spot, shared }] : ways });
       }
     }
+    const media = this.media(all, meets);
     for (const r of this.renamed.filter(r => this.surround.defines(steps(r.pointer)))) { const id = this.at.get(spotKey(r))?.find(k => this.after.get(k)?.name); if (id) { this.loose(id, this.before.get(id)!.name!, r); if (this.surround.api) meets(id, this.surround.api.reached(r).uses); } }
     const names = new Map(this.input.now.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e.name] as const) : []));
     for (const d of this.input.was) if ('object' in d.type) for (const e of d.type.object.elements) if (names.has(e.id) && names.get(e.id) !== e.name) this.loose(e.id, e.name, this.input.links[e.id]?.[0]);
-    const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), taken: this.taken, emptied: this.emptied, cut: this.cuts.flatMap(c => c.ids), closes: this.closes, uses };
+    const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), taken: this.taken, emptied: this.emptied, cut: this.cuts.flatMap(c => c.ids), closes: this.closes, uses, ...media };
     if (this.reasons.size) return plan;
     const open = (file: string) => { const t = texts.get(file) ?? this.input.open(file); texts.set(file, t); return t; };
     this.names = new Map(this.renamed.map(x => [spotKey(x), x.name]));
@@ -1163,6 +1169,46 @@ export class Planner {
     }
     return plan;
   }
+  /** A copy for one use is possible here. If the content is written for several types, nobody could say which of them gets it. */
+  private copyFits(site: At) { const { api } = this.surround, role = api!.occurrence(site)?.role; return role === 'named' || ((role === 'request' || role === 'response') && !api!.beside(site).some(b => b.how === 'copy')); }
+
+  /** A content can be written once for each of its types. The import took one of them. Each of the others only changes if
+   *  this was decided for it, and then in exactly the same way. */
+  private media(all: { value: string; w: Work }[], meets: (id: string, uses: ApiUse[]) => void): Pick<Plan, 'media'> {
+    const { api } = this.surround, out: Pick<Plan, 'media'> = { media: [] };
+    if (!api) return out;
+    const lineOf = (p: At) => this.input.sources.placed.get(p.file)?.parsed.line(p.pointer), roots = Map.groupBy(all.filter(({ w }) => api.occurrence(w.spot)?.content), ({ w }) => spotKey(api.occurrence(w.spot)!));
+    for (const [, works] of roots) {
+      const root = api.occurrence(works[0].w.spot)!, from = { file: root.file, pointer: root.pointer }, there = (p: At) => p.file === from.file && (p.pointer === from.pointer || p.pointer.startsWith(`${from.pointer}/`)), ids = [...new Set(works.flatMap(({ w }) => [...w.why]))], others = api.beside(from), only = (at: At) => api.reached(at).uses.filter(u => spotKey(u.at) === spotKey(at));
+      for (const o of others.filter(o => o.how === 'different')) for (const id of ids) this.note(id, `The original has other rules for ${o.media}${lineOf(o.at) ? ` (line ${lineOf(o.at)})` : ''}. They were not changed`);
+      for (const o of others.filter(o => o.how === 'copy')) {
+        const said = new Map(ids.map(id => [id, this.input.decided?.(id, o.at, 'media')])), way = (): Way[] => [{ choice: 'for-all', rule: 'media', place: o.at, shared: { values: [], usages: [], unsure: [], line: lineOf(o.at), scope: this.scope(root.media!, from, o, only) } }];
+        const ask = (id: string, text: string) => { if (!this.reasons.has(id)) this.refuse(id, { kind: 'confirm', text, place: o.at, ways: way() }); };
+        for (const id of ids) if (said.get(id) === undefined) ask(id, `The original describes this content twice: for ${root.media} and for ${o.media}. It has to be decided whether ${o.media} changes too`);
+        if (ids.some(id => !['for-all', 'only-here'].includes(said.get(id) ?? '') || this.reasons.has(id))) continue;
+        // Two changes of one part are one text. It cannot be there for one of them only.
+        for (const { w } of works) { const [first, ...rest] = [...w.why]; for (const id of rest) if (said.get(id) !== said.get(first)) ask(id, `Another change is in the same part of the content, and it was decided in another way for ${o.media}. Both have to be decided in the same way`); }
+        if (ids.some(id => this.reasons.has(id))) continue;
+        const too = ids.filter(id => said.get(id) === 'for-all'), to = (p: At): At => ({ file: o.at.file, pointer: o.at.pointer + p.pointer.slice(from.pointer.length) });
+        out.media.push({ from, to: o.at, how: too.length === ids.length ? 'too' : too.length ? 'mixed' : 'not' });
+        for (const id of ids) this.note(id, too.includes(id) ? `It is changed for ${o.media} too` : `${o.media} stays as it was, so the original says something else for it now`);
+        if (!too.length) continue;
+        // What is not only a change inside of this one schema is not repeated.
+        if (this.texts.some(x => there(x.at)) || this.moves.some(m => (this.input.links[m.id] ?? []).some(there))) { for (const id of too) this.refuse(id, { kind: 'unsupported', text: `This kind of change can only be written for one type of the content, and not for ${o.media} too`, place: o.at }); continue; }
+        for (const { value, w } of works) if ([...w.why].some(id => too.includes(id))) {
+          const at = to(w.spot), copy = new Work(at, this.reach.value(at));
+          copy.entries.splice(0, copy.entries.length, ...w.entries.map(e => ({ ...e }))); w.maps.forEach((m, k) => copy.maps.set(k, m)); w.why.forEach(y => copy.why.add(y));
+          all.push({ value, w: copy });
+        }
+        for (const id of too) meets(id, only(o.at));
+        this.taken.push(...this.taken.filter(t => there(t.at)).map(t => ({ ...t, at: to(t.at) }))); this.emptied.push(...this.emptied.filter(there).map(to));
+        this.renamed.push(...this.renamed.filter(there).map(r => ({ ...to(r), name: r.name }))); this.cuts.push(...this.cuts.filter(c => there({ file: c.file, pointer: c.list })).map(c => ({ ...c, list: to({ file: c.file, pointer: c.list }).pointer })));
+      }
+    }
+    return out;
+  }
+  private scope(media: string, from: At, o: Beside, only: (at: At) => ApiUse[]): Scope { const line = (p: At) => this.input.sources.placed.get(p.file)?.parsed.line(p.pointer); return { of: { media, at: from, line: line(from), uses: only(from) }, media: o.media, at: o.at, line: line(o.at), uses: only(o.at) }; }
+
   /** It is still in UDM. */
   private there(value: string) { const id = value.replace(/( item)+$/, ''); return this.after.has(id) || this.fieldsNow.has(id); }
 

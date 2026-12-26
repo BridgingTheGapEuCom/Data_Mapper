@@ -1,8 +1,8 @@
 # Phase D: changes in the original of an OpenAPI file
 
-**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has) and [checkpoint D2](#17-what-checkpoint-d2-has) are approved. D3 is next.
+**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has) and [checkpoint D2](#17-what-checkpoint-d2-has) are approved. [Checkpoint D3](#18-what-checkpoint-d3-has) is built and waits for a review.
 
-**What works after D2:** changes of the named schemas of one OpenAPI file are written into it. Everything else is given out unchanged, or the application says why a change is not written.
+**What works after D3:** changes of the named schemas, and of the schemas inside of requests and responses, are written into one OpenAPI file. Everything else is given out unchanged, or the application says why a change is not written.
 
 Today, an OpenAPI file can be imported, and its original can be exported again without changes. A change in UDM cannot be written into it. Phase D adds this, in the way it works for JSON Schema.
 
@@ -23,6 +23,7 @@ Today, an OpenAPI file can be imported, and its original can be exported again w
 15. [Decisions](#15-decisions)
 16. [What checkpoint D1 has](#16-what-checkpoint-d1-has)
 17. [What checkpoint D2 has](#17-what-checkpoint-d2-has)
+18. [What checkpoint D3 has](#18-what-checkpoint-d3-has)
 
 ## 1. The proposal in short
 
@@ -501,3 +502,80 @@ In five very large files, the trial stopped at its time limit, so not all of the
 ### What D3 needs
 
 The list of operations and the confirmation are there. D3 has to build the question for a content that is written for several types: change one, or all of them. Today this is recognized and refused.
+
+## 18. What checkpoint D3 has
+
+Changes of schemas that are written into a request or a response, in one file, for 2.0, 3.0 and 3.1, as JSON and YAML.
+
+### Where
+
+| Place | 2.0 | 3.0 and 3.1 |
+| --- | --- | --- |
+| Request | The parameter with `in: body` | `requestBody` of an operation |
+| Response, for each status and for `default` | `responses` of an operation | `responses` of an operation |
+| Shared parts | `responses` | `components/responses`, `components/requestBodies` |
+
+Each place is its own. The same content in two operations, or for two statuses, is two places, and only the changed one is written. A schema inside of an operation that only refers to a named schema **is** this named schema.
+
+### Several types of content
+
+The import takes one type of a content, JSON first. What the others say decides what happens:
+
+| The other type | What happens |
+| --- | --- |
+| Refers to the same named schema | There is only one schema. It changes for all, and all types are in the list of operations. One type alone is not offered |
+| Has a copy that says the same | For each copy, you choose **Changes too** or **Stays as it is**. Nothing is chosen before. Each copy is shown with method, address, status, type and line |
+| Says something else | It is not changed. The report says so, with the line |
+
+- The type that the import took always changes. Otherwise the schema and the file would say different things.
+- After each choice, exactly this choice is tried and checked. The lines, the operations and the confirmation belong to it. Another choice has to be confirmed again.
+- The question is also asked for a description or an example.
+- If a choice is not possible, the reason is shown. Example: in YAML, both types can be one text (`&a` and `*a`). Then they change together or not at all.
+- In 2.0, one schema is for all types. They are shown beside the operation.
+
+The choice is a decision like the others, one for each copy, with the rule `media`. UDM, BMDL and the version of the file with the links did not change.
+
+### Shared parts
+
+- For a shared response, all of its operations are shown and change together. To change only one of them, it would need a content of its own in the original. The application says this, and does not do it.
+- A rule that comes from a named schema over `allOf` can be changed for all, or this use gets a copy of its own. The named schema does not change then. This is not offered while the content has copies for other types, because nobody could say which of them gets it.
+
+### What is still refused
+
+| Change | Reason |
+| --- | --- |
+| Taking the content of a request or a response out | It has to be done in the original |
+| Another name for such a content | The application made the name from the place |
+| Parameters and headers | D4 |
+| Any change in an API with several files | D5 |
+| One type alone, if the other one needs something that would be gone | The report names the reference |
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| Each kind of change, in four places, three versions, JSON and YAML, for one, two and three types | Written and valid, or refused with a reason. An independent validator accepts and refuses the right messages |
+| 150 random APIs for each version, with random choices | Only the chosen places are different |
+| 44 real files, without a change | All come back byte for byte |
+| 91 trial changes of requests and responses in them | 80 written, 11 are null in 2.0 and refused |
+| 30 files made from the real ones, with 337 contents written into the operations | 889 trials: 804 written, 85 refused |
+| 1,507 trial changes in JSON Schema, before and after | The same |
+| A file of 470 KB with three types | About 1 second for the question, 1 second for another choice, half a second after it |
+
+In these 30 files, all changes were written except null in 2.0 (85). No written file was invalid, and a comparison that does not know the application found no change in a wrong place. The real files themselves have no content with a copy for another type, so this part was tried only with the files made for it. In a few large files, the trial stopped at its time limit.
+
+### What was found and corrected
+
+- **A copy of its own was never offered if an operation uses the schema** (since D2). The confirmation of the operation took the place of the decision about the copy. Now both are kept.
+- **A confirmation could be ticked while another choice was still being tried**, and was then lost. The box waits for the result now.
+
+### Limits
+
+- Some copies for one use are not offered, because the fields would come in another order when the file is read again. This was so before, and is the same for JSON Schema.
+- For 2.0, the messages are checked as JSON Schema draft 4, on which it is built.
+- The messages of D3 were checked with one independent validator. For null of a reference, there were three (see D2).
+
+### What D4 and D5 need
+
+- **D4:** parameters and headers are recognized, and have their place, operation and line. What is missing is the writing for 2.0, where a parameter is its own schema, and for a parameter with `content`.
+- **D5:** the choice of types and the list of operations work inside of one file. For several files, the operations of all files have to be found first, and a copy could be in another file.

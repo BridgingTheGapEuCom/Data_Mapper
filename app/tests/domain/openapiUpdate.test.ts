@@ -53,8 +53,6 @@ describe.each(ALL)('why a change is not written, in %s', v => {
   const group = (u: Udm, kind: string) => u.object(u.named(`${kind === 'post' ? 'POST' : 'GET'} /o/{id} ${kind}`)).elements;
   const NO = (what: string) => `Changing ${what} in an OpenAPI file is not possible yet`;
   test.each<[string, (u: Udm) => void, string | RegExp]>([
-    ['the content of a request', u => { u.object(u.named('POST /o/{id} request')).elements[0].required = true; }, NO('the content of a request')],
-    ['the content of a response', u => { u.object(u.named('POST /o/{id} 200 response')).elements[0].required = true; }, NO('the content of a response')],
     ['a name that is not in the original', u => { u.named('POST /o/{id} 200 response').name = 'Done'; }, /The application made its name/],
     ['a query parameter', u => { group(u, 'query')[0].required = true; }, NO('a parameter')],
     ['a header of a response', u => { group(u, '200 headers')[0].description = 'New'; }, NO('a header')],
@@ -86,11 +84,7 @@ describe.each(ALL)('why a change is not written, in %s', v => {
 });
 
 describe('what is not certain', () => {
-  const twice = (a: Json, b: Json) => api('3.0', { '/o': { get: { responses: { 200: { description: 'x', content: { 'application/json': { schema: a }, 'application/xml': { schema: b } } } } } } }, { A: { type: 'object', properties: { id: text } } }), own = { type: 'object', properties: { id: text } }, field = (u: Udm) => { u.object(u.named('GET /o 200 response')).elements[0].name = 'key'; };
-  test('a content that is written twice is never changed in one of them without a word', async () => {
-    expect(await why(await open(twice(own, own)), field)).toEqual(['The original describes this content twice, for application/json and for application/xml. It has to be decided which of them changes, and this is not possible yet']);
-    expect(await why(await open(twice(own, { type: 'object' })), field)).toEqual(['Changing the content of a response in an OpenAPI file is not possible yet']);
-  });
+  const own = { type: 'object', properties: { id: text } };
   test('another file of the API', async () => {
     const i = (await imported([{ path: 'api.json', bytes: bytes(JSON.stringify(api('3.0', { '/o': { get: { responses: { 200: answer('3.0', { $ref: 'part.json#/A' }) } } } }))) }, { path: 'part.json', bytes: bytes(JSON.stringify({ A: own })) }]))!;
     expect(await why(i, u => { u.field('A/id').name = 'key'; })).toEqual(['It is in "part.json". Changing another file of an API is not possible yet']);

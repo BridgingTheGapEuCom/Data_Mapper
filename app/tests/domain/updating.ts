@@ -79,11 +79,15 @@ export async function update(i: Imported, change: (u: Udm) => void) {
 }
 
 /** The same, and everything that has to be confirmed because an API uses it is confirmed, one after the other. What was asked is kept. */
-export async function agreed(i: Imported, change: (u: Udm) => void, /** Shared parts change too. */ shared = false) {
+export async function agreed(i: Imported, change: (u: Udm) => void, /** Shared parts change too. */ shared = false,
+  /** For a content that is written once for each type: which of them change too. Without it, all of them. */ too?: (media: string) => boolean) {
   const first = await update(i, change), asked: UpdateAnswer['rows'] = [];
   let { answer } = first, now = { ...i, doc: first.udm.doc };
   for (let n = 0; n < 50; n++) {
-    const row = answer.rows.find(r => r.state === 'confirm' || (shared && r.options?.some(o => o.choice === 'for-all'))), option = row?.options?.find(o => o.choice === 'for-all'), next = row && option && resolved(now.doc, now.companion, row.id, option as Parameters<typeof resolved>[3]);
+    const row = answer.rows.find(r => r.state === 'confirm' || (shared && r.options?.some(o => o.choice === 'for-all')));
+    let option = row?.options?.find(o => o.impact);
+    if (row && too && option?.impact?.media) option = (await updateOriginal({ ...now, scope: { id: row.id, media: Object.fromEntries(option.impact.media.others.map(m => [m.about, too(m.media) ? 'for-all' as const : 'only-here' as const])) } })).rows.find(r => r.id === row.id)?.options?.find(o => o.impact);
+    const next = row && option && resolved(now.doc, now.companion, row.id, option as Parameters<typeof resolved>[3]);
     if (!row || !next) break;
     asked.push(row);
     now = { ...now, ...next };

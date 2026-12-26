@@ -111,6 +111,64 @@ test('a change in an OpenAPI file has to be confirmed after its operations were 
   expect(after.flatMap((l, n) => l === before[n] ? [] : [l.trim()])).toEqual(['- words', 'words:']);
 });
 
+const typed = () => { const own = { type: 'object', properties: { id: { type: 'string' }, note: { type: 'string' } } }, body = (types: string[]) => ({ description: 'x', content: Object.fromEntries(types.map(t => [t, { schema: own }])) }); return JSON.stringify({ openapi: '3.0.3', info: { title: 'T', version: '1' }, paths: { '/orders': { get: { responses: { 200: body(['application/json', 'application/xml', 'text/plain']), 404: body(['application/json']) } } } } }, null, 1); };
+test('a content that is there for several types: each one is decided with the keyboard, and the decision is still there after opening again', async ({ page }) => {
+  const before = typed();
+  await simple(page, { name: 'typed.json', mimeType: 'application/json', buffer: Buffer.from(before) });
+  await page.getByRole('treeitem', { name: /^GET \/orders 200 response\b/ }).first().press('ArrowRight');
+  await rename(page, 'id', 'key');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  const report = page.getByRole('region', { name: 'Report' }), would = report.getByRole('region', { name: 'What this means: change of the API' }), apply = would.getByRole('button', { name: 'Apply' }), xml = would.getByRole('group', { name: 'application/xml' }), plain = would.getByRole('group', { name: 'text/plain' });
+  await report.getByRole('button', { name: 'Choose the types of the content and confirm…' }).press('Enter');
+  await expect(would.getByRole('heading', { name: 'Types of this content in the original: 3' })).toBeVisible();
+  await expect(would).toContainText(/This schema shows application\/json \(.*, line \d+\), so this one always changes/);
+  await expect(xml).toContainText(/line \d+: GET \/orders, response 200/);
+  // Nothing is chosen by the application.
+  for (const g of [xml, plain]) for (const n of ['Changes too', 'Stays as it is']) await expect(g.getByRole('radio', { name: n })).not.toBeChecked();
+  await expect(would).toContainText('Decide about each type of the content first');
+  await expect(apply).toBeDisabled();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await xml.getByRole('radio', { name: 'Changes too' }).press('Space');
+  await expect(apply).toBeDisabled();
+  await plain.getByRole('radio', { name: 'Changes too' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(plain.getByRole('radio', { name: 'Stays as it is' })).toBeChecked();
+  // What was confirmed is exactly this choice.
+  const box = would.getByRole('checkbox', { name: 'I have seen that this changes the API for 1 operation, for application/json, application/xml' });
+  await expect(box).toBeVisible();
+  await expect(would.getByRole('list', { name: 'In responses: 2' }).getByRole('listitem')).toHaveCount(2);
+  await expect(box).toBeEnabled();
+  await box.press('Space');
+  await expect(box).toBeChecked();
+  await expect(apply).toBeEnabled();
+  // Another choice, and it has to be confirmed again.
+  await xml.getByRole('radio', { name: 'Changes too' }).focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(would.getByRole('checkbox', { name: 'I have seen that this changes the API for 1 operation, for application/json', exact: true })).not.toBeChecked();
+  await expect(apply).toBeDisabled();
+  await page.keyboard.press('ArrowUp');
+  await expect(box).not.toBeChecked();
+  await expect(box).toBeEnabled();
+  await box.press('Space');
+  await expect(box).toBeChecked();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await apply.press('Enter');
+  await expect(save(page)).toBeEnabled();
+  const kinds = (t: string) => { const c = JSON.parse(t).paths['/orders'].get.responses; return [...Object.values<{ schema: { properties: object } }>(c[200].content), c[404].content['application/json']].map(x => Object.keys(x.schema.properties)[0]); };
+  expect(kinds((await saved(page)).bytes.toString('utf8'))).toEqual(['key', 'key', 'id', 'id']);
+  await expect(report).toContainText('Change application/xml too');
+  await expect(report).toContainText('Leave text/plain as it is');
+  await page.getByRole('button', { name: /^Save \d files$/ }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  await page.reload();
+  await page.getByRole('button', { name: 'Open folder' }).click();
+  await page.getByRole('tab', { name: /^typed\b/ }).first().click();
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  await expect(save(page)).toBeEnabled();
+  expect(kinds((await saved(page)).bytes.toString('utf8'))).toEqual(['key', 'key', 'id', 'id']);
+});
+
 test('a change in an API that is not possible yet is refused with the line, and without it the file comes back byte for byte', async ({ page }) => {
   const api = path.resolve(import.meta.dirname, '../fixtures/openapi-2.0/petstore-expanded.yaml');
   await simple(page, api);
