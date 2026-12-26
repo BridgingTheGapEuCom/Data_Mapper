@@ -23,6 +23,8 @@ export interface Note extends Place {
   /** The result accepts or forbids other messages than the source, or a protection is lost. */
   significant: boolean;
   alternatives?: Alternatives;
+  /** The property of the source that it is about. */ key?: string;
+  /** For what is said once for a whole file: each place in it. */ each?: Place[];
 }
 
 /** There is a result only if nothing is blocking. What is preserved is counted. */
@@ -47,7 +49,7 @@ export class Look {
   skip(...keys: string[]) { keys.forEach(k => this.open.delete(k)); }
   /** The result says something else, or nothing. */
   note(key: string, outcome: 'approximated' | 'lost', code: string, text: string, significant: boolean) {
-    if (this.open.delete(key)) this.report.note({ outcome, code, text, significant, ...this.place });
+    if (this.open.delete(key)) this.report.note({ outcome, code, text, significant, key, ...this.place });
   }
   rest() { return [...this.open]; }
 }

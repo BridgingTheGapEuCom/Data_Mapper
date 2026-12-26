@@ -1,5 +1,6 @@
 import type { ExportRequest, ImportAnswer, ImportRequest } from '../domain/convert/convert';
 import { LIMITS, type Conversion } from '../domain/convert/report';
+import type { OriginalFacts } from '../domain/convert/onlyOriginal';
 import type { RereadAnswer, RereadRequest } from '../domain/convert/reread';
 import type { UpdateAnswer, UpdateRequest } from '../domain/convert/update';
 import type { Request } from './convert.worker';
@@ -23,5 +24,7 @@ export const convert = {
   importSchema: (r: ImportRequest) => run<ImportAnswer>({ import: r }),
   updateOriginal: (r: UpdateRequest) => run<UpdateAnswer>({ update: r }),
   readAgain: (r: RereadRequest) => run<RereadAnswer>({ again: r }),
+  /** What only the originals say, for each field and definition. */
+  originalFacts: (r: UpdateRequest) => run<OriginalFacts>({ facts: r }),
   exportSchema: (r: ExportRequest) => run<Conversion<string>>({ export: r }),
 };

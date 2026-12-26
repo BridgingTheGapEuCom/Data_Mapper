@@ -1520,7 +1520,7 @@ The causes of the rest: free names (36 files), several kinds (35, of them 28 wit
 
 ### Phase C, the design
 
-**Not built. It waits for a decision**, because the companion file gets something new. UDM and BMDL do not change.
+**Step C1 is built**, see [what it has](./PLAN_7_DESIGN.md#1-phase-c-part-1-for-reading). Steps C2 and C3 are not. This design is older than the newest parts of UDM: `uniqueItems`, `format` and most cases of `multipleOf` are in UDM now. The [newer assessment](./PLAN_7_DESIGN.md#2-phase-c-part-2-which-of-it-can-be-changed) says what is left. C2 waits for a decision, because the companion file gets something new. UDM and BMDL do not change.
 
 **The goal.** Properties shows what the original says about a field and UDM cannot. The few values that are safe can be changed there. They go the same way as a change in UDM: planned, checked, a conflict if a rule stands against them. There is no second way to write a file.
 

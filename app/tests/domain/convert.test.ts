@@ -46,8 +46,8 @@ describe('the report', () => {
     look.take('a'); look.skip('b'); look.note('c', 'approximated', 'rule', 'c is different', false);
     const c = report.finish('done');
     expect(c).toEqual({ result: 'done', preserved: 1, notes: [
-      { outcome: 'approximated', code: 'rule', text: 'c is different', significant: false, at: 'here' },
-      { outcome: 'lost', code: 'not-understood', text: 'no d', significant: true, at: 'here' }] });
+      { outcome: 'approximated', code: 'rule', text: 'c is different', significant: false, key: 'c', at: 'here' },
+      { outcome: 'lost', code: 'not-understood', text: 'no d', significant: true, key: 'd', at: 'here' }] });
     expect(significant(c)).toHaveLength(1);
   });
   test('a blocking note takes the result away, and is not something to confirm', () => {

@@ -12,15 +12,16 @@ import type { SchemaUser } from '../../domain/schemaUse';
 import type { Change, SchemaEditor } from '../../domain/schemaEdit';
 import DecisionList from '../convert/DecisionList.vue';
 import { older } from '../../domain/convert/reread';
-import { changesText, type Original } from '../convert/original';
+import { changesText, type Original, type Said } from '../convert/original';
 import Icon from '../Icon.vue';
 import PropertiesFrame from '../properties/PropertiesFrame.vue';
+import OnlyOriginal from './OnlyOriginal.vue';
 import PropertyInput, { type Input, type Option } from '../properties/PropertyInput.vue';
 import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
-const { model, editor, selected, findings, names, path, copies, users, change, origin } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined>; /** The files that the schema was imported from. */ originals: { path: string; there: boolean }[]; origin: Original }>();
+const { model, editor, selected, findings, names, path, copies, users, change, origin, said } = defineProps<{ model: SchemaModel; editor: SchemaEditor; selected?: string; findings: Finding[]; names: Map<string, string>; path: string; copies: string[]; /** What uses the selected field or definition outside of this schema. */ users: SchemaUser[]; /** Makes a change; returns what is wrong, if it cannot be made. */ change: (c: Change) => Promise<string | undefined>; /** The files that the schema was imported from. */ originals: { path: string; there: boolean }[]; /** What only the original says. */ said: Said; origin: Original }>();
 /** "definition" shows a definition; "place" shows a field, or a definition that uses another one. */
-const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string]; export: []; newer: []; compare: []; connect: []; again: []; kind: [definition: string] }>();
+const emit = defineEmits<{ definition: [id: string]; place: [id: string]; user: [user: SchemaUser]; remove: []; close: []; original: [path: string, line?: number]; export: []; newer: []; compare: []; connect: []; again: []; kind: [definition: string] }>();
 
 interface Line { label: string; text: string; definition?: Definition; quiet?: boolean; input?: Input }
 interface Section { title: string; note?: string; definition?: Definition; lines: Line[]; uses?: Use[]; /** The kinds of a value of several kinds. */ kinds?: { id: string; name: string; text: string }[]; /** The definition that can get one more. */ more?: string }
@@ -440,6 +441,7 @@ const about = computed((): Line[] => {
         </details>
         <p v-else-if="s.uses" class="muted">No other definition uses it.</p>
       </section>
+      <OnlyOriginal v-if="originals.length" :model :item :origin :said @definition="emit('definition', $event)" @place="emit('place', $event)" @original="(path, line) => emit('original', path, line)" @connect="emit('connect')" />
       <section v-if="item" aria-label="Used by">
         <details v-if="usedBy.length" open>
           <summary><Icon name="chevron" />{{ usedByText }}</summary>

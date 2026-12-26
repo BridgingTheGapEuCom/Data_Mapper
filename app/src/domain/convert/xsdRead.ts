@@ -50,7 +50,7 @@ export class XsdReader {
   /** What is looked at again was reported the first time. */
   private readonly again = new Report(k => k);
   /** The files that say in which order elements have to be. */
-  private readonly ordered = new Set<string>();
+  private readonly ordered = new Map<string, Place[]>();
   private readonly following: unknown[] = [];
   private readonly defaults: { element: Element; raw: string; place: Place; node: Node }[] = [];
   private readonly members = new Map<Component, Component[]>();
@@ -73,7 +73,7 @@ export class XsdReader {
       const { definition: d, place, make } = x, name = d.name!;
       this.report.attempt(place, () => { d.type = make({ label: name, path: step(name), holder: d.id, udm: place.udm, depth: 0 }); });
     }
-    for (const place of this.ordered) this.report.note({ outcome: 'lost', code: 'order', text: 'UDM does not say in which order elements have to be. This file does.', significant: true, at: fileName(place), external: { file: place, pointer: '' } });
+    for (const [place, each] of this.ordered) this.report.note({ outcome: 'lost', code: 'order', text: 'UDM does not say in which order elements have to be. This file does.', significant: true, at: fileName(place), external: { file: place, pointer: '' }, each });
     this.checkDefaults();
     return this.definitions;
   }
@@ -511,7 +511,7 @@ export class XsdReader {
       return this.either(left.map(x => this.group(x, f, w)), n, f, w, titles, key);
     }
     const g = this.join(each.map(x => this.group(x, f, w)), n, f, w);
-    if (isXs(n, 'sequence') && each.length > 1) this.ordered.add(f.place);
+    if (isXs(n, 'sequence') && each.length > 1) this.ordered.set(f.place, [...this.ordered.get(f.place) ?? [], this.at(n, f, w)]);
     return g;
   }
   private instead(head: Component, all = new Set<Component>()): Component[] { for (const m of this.members.get(head) ?? []) if (!all.has(m) && m !== head) { all.add(m); this.instead(m, all); } return [...all]; }

@@ -94,7 +94,7 @@ export class Reader {
   private readonly names = new Set<string>();
   private readonly working = new Map<string, Working>();
   private readonly open: { target: Target; definition: Definition; /** For an object that no schema describes as a whole. */ make?: (where: Where) => Type }[] = [];
-  private readonly closed = new Map<string, number>();
+  private readonly closed = new Map<string, Place[]>();
   /** Rules that need all definitions. */
   private readonly later: (() => void)[] = [];
   /** What each "discriminator" says about, until it is known if a rule says it too. */
@@ -153,7 +153,7 @@ export class Reader {
         if (s.nullable !== s.any) lost('type-null', `${s.nullable ? 'It can be null.' : 'It cannot be null.'} ${top ? 'UDM can only say this about a field that uses it.' : 'Each field that uses it says so instead.'}`, top);
       });
     }
-    for (const [place, n] of this.closed) this.report.note({ outcome: 'lost', code: 'closed', text: `UDM cannot say that an object has no other fields. This file says it ${n === 1 ? 'once' : `${n} times`}.`, significant: true, at: fileName(place), external: { file: place, pointer: '' } });
+    for (const [place, each] of this.closed) { const n = each.length; this.report.note({ outcome: 'lost', code: 'closed', text: `UDM cannot say that an object has no other fields. This file says it ${n === 1 ? 'once' : `${n} times`}.`, significant: true, at: fileName(place), external: { file: place, pointer: '' }, each }); }
     this.later.forEach(f => f());
     this.tags.forEach(t => t.say());
     this.circles();
@@ -832,7 +832,7 @@ export class Reader {
       for (const k of ['additionalProperties', 'unevaluatedProperties']) if (k in schema) {
         const v = schema[k];
         if (v === true || (isObject(v) && !Object.keys(v).length)) look.take(k);
-        else if (v === false) { look.skip(k); this.closed.set(part.place, (this.closed.get(part.place) ?? 0) + 1); }
+        else if (v === false) { look.skip(k); this.close(look, k); }
         else if (this.reading > 2) this.rest(f, look, schema, part, k);
         else look.note(k, 'lost', 'free-keys', 'It can have fields with any name. This schema is read as it was imported, and then UDM had only fields with a fixed name.', true);
       }
@@ -848,11 +848,13 @@ export class Reader {
       look.skip('propertyNames');
       if (schema.propertyNames !== true && !(isObject(schema.propertyNames) && !Object.keys(schema.propertyNames).length)) {
         f.names = { schema: schema.propertyNames, place: part.place, pointer: `${part.pointer}/propertyNames`, way: part.way };
-        this.closed.set(part.place, (this.closed.get(part.place) ?? 0) + 1);
+        this.close(look, 'propertyNames');
       }
     }
     return f;
   }
+  /** No other fields can be there. This is said once for each file. */
+  private close(look: Look, key: string) { const { file, pointer } = look.place.external!; this.closed.set(file!, [...this.closed.get(file!) ?? [], { ...look.place, external: { file, pointer: pointer + step(key) } }]); }
   private dynamic(f: Fields, d: Dynamic) { if (!f.dynamic.some(x => x.part.place === d.part.place && x.part.pointer === d.part.pointer)) f.dynamic.push(d); }
   private patterns(f: Fields, look: Look, schema: Record<string, unknown>, part: Part, note: (o: 'approximated' | 'lost', code: string, text: string, significant?: boolean) => void) {
     if (!isObject(schema.patternProperties)) throw new Blocked('not-a-schema', '"patternProperties" is not an object');

@@ -342,6 +342,9 @@ export function createSession(platform: Platform) {
   }
   /** A finding to show in a document, chosen in the list of problems. */
   const wanted = shallowRef<{ doc: string; finding: Finding; /** The key of a field to show, when it is known. */ field?: string }>();
+  /** A line of a file to show, when it is opened from somewhere that talks about it. */
+  const wantedLine = shallowRef<{ path: string; line: number }>();
+  function showLine(path: string, line?: number) { wantedLine.value = line === undefined ? undefined : { path, line }; openDoc('payload', path); }
   /** Opens a schema and shows one of its definitions or fields. "field" is the way to a field, when it is in several places. */
   function openDefinition(path: string, id: string, field?: string) {
     openDoc('schema', path);
@@ -383,7 +386,7 @@ export function createSession(platform: Platform) {
   }
 
   return {
-    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, create, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, openDefinition, showUser, showPart, partsFilledBy, titleOf, resultOf,
+    platform, layout, folder, project, docs, status, question, told, ask, apply, applyFile, undo, redo, nextUndo, nextRedo, unsaved, saveAll, pathsOf, view, openDoc, create, closeDoc, reload, close, unitOf, schemaOf, mappingOf, workspaceOf, relationsOfDoc, namesOf, filledOf, usesOf, wanted, wantedLine, showLine, openDefinition, showUser, showPart, partsFilledBy, titleOf, resultOf,
     active,
     open: (what: string, get: () => Promise<ProjectFolder | undefined>) => attempt(what, async () => use(await get())),
     startsWithExamples: () => load<{ examples?: boolean }>('btg:last', {}).examples === true,

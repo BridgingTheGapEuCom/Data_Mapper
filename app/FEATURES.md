@@ -336,6 +336,20 @@ An import also writes a file `….source.json` beside the schema. It says where 
 - If the file is missing, or if an original was changed, everything else still works. The reason is shown, and the checker has a warning.
 - **Connect with the original** is there for a schema without this file, such as one from before. It makes the import again and compares. Fields with the same name in the same place are connected. For the others, **Comes from…** says it. The schema itself stays as it is.
 
+### What only the original says
+
+Some rules of an original have no place in UDM, such as "no other fields are allowed". The original keeps them. **Properties** shows them for the selected field or definition, in the section **Only in the original**. It is closed at first, and stays open or closed while you go from field to field.
+
+- Each entry says what it is, what it means, and whether it decides which messages are valid.
+- The link opens the original and marks the line.
+- Nothing in this section can be changed.
+- A word that is not part of the standard is named, but not explained. Nobody but its author knows what it means.
+- Examples, defaults, comments and other values that can be data are not shown here. Only the original has them.
+- If the original says something once for several places, the other places are named too.
+- What belongs to a reusable definition is shown at the definition. A field that uses it has a link.
+- **About this schema** has what is about the whole file, and what was said about fields that are gone.
+- Without the original, or if it was changed, the section says that this is not known.
+
 ### Read the original again
 
 The application understands more of a JSON Schema or OpenAPI file, or of an XSD, than earlier versions did. A schema that an earlier version imported stays as it is until you choose **Read the original again**, in **About this schema** or in the export. It opens a tab and changes nothing before **Apply**.

@@ -58,7 +58,9 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | Import and export, part 2 | **Updated original:** an imported schema is exported in its own format, by small changes in the text of the original. See [part 2 of the design](./PLAN_5_DESIGN.md#part-2-keeping-the-original) | Built for JSON Schema, as JSON or YAML |
 | Part 2, phase A | Companion file, imported state, links, finding changes, export without changes | Built and approved, see [what it has](./PLAN_5_DESIGN.md#what-phase-a-has) |
 | Part 2, phase B | JSON Schema: changes in UDM are written into the original, decided, or refused with a reason | Built and approved, see [what it has](./PLAN_5_DESIGN.md#what-phase-b-has) |
-| Part 2, phase C | What only the original says, in Properties. A few values can be changed there | Design. Not started, see [the design](./PLAN_5_DESIGN.md#phase-c-the-design) |
+| Part 2, phase C, part 1 | What only the original says, in Properties, for reading | Done, see [what it has](./PLAN_7_DESIGN.md#1-phase-c-part-1-for-reading) |
+| Part 2, phase C, part 2 | A few of these values can be changed | Assessment approved. Not started: it needs [numbers about real edits](./PLAN_7_DESIGN.md#decided) first, see [the candidates](./PLAN_7_DESIGN.md#2-phase-c-part-2-which-of-it-can-be-changed) |
+| Shared definitions | Changing one for all uses, or for one | Assessment approved, with the order of the steps. Not started, see [the three ways](./PLAN_7_DESIGN.md#3-changing-a-shared-definition) |
 | UDM coverage, checkpoint 0 | What UDM cannot say, measured with 153 real schemas, and what to add | Done, see [the assessment](./PLAN_6_DESIGN.md) |
 | UDM coverage, checkpoint 1 | Repairs of the converters and the checker, without a change of UDM | Done, see [what it has](./PLAN_6_DESIGN.md#11-what-checkpoint-1-has) |
 | UDM coverage, checkpoint 2 | Objects with free names: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#12-what-checkpoint-2-has) |

@@ -1093,8 +1093,10 @@ The work on the coverage of UDM ends here. Nothing in this list is started.
 | --- | --- | --- |
 | **OpenAPI: changes in the original** | Exported only without changes | Phase D |
 | **XSD: changes in the original** | Exported only without changes | Phase E. The order of elements, namespaces and types that extend others need decisions of their own |
-| **What only the original says** | The originals keep it, and the report names it. 422 important losses in the 153 files | Phase C shows it, then a few selected values can be changed |
-| **Shared definitions** | A change in a place that something else uses too is refused. This is the reason for about 330 of 570 refused changes | [A design first](#before-shared-definitions-are-changed) |
+| **What only the original says** | The originals keep it, and the report names it. 422 important losses in the 153 files. **Properties** shows it since [phase C, part 1](./PLAN_7_DESIGN.md#1-phase-c-part-1-for-reading) | [Numbers about real edits](./PLAN_7_DESIGN.md#decided), then a decision about changing `additionalProperties` |
+| **A sign in the tree** | A field has to be selected to see what only its original says | A sign at a field or definition with such information, and a clearer one if it affects which messages are valid. Not only by colour, and with a text for a screen reader. If the original is missing or was changed, the sign says "not known", and never "nothing". An unknown word is never shown as a rule |
+| **Shared definitions** | A change in a place that something else uses too is refused. This is the reason for about 330 of 570 refused changes | [The assessment](./PLAN_7_DESIGN.md#3-changing-a-shared-definition) is approved. First *Change for all uses*, then *Specialize this use*. Each one needs its own approval |
+| **Null in nested alternatives** | If null fits more than one alternative of a "oneOf", the original forbids it, and UDM says that it can be null. The report says so. Where it is not certain, it says that too: 13 notes in the 153 files are more careful than they would have to be | No plan. An exact answer would need a new way of reading, and older imports would then differ |
 | **Lists where each position has its own type** | Blocked, 2 definitions in the 153 files | No plan. UDM has no such list |
 | **Schemas that allow nothing, or only null** | Blocked, with the reason | No plan. There is nothing to map |
 | **Files that are not complete** | 15 definitions: 11 name something that is not in the file, 1 needs a missing file, 3 need an address on the internet | The missing files. This is no limit of UDM. Nothing is downloaded |
@@ -1116,6 +1118,8 @@ A recommendation. Each step waits for its approval.
 | **5. Phase E** | Changes in the original of XSD, after a design of its own | The same, with `xmllint` |
 
 ### Before shared definitions are changed
+
+This is done, see [the assessment](./PLAN_7_DESIGN.md#3-changing-a-shared-definition).
 
 A short design has to compare three ways, with real examples from the 153 files:
 

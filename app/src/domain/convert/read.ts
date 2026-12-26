@@ -46,12 +46,18 @@ function json(text: string): Parsed {
     onLiteralValue: (value, offset, length, _line, _character, path) => { if (typeof value === 'number' && length > 15) { const t = text.slice(offset, offset + length); if (inexactly(t, value)) inexact.set(path().map(step).join(''), t); } },
     onError: (code, _offset, _length, line) => { throw new Blocked('not-readable', `This is not valid JSON: ${printParseErrorCode(code)} in line ${line + 1}`); },
   }, { disallowComments: true });
-  let tree: ReturnType<typeof parseTree>;
+  let tree: ReturnType<typeof parseTree>, starts: number[] | undefined;
+  const lineAt = (offset: number) => {
+    starts ??= [0, ...Array.from(text.matchAll(/\n/g), m => m.index + 1)];
+    let a = 0, b = starts.length - 1;
+    while (a < b) { const m = Math.ceil((a + b) / 2); if (starts[m] <= offset) a = m; else b = m - 1; }
+    return a + 1;
+  };
   return { value: JSON.parse(text), inexact, line: p => {
     tree ??= parseTree(text);
     let node = tree;
     for (const s of steps(p)) node = node && findNodeAtLocation(node, [node.type === 'array' ? Number(s) : s]);
-    return node && text.slice(0, node.offset).split('\n').length;
+    return node && lineAt(node.offset);
   } };
 }
 

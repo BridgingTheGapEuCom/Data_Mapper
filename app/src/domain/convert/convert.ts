@@ -52,7 +52,7 @@ function identify(definitions: Definition[], notes: Note[], used: string[], oper
   };
   for (const d of definitions) { free(d.id); allParts(d.type).forEach(e => free(e.id)); }
   const at = (id: string) => ids.get(id) ?? id;
-  for (const n of notes) if (n.udm) n.udm = { definition: at(n.udm.definition), ...n.udm.element !== undefined && { element: at(n.udm.element) } };
+  for (const n of notes.flatMap(n => [n, ...n.each ?? []])) if (n.udm) n.udm = { definition: at(n.udm.definition), ...n.udm.element !== undefined && { element: at(n.udm.element) } };
   for (const o of operations) for (const m of o.messages) for (const p of m.parts) p.definition = at(p.definition);
   const links = Object.fromEntries([...ids].map(([old, id]) => [id, (origins.get(old) ?? []).map(p => `${files.indexOf(p.file)}#${p.pointer}`)]));
   // A value belongs to its field, and also to its definition if it has one.

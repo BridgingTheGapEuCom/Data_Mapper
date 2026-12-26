@@ -1,5 +1,6 @@
-import { computed, shallowRef, watch } from 'vue';
+import { computed, onBeforeUnmount, shallowRef, toRaw, watch, type Ref } from 'vue';
 import { changesSince, readCompanion, type Change, type Companion } from '../../domain/convert/companion';
+import type { OriginalFacts } from '../../domain/convert/onlyOriginal';
 import { sha256 } from '../../domain/convert/sha256';
 import { contentOf, linksOf, originalsOf, type ProjectFile } from '../../domain/project';
 import type { Session } from '../session';
@@ -50,14 +51,40 @@ export function useOriginal(session: Session, path: () => string | undefined) {
     }
     checked.value = { companion: w.c, files };
   }, { immediate: true });
+  // Only asked for where the changes are shown: comparing a large schema takes time, and it changes with each edit.
+  const changes = computed(() => { const c = companion.value, s = schema.value; return !c || !s || 'problem' in c ? [] : changesSince(c, s.doc); });
   return computed((): Original => {
     const c = companion.value, x = checked.value;
     if (!c || !schema.value) return { state: 'apart' };
     if ('problem' in c) return { state: 'apart', problem: c.problem };
     if (!x) return { state: 'reading' };
     if ('problem' in x) return { state: 'apart', problem: x.problem };
-    return { state: 'connected', ...x, changes: changesSince(c, schema.value.doc) };
+    return { state: 'connected', ...x, get changes() { return changes.value; } };
   });
+}
+export interface Said { facts?: OriginalFacts; problem?: string }
+/** What only the original says. It only depends on the original and the links, so it is found once and not after each change. */
+const said = new WeakMap<Companion, OriginalFacts>();
+export function useOnlyOriginal(session: Session, path: string, original: Readonly<Ref<Original>>) {
+  const found = shallowRef<Said>({});
+  let job: ReturnType<Session['platform']['convert']['originalFacts']> | undefined;
+  const stop = () => { job?.stop(); job = undefined; };
+  watch(() => original.value.state === 'connected' ? original.value.companion : undefined, async companion => {
+    stop();
+    const known = companion && said.get(companion);
+    found.value = { facts: known, problem: known?.problem };
+    const o = original.value, doc = session.project.value?.schemas.find(s => s.path === path)?.doc;
+    if (!companion || found.value.facts || o.state !== 'connected' || !doc) return;
+    let mine: typeof job;
+    try {
+      mine = job = session.platform.convert.originalFacts({ doc: toRaw(doc), companion: toRaw(companion), files: o.files });
+      const facts = await mine.done;
+      said.set(companion, facts);
+      if (job === mine) found.value = { facts, problem: facts.problem };
+    } catch (e) { if (job === mine) found.value = { problem: `It could not be read: ${(e as Error).message}` }; }
+  }, { immediate: true });
+  onBeforeUnmount(stop);
+  return found;
 }
 const ids = new WeakMap<object, number>();
 let count = 0;
