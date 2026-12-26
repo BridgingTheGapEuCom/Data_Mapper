@@ -1,10 +1,10 @@
 # Phase D: changes in the original of an OpenAPI file
 
-**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has), [checkpoint D2](#17-what-checkpoint-d2-has), [checkpoint D3](#18-what-checkpoint-d3-has) and [checkpoint D4](#19-what-checkpoint-d4-has) are approved. [Checkpoint D5](#20-what-checkpoint-d5-has) is approved.
+**Status: Phase D is complete.** The direction and the five recommendations were approved, and so are all six checkpoints: [D1](#16-what-checkpoint-d1-has), [D2](#17-what-checkpoint-d2-has), [D3](#18-what-checkpoint-d3-has), [D4](#19-what-checkpoint-d4-has), [D5](#20-what-checkpoint-d5-has) and [D6](#21-what-checkpoint-d6-has). [Section 22](#22-what-phase-d-is-and-what-it-is-not) says what is supported, what is not, and what is left. More is only built when somebody needs it.
 
-**What works after D5:** changes of the named schemas, of the schemas inside of requests and responses, and of parameters and headers, are written into an OpenAPI file, also if the API has several files. Everything else is given out unchanged, or the application says why a change is not written.
+**What works:** changes of the named schemas, of the schemas inside of requests and responses, and of parameters and headers, are written into an OpenAPI file, also if the API has several files. Everything else is given out unchanged, or the application says why a change is not written.
 
-Today, an OpenAPI file can be imported, and its original can be exported again without changes. A change in UDM cannot be written into it. Phase D adds this, in the way it works for JSON Schema.
+Before phase D, an OpenAPI file could be imported, and its original could be exported again without changes. A change in UDM could not be written into it. Phase D added this, in the way it works for JSON Schema.
 
 1. [The proposal in short](#1-the-proposal-in-short)
 2. [What a trial has shown](#2-what-a-trial-has-shown)
@@ -26,6 +26,8 @@ Today, an OpenAPI file can be imported, and its original can be exported again w
 18. [What checkpoint D3 has](#18-what-checkpoint-d3-has)
 19. [What checkpoint D4 has](#19-what-checkpoint-d4-has)
 20. [What checkpoint D5 has](#20-what-checkpoint-d5-has)
+21. [What checkpoint D6 has](#21-what-checkpoint-d6-has)
+22. [What phase D is, and what it is not](#22-what-phase-d-is-and-what-it-is-not)
 
 ## 1. The proposal in short
 
@@ -806,7 +808,132 @@ D5 first refused every change if a file was missing. The review looked at each r
 - A named schema in another file that nothing in the main file uses is not imported.
 - Among the real APIs, most have two or three small files. For large ones, the APIs were cut by a script.
 
-### What D6 needs
+## 21. What checkpoint D6 has
 
-- Large real APIs with many files.
-- Speed for very many changes at once, and for several schemas from one large API.
+D6 only checks. It has no new function, and no mistake was found in the application. New are three tests that go the whole way in the browser.
+
+### Is the result right?
+
+| Check | Result |
+| --- | --- |
+| 44 API files, 2,984 changes. For the largest files, a time limit ended the trial early | 2,296 written, 679 refused, 9 in conflict. No file that was valid is invalid afterwards |
+| Small messages before and after, checked with an independent validator | 579 changes, 1,931 messages. Each one is accepted or rejected as asked |
+| A file with mistakes from before | 37 changes. The validator says the same before and after. This does not say that the file is valid |
+| 38 real APIs with several files | 651 changes: 541 written, 91 refused, 19 in conflict. No reference is lost, and files without a change are the same, byte for byte |
+| 29 APIs, cut into 4 files | 976 changes. 974 end as in one file. 2 do not: one schema is only imported from the single file |
+
+The messages test names, *required* and types of single fields. They do not test whole requests.
+
+### Is everything from before still right?
+
+| Check | Result |
+| --- | --- |
+| Schemas that 12 earlier states of the application imported, with all six ways of reading. 25 to 34 files each | All are opened, and come back byte for byte. All 1,218 changes that the earlier states wrote are written now, with the same text |
+| JSON Schema, 166 files compared with the state before phase D | 1,508 changes, none is different |
+| Import, and export as JSON Schema, OpenAPI and XSD, for 166 files, 24 of them XSD | All the same as before phase D |
+| UDM, BMDL and the file with the links | Not changed |
+
+### Speed
+
+**How it was measured:** one thing at a time, Node 26 and Chromium, a computer with 24 cores. Other programs of the user were running and used about a quarter of it, so the numbers are not from a quiet computer. *Median / worst*, in milliseconds, with 15 repeats, or 7 for the files over 1 MB. The changed fields are spread over the file.
+
+| API | Size | Import | Nothing changed | Description changed | Name changed |
+| --- | --- | --- | --- | --- | --- |
+| Stoplight, 1 file | 1.5 MB | 154 / 180 | 261 / 331 | 1,696 / 4,545 | 3,184 / 5,909 |
+| The same, cut into 4 files | 1.9 MB | 187 / 211 | 245 / 275 | 1,499 / 4,458 | 2,889 / 5,157 |
+| Docker, 1 file | 464 KB | 184 / 226 | 238 / 280 | 990 / 2,970 | 1,833 / 3,306 |
+| The same, cut into 4 files | 561 KB | 79 / 113 | 115 / 190 | 586 / 1,731 | 1,066 / 2,083 |
+| grpc-gateway, 1 file | 237 KB | 31 / 47 | 44 / 57 | 286 / 354 | 598 / 641 |
+| A real one with 3 files | 5 KB | 3 / 7 | 2 / 7 | 9 / 28 | 15 / 21 |
+
+The slowest ones are fields that several places use. For them, the possible answers are worked out too.
+
+In the browser, with the API of 1.5 MB, 7 times: a change of a description takes 200 / 239 ms until it is on the screen. The page *Export* is ready after 1,899 / 1,908 ms. Meanwhile, the window never stood still for more than 65 ms. With 4 files it is the same.
+
+### What occurs in real files, and what does not
+
+| Case | Real files | Only made for the tests |
+| --- | --- | --- |
+| 2.0 | 38 files, 35 of them from one project | |
+| 3.0 | 4 files | Random files |
+| 3.1 | 1 file, and 9 small APIs with several files | The sample *shop*, random files |
+| Several files | 37 APIs with 2 or more files. The largest has 5 KB in 3 files | **Large APIs with several files: only cut by a script** |
+| 2.0 with several files | None | Cut by a script, random files |
+| Query and path parameters, response headers in 3.0 | Yes | |
+| Response headers in 2.0 and 3.1, header and cookie parameters, form fields | None | Written by hand and random files |
+| `oneOf` with a discriminator, links, callbacks, webhooks | 1 or 2 files each | Written by hand |
+| Several schemas from one API, a newer copy of an original | None | Written by hand |
+
+### The whole way
+
+| Way | Result |
+| --- | --- |
+| Import, change, compare, confirm, export, save, open again, export again. With 2.0 as JSON in the light theme, and 3.1 as YAML in the dark one, both with two files | With the keyboard only. The automatic accessibility checks find nothing. The second export is the same as the first. The originals in the project are not changed |
+| The confirmation is left with *Cancel* | Nothing is decided, and no file can be saved |
+| *Stop* while a large file is written, then *Try again* | Works, and the window can be used in the meantime |
+
+A person with a screen reader has not tried it.
+
+### What stays refused
+
+These are the reasons for the 688 changes that were refused or in conflict. A change of each kind was tried on each field, also where it makes no sense.
+
+| Reason | Changes |
+| --- | --- |
+| 2.0 or 3.0 cannot say it: null, *deprecated*, an example of a parameter | 370 |
+| It is not certain what else uses it, because a file is missing | 102 |
+| A parameter or header that is a list: how it is written in the call is not known | 100 |
+| The name of a path parameter, and that it is optional | 96 |
+| Others: a default that does not fit, a rule that stands against it, several uses | 20 |
+
+### What is left
+
+- **Large real APIs with several files, and real 3.1 files,** are not tested enough. There are none here.
+- Very many changes at once in a large API are not measured.
+- The limits of [D5](#20-what-checkpoint-d5-has) stay: *Only here* and moving a part work in one file only, and other APIs that use the same files are not known.
+- An update in a worst case takes about 6 seconds for 1.5 MB.
+
+## 22. What phase D is, and what it is not
+
+**It is an editor for the schemas in an OpenAPI file. It is not an editor for OpenAPI files.**
+
+| Can be changed | Cannot be changed here |
+| --- | --- |
+| Named schemas, and schemas inside of requests and responses | Addresses, methods, operations and their names |
+| Names, types, limits, texts and *required* of parameters and headers, as [section 6](#6-parameters-and-headers) and [D4](#19-what-checkpoint-d4-has) say | Adding, removing or moving parameters; the name of a path parameter; how a value is written in the call |
+| What UDM can say, and the version of OpenAPI too | Security, servers, tags, links, callbacks, examples of whole messages, and `x-…` |
+
+What cannot be changed stays in the file as it was. It is not lost, but it is not checked against the change either, except for the names that [section 8](#8-what-names-a-schema-or-a-field-without-a-reference) lists.
+
+**What is not promised:**
+
+- That every OpenAPI file, or every change, works. A change that is not certain is refused.
+- That everything in OpenAPI is understood. What is not understood is kept and, where it can matter, named.
+- That an API still works with its users after a change. The application shows the operations that a change affects. Whether it is compatible has to be decided by people.
+
+### The backlog
+
+These limits are accepted. Each one waits for a real need.
+
+| Limit | What would help |
+| --- | --- |
+| Large APIs with several files that people maintain were not tested. The large ones here were cut by a script | One or two real ones |
+| Few real files of 3.1: one, and nine small APIs with several files | More real files |
+| Some cases were only tested with files made for it: 2.0 with several files, header and cookie parameters, form fields, headers in 2.0 and 3.1, several schemas from one API. See [the list](#what-occurs-in-real-files-and-what-does-not) | The same |
+| Very many changes at once were not tested | A real case, to know how many are normal |
+| Nobody has tried it with a screen reader. There are only automatic checks and tests with the keyboard | A person who uses one |
+| Some changes are refused on purpose. See [the reasons](#what-stays-refused) | A real case for one of them |
+
+### Tests that have to stay
+
+| What | Where |
+| --- | --- |
+| All six older ways of reading | `oldImports`, `reread`, `openapiFiles` |
+| JSON Schema | `update`, `updateSafe`, `updateRandom0` to `3` |
+| XSD, import and export | `xsd`, `xsdWrite`, `meaning` |
+| 2.0, 3.0 and 3.1 | `openapiNamed`, `openapiInline`, `openapiParameters`, `openapiParameterRules` |
+| References in several files, and the archive | `openapiFiles`, `companion` |
+| Confirmation of changes of the API | `openapiUpdate`; in the browser `original`, `for-all` |
+| What only the original says | `onlyOriginal`, `factsUpdate`; in the browser `only-original` |
+| Conflicts and refusals | `twoSchemas`, `openapiMissing`, `openapiReady` |
+| Keyboard, stopping, recovery | In the browser: `journey`, `recovery`, `reread` |
