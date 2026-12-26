@@ -1,6 +1,6 @@
 # UDM coverage: assessment
 
-**Status:** the assessment (checkpoint 0) and its [seven decisions](#10-decisions) are approved, with [clarifications](#clarifications). [Checkpoint 1](#11-what-checkpoint-1-has) is built and approved. [Checkpoint 2](#12-what-checkpoint-2-has) is built and approved.
+**Status:** the assessment (checkpoint 0) and its [seven decisions](#10-decisions) are approved, with [clarifications](#clarifications). [Checkpoint 1](#11-what-checkpoint-1-has) is built and approved. [Checkpoints 2](#12-what-checkpoint-2-has), [3](#13-what-checkpoint-3-has), [4](#14-what-checkpoint-4-has) and [5](#15-what-checkpoint-5-has) are built and approved.
 
 Sections 1 to 10 describe the state before checkpoint 1. They say what UDM cannot say, how often that matters in real schemas, and what to do about it.
 
@@ -241,7 +241,7 @@ A new sort of type, beside `builtin`, `ref`, `array` and `object`:
 }]
 ```
 
-- `elements`: these fields are only there in this case. `required`: they have to be there in this case.
+- `elements`: this case describes these fields. `required`: they have to be there in this case. In the first design, `elements` also meant that they are not there in other cases. The review of checkpoint 5 has corrected this: now only a field in `only` is forbidden elsewhere, see [below](#three-facts-that-are-separate).
 - A case can also name the option of a `union`: `"options": { "el_value": "opt_value_text" }`.
 - **No expressions.** One field of the same object, and a list of values. Everything else stays in the original, and the report says so.
 - "At least one of" is a third kind, `anyOf`, with the same shape as `oneOf`.
@@ -759,3 +759,141 @@ Most of the difference is descriptions and formats. They do not change which mes
 - **A list with an object for each position** is blocked, and so is a schema that allows nothing.
 - **Older imports** need "Read the original again" for the new facts (checkpoint 6).
 - **OpenAPI and XSD:** changes are not written into the originals (phases D and E).
+
+## 15. What checkpoint 5 has
+
+Rules between the fields of an object, as in [section 4](#rules-that-depend-on-a-value): by the value of one field, and "at least one of". They are lists of values and fields, without expressions.
+
+| Layer | What is there |
+| --- | --- |
+| **UDM** | `when` and `anyOf` in `composition`. `udmVersion` is 0.2 only in a file that uses them. The format is described in the [README](../mapping_rules_format/bmdl-draft/README.md#fields-that-depend-on-a-value) |
+| **BMDL** | Nothing new |
+| **Checker** | The rules have to be valid. In a mapping, it follows which value the deciding field gets, see below |
+| **Schema Editor** | "Depends on a value" at a field, "At least one of its fields" at an object, and all cases at the deciding field |
+| **Mapping Editor** | A mark at each field, such as `for card *` or `only card *`, and the rule in words in its description |
+| **JSON Schema, OpenAPI** | Import and export, see below. XSD 1.0 cannot say these rules, and the report says which are lost |
+| **Updated original** | What a case requires, and a new field of one case. Other changes of a rule are refused |
+| **Versions** | A rule is compared for each value: "the rule for kind = iban was …, is …" |
+
+### Three facts that are separate
+
+The first version of this checkpoint said that a field of one case is not there in the others. Most schemas do not say this. So the rule got one more word, `only`, and `elements` means less than before.
+
+| Fact, for a value of the deciding field | In UDM | In JSON Schema |
+| --- | --- | --- |
+| The field is **described** | `elements` | It is in the `properties` of this alternative, or of `then` |
+| The field is **required** | `required` | `required` of this alternative, or of `then` |
+| The field is **forbidden** for all other values | `only` | `not`, `false`, or `additionalProperties: false` in all other alternatives |
+
+- The importer never takes "not described" for "forbidden".
+- An export writes a field that belongs to some cases into these cases, and not beside them. Otherwise its type would also hold for the other values. An object with dynamic entries is an exception, and the report says so.
+- The old meaning was never committed or released. A file that somebody has made with it is still valid, and only loses the ban.
+
+### What an import makes of the rules
+
+| In the source | In UDM | In the report |
+| --- | --- | --- |
+| Alternatives that one required field tells apart, with values that never overlap | `when`. With `only` for the fields that the source forbids for all other values | Nothing |
+| A field that is forbidden for one value, described for another, and not mentioned for a third | `when`, without the ban | **Approximated**, `partly-forbidden` |
+| Null is allowed only in some cases | Null is allowed in all of them | **Approximated**, `null-by-case` |
+| A field that is described only for values that can never be there | It is described for all | **Approximated**, `never-described` |
+| The same with a `discriminator` of OpenAPI, and no values in the schemas | `when`, with the values of the `discriminator`: its `mapping`, or the names of the definitions. No field is limited to its cases because of it | **Approximated**, `discriminator-values`. In OpenAPI, a `discriminator` is a hint and refuses no message. UDM is stricter: for the value "Card", the fields of a card are required. A value that it does not name is not refused |
+| The field has another object, list or simple type in each case | `when` with `options` | Nothing |
+| The field has the same type with other limits in each case | One type for all cases | **Approximated**, `differs-by-case` |
+| `if` about the values of one field; `then` and `else` with `required`, new fields, or fields that must not be there | `when` | Nothing, if all of it can be said |
+| `anyOf` where each alternative only requires fields | `anyOf` | Nothing |
+| `anyOf` of objects without a deciding field | `anyOf`, with only what each alternative requires | **Approximated**, `open-alternatives`, if only some of them describe a field: UDM always says what it is |
+| `oneOf` of objects that overlap | The same `anyOf`. It is **not** made into a `when` | **Approximated**: "exactly one" is lost |
+| An alternative of `oneOf` that requires fields, and nothing forbids the others | As before: "one of several" only where it says the same | As before |
+| `dependentRequired`, or `if` about a field that is there | Nothing. This is about being there, not about a value | **Lost** |
+| `if` about two fields, a pattern or a limit; `then` with a limit | Nothing | **Lost** |
+| Values without a case that require something | Nothing | **Lost**, `other-values` |
+
+A rule that cannot be kept stays in the original, and *Updated original* writes it back as it is.
+
+### What a mapping needs
+
+| The mapping | What the checker says |
+| --- | --- |
+| Gives the deciding field a fixed value, also in each branch of an `if` | "kind is always card, so this field is required, but not mapped" |
+| Copies it, and the source has the same values | "if kind is iban, this field is required, but not mapped" |
+| Fills a field of another case | A warning only if the field is in `only`. Otherwise an information that the schema does not describe it there |
+| Copies or calculates it, and the values are not known | The same with "It is not known if it can have this value". The footer does not count it as missing |
+
+### Changes in the original
+
+- A case can be found if one alternative or one condition is for exactly its values. If there are several, or none, the change is refused.
+- After each change, the original is read again and has to give the UDM of the project. If not, nothing is written.
+- A new field of one case is written if the original says the same as UDM about the other values: it forbids it there, or it does not. If not, the change is refused with this reason.
+
+### Old imports
+
+A new import has reading 6. Older imports are read in the way of their time, so no rule appears in them. A rule cannot be written into their originals. "Read the original again" is checkpoint 6.
+
+### The effect on the same files
+
+| In the reports of all 153 files | Before → now |
+| --- | --- |
+| Significant losses | 524 → 430 |
+| Significant approximations | 467 → 423 |
+| All approximations | 496 → 482 |
+| Blocked definitions | 22 → 18, see [below](#how-blocked-definitions-are-counted) |
+| Files that can be imported whole | 144 → 146 |
+| Files that need the confirmation | 99 → 99 |
+
+| What is less, and what is new | Before → now |
+| --- | --- |
+| `if`, and `then` | 47 fewer of each |
+| `anyOf` that is approximated | 80 fewer |
+| `oneOf` that is approximated | 10 fewer |
+| Rules about required fields | 7 fewer |
+| Limits that differ between cases | 29 new. They were hidden in the notes about `anyOf` and `oneOf` before |
+| Null that is allowed only in some cases | 18 new, for the same reason |
+| Fields that only some alternatives of `anyOf` describe | 6 new |
+
+The significant approximations were 399 before the correction. The other 24 were there too, but were not called significant, or not reported at all.
+
+### How blocked definitions are counted
+
+The first report of checkpoint 5 used another set of files than the one of checkpoint 4.
+
+| What is counted | Checkpoint 4 | Checkpoint 5 |
+| --- | --- | --- |
+| The 153 files of all earlier reports | 20 | 18 |
+| The same, and 13 parts of XSD schemas opened alone. These are 44 blocked definitions: files that they need are missing, or they are only used through others | 64 | 62 |
+| The 153 files, with every definition tested | **22** | **18** |
+
+- The 64 was a mistake in the report: the number of all 166 files, beside other numbers of the 153. No definition got blocked.
+- The 20 was too low by two. For one file with 1,273 definitions, the measurement stopped after a minute, when 779 were tested. Tested to the end with the version of checkpoint 4, 3 are blocked and not 1.
+- Four definitions of two files can now be imported. None that could be imported before is blocked now.
+
+| Message | Refused by the source, and by UDM too |
+| --- | --- |
+| A required field is left out | 97.1 % → 99.1 % |
+| Null where it is not allowed | 99.5 % → 99.5 % |
+| Another type | 99.7 % → 99.8 % |
+
+### How it was tested
+
+| Test | Result |
+| --- | --- |
+| Test suite | 1,439 tests, 6 of them are left out |
+| In the browser | 201 tests, among them a rule written with the keyboard, both themes, and the way from an import into the original |
+| 20 small schemas that differ only in what they say about the other cases, with 106 messages and the right answers written by hand | `ajv` and the validator of the test suite agree, for the source and for both exports |
+| 5,100 random schemas with rules, each with about 150 messages, with `ajv`. In 2,400 of them, fields can also be null | No statement of the report is wrong: what is called exact gives the same answers in both directions. After an export and a new import, the rules are the same. In 3 schemas with a value that is never allowed, a kind that is never used is gone |
+| 4,961 random changes of such schemas, written into the original, with `ajv` | 3,741 are written, and none means something else than UDM. The others are refused with a reason |
+| Export without changes of all schemas | Byte for byte the same |
+| 1,326 changes of schemas imported with checkpoint 4, with both versions | The same rows, the same reasons and the same bytes |
+| 139 files with each of the five older ways of reading, with both versions | The same UDM, the same reports and the same exports. Every original that was not edited comes back byte for byte |
+| Frozen imports of all five older versions | The same as those versions wrote |
+| The mappings of the examples | The same findings as before |
+
+### What is left
+
+- **Another limit in each case** is not kept, only reported.
+- **A rule about a field being there**, and not about its value, is not kept.
+- **"Exactly one" of objects that overlap** is approximated as "at least one". About groups of fields, it stays "one of several", which can be too strict. Both need the confirmation.
+- **A nested rule inside of a case** is not kept.
+- **Changes of a rule in the original:** other values, a field in another case, a new rule and another "at least one of" are refused.
+- **A second deciding field** for one field can be changed, but not added in the Schema Editor. `oneOf` between fields is still only shown.
+- **XSD** loses both kinds of rules.

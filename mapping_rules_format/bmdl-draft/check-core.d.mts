@@ -27,6 +27,10 @@ export const generated: Record<string, string>;
 export function partsOf<E>(object: { elements: E[] } | undefined): E[];
 /** The object whose parts a type has: its own, or for a type of several kinds one that stands for them, with an option as each part. */
 export function objectOf<O>(type: { object: O } | object | undefined | null): O | undefined;
+/** The rules of an object of one kind: "when", "anyOf" or "oneOf". */
+export function rulesOf<R extends { kind: string }>(object: { composition?: R[] } | undefined, kind: string): R[];
+/** What a "when" says about one field: for which values it is described ("only": and must not be there for the others), required, or has a certain kind of value. */
+export function casesOf(rule: { only?: string[]; cases?: { values: unknown[]; elements?: string[]; required?: string[]; options?: Record<string, string> }[] }, id: string): { depends: boolean; only: boolean; there: unknown[]; required: unknown[]; options: { values: unknown[]; option: string }[] };
 /** In words, what these definitions use that version 0.1 of UDM does not have. */
 export function newerThan01(definitions: { type: unknown }[]): string[];
 export type Folder = { readonly dir: string };

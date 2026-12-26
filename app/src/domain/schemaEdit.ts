@@ -1,7 +1,8 @@
 import type { JSONPath } from 'jsonc-parser';
 import { listed, many, Refusal, refuse, Text, words, type Change, type FileEdit } from './change';
 import { readCompanion } from './convert/companion';
-import type { Definition, Element, Entries, ObjectType, Type, UdmDocument, Union } from './formats';
+import { isWhen, type Composition, type Definition, type Element, type Entries, type ObjectType, type Type, type UdmDocument, type Union, type When } from './formats';
+import { fieldsIn, leftOf, valuesOf, withField, type InCase } from './rules';
 import { allParts, folderOf, linksOf, mappingsOf, Schemas, usesNew, type Project } from './project';
 import { elementName, SchemaModel, type Item } from './schema';
 import { isPart } from './tree';
@@ -22,6 +23,7 @@ const ORDER = {
   object: ['elements', 'composition', 'entries'],
   element: ['id', 'name', 'role', 'required', 'nullable', 'default', 'description', 'examples', 'deprecated', 'access', 'sensitive', 'type'],
   definition: ['id', 'name', 'description', 'type', 'constraints'],
+  when: ['kind', 'by', 'only', 'cases'],
   list: ['items', 'nullableItems', 'minItems', 'maxItems', 'uniqueItems'],
 };
 /** JSON has fewer types than UDM, so an import calls a date "string". */
@@ -51,12 +53,19 @@ class Draft extends Text<UdmDocument> {
   private ungroup(object: JSONPath, id: string) {
     const here = () => object.reduce<unknown>((x, k) => (x as Record<string | number, unknown>)[k], this.doc) as ObjectType, rules = here().composition ?? [];
     for (let i = rules.length - 1; i >= 0; i--) {
-      const { kind, options, required } = rules[i];
-      if (kind !== 'oneOf' || !Array.isArray(options) || !options.some(o => Array.isArray(o) && o.includes(id))) continue;
+      const rule = rules[i];
+      if (isWhen(rule)) {
+        if (!Array.isArray(rule.cases) || !fieldsIn(rule).includes(id)) continue;
+        const [left] = leftOf([rule], { has: x => x !== id })! as When[];
+        if (left) { const at = [...object, 'composition', i]; if (rule.only) this.put(at, 'only', left.only, ORDER.when); this.put(at, 'cases', left.cases, ORDER.when); } else this.take(here().composition!.length > 1 ? [...object, 'composition', i] : [...object, 'composition']);
+        continue;
+      }
+      const { kind, options, required } = rule;
+      if ((kind !== 'oneOf' && kind !== 'anyOf') || !Array.isArray(options) || !options.some(o => Array.isArray(o) && o.includes(id))) continue;
       const left = options.map(o => o.filter(x => x !== id)).filter(o => o.length);
       if (left.length > 1) { this.put([...object, 'composition', i], 'options', left, []); continue; }
       this.take(here().composition!.length > 1 ? [...object, 'composition', i] : [...object, 'composition']);
-      here().elements.forEach((e, n) => { if (left[0]?.includes(e.id) && (required ? left[0].length === 1 && !e.required : e.required)) this.put([...object, 'elements', n], 'required', required, ORDER.element); });
+      here().elements.forEach((e, n) => { if (left[0]?.includes(e.id) && (required ? (kind === 'anyOf' || left[0].length === 1) && !e.required : e.required && kind === 'oneOf')) this.put([...object, 'elements', n], 'required', required, ORDER.element); });
     }
   }
 }
@@ -332,6 +341,60 @@ export class SchemaEditor {
       return ids[0];
     });
   }
+  // ---- rules between the fields of an object ----
+
+  private rules(id: string, of: 'field' | 'object') {
+    const d = this.model.doc.definitions.find(x => of === 'object' ? x.id === id : 'object' in x.type && x.type.object.elements.some(e => e.id === id));
+    return d && 'object' in d.type ? { definition: d, object: d.type.object, rules: Array.isArray(d.type.object.composition) ? d.type.object.composition : [] } : refuse('This is no longer in the schema');
+  }
+  /** Which fields can decide about this one: simple ones, with values that can be told apart. Not one that depends on it. */
+  deciders(id: string): Element[] {
+    const { object, rules } = this.rules(id, 'field'), on = new Map<string, string[]>();
+    for (const r of rules) if (isWhen(r)) for (const f of fieldsIn(r)) if (f !== r.by) on.set(f, [...on.get(f) ?? [], r.by]);
+    const needs = (f: string, seen = new Set<string>()): boolean => f === id || (on.get(f) ?? []).some(b => !seen.has(b) && needs(b, seen.add(b)));
+    return object.elements.filter(e => !needs(e.id) && this.simple(e) !== undefined);
+  }
+  private simple(e: Element): string | undefined {
+    const t = this.model.typesOf(e.type).at(-1)?.type ?? e.type, b = t && 'builtin' in t ? t.builtin : undefined;
+    return b === undefined || b === 'any' || b === 'binary' ? undefined : b;
+  }
+  /** The type of a deciding field, and the values that it can have, if the schema lists them. */
+  decider(id: string): { builtin?: string; values?: unknown[] } {
+    const e = this.element(id), builtin = this.simple(e), all = this.model.typesOf(e.type).flatMap(d => d.constraints ?? []).find(c => c.kind === 'enum')?.value;
+    return { builtin, values: Array.isArray(all) ? all.filter(v => v !== null) : builtin === 'boolean' ? [true, false] : undefined };
+  }
+  /** Says for which values of another field this one is there or required. Without a rule for that field, a new one is made. */
+  setCases(id: string, by: string, values: unknown[], each: InCase[], other: 'no' | 'optional', only = false): Change {
+    const { definition, object, rules } = this.rules(id, 'field'), e = object.elements.find(x => x.id === id)!, i = rules.findIndex(r => isWhen(r) && r.by === by), next = withField(i < 0 ? { kind: 'when', by, cases: [] } : rules[i] as When, id, values, each, other, only);
+    if (other === 'no' || each.some(c => c.there !== 'optional')) {
+      const twice = rules.find((r, n) => n !== i && (isWhen(r) ? r.cases.some(c => c.elements?.includes(id)) : r.kind === 'oneOf' && r.options.flat().includes(id)));
+      if (twice && (other === 'no' || each.some(c => c.there === 'no'))) return { refused: `Another rule already says when ${elementName(e)} is there` };
+    }
+    return this.make(`change of when ${elementName(e)} is there`, d => {
+      this.rule(d, definition.id, rules, i, next);
+      // If it is always required, nothing can depend on a value.
+      if (next && e.required && fieldsIn(next).includes(id) && (other === 'no' || each.some(c => c.there !== 'optional'))) d.put(d.at(id), 'required', false, ORDER.element);
+    });
+  }
+  /** The field depends on another one no longer. */
+  dropCases(id: string, by: string): Change {
+    const { definition, object, rules } = this.rules(id, 'field'), i = rules.findIndex(r => isWhen(r) && r.by === by), values = i < 0 ? [] : valuesOf(rules[i] as When);
+    return this.make(`change of when ${elementName(object.elements.find(x => x.id === id)!)} is there`, d => { if (i >= 0) this.rule(d, definition.id, rules, i, withField(rules[i] as When, id, values, values.map(() => ({ there: 'optional' })), 'optional')); });
+  }
+  /** "At least one of these fields". No options take the rule out. */
+  setAtLeast(definition: string, n: number, options: string[][]): Change {
+    const { definition: d, rules } = this.rules(definition, 'object'), at = rules.flatMap((r, i) => r.kind === 'anyOf' ? [i] : [])[n] ?? -1;
+    if (options.length === 1) return { refused: 'At least one of several needs two or more' };
+    return this.make(`change of the fields of ${this.model.nameOf(d)} of which one has to be there`, x => this.rule(x, definition, rules, at, options.length ? { kind: 'anyOf', required: true, options } : undefined));
+  }
+  private rule(d: Draft, definition: string, rules: Composition[], i: number, next: Composition | undefined) {
+    const at = [...d.at(definition), 'type', 'object'];
+    if (i < 0) { if (next && rules.length) d.add([...at, 'composition'], next); else if (next) d.put(at, 'composition', [next], ORDER.object); return; }
+    if (!next) { d.take(rules.length > 1 ? [...at, 'composition', i] : [...at, 'composition']); return; }
+    const old = rules[i] as unknown as Record<string, unknown>, to = next as unknown as Record<string, unknown>;
+    for (const key of isWhen(next) ? ['only', 'cases'] : ['options']) if (key in old || key in to) d.put([...at, 'composition', i], key, to[key], isWhen(next) ? ORDER.when : ['kind', 'required', key]);
+  }
+
   addDefinition(n: NewDefinition): Change {
     if (!n.name.trim()) return { refused: 'Give the definition a name' };
     return this.make(`new definition ${n.name.trim()}`, d => {

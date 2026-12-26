@@ -1,5 +1,6 @@
 import { objectOf, partsOf } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import type { DefinitionRef, Element, ObjectType, Type, Union } from './formats';
+import { choicesOf, type DefinitionRef, type Element, type ObjectType, type Type, type Union } from './formats';
+import { ruleMark, rulesFor } from './rules';
 import type { Schemas } from './project';
 
 /** A row of a tree. Children are made only when they are needed, so a definition may contain itself. */
@@ -13,6 +14,8 @@ export interface TreeNode {
   /** More text for screen readers and the tooltip. */
   notes?: string[];
   badges?: Badge[];
+  /** When the field is there, by the value of another one, very short. The notes say it in words. */
+  rule?: string;
   children?: () => TreeNode[];
   /** Element IDs from the part or definition to this field. */
   path?: string[];
@@ -93,7 +96,7 @@ const accessText: Record<string, string> = { readOnly: 'only in responses', writ
 
 function field(e: Element, parent: ObjectType, schemas: Schemas, key: string, path: string[], inside: string[]): TreeNode {
   const s = shape(e.type, schemas, inside), dynamic = e.role === 'entries', here = [...path, e.id];
-  const kinds = parent.union !== undefined, choice = kinds ? parent.composition![0].kind : parent.composition?.some(c => c.kind === 'oneOf' && c.options.flat().includes(e.id)) && 'oneOf';
+  const kinds = parent.union !== undefined, choice = kinds ? parent.composition![0].kind : choicesOf(parent).some(c => c.kind === 'oneOf' && c.options.flat().includes(e.id)) && 'oneOf', rules = kinds || dynamic ? [] : rulesFor(parent, e.id);
   const badges: Badge[] = [
     ...e.required && !isPart(e) ? ['required' as const] : [],
     ...choice ? [choice as Badge] : [],
@@ -107,11 +110,13 @@ function field(e: Element, parent: ObjectType, schemas: Schemas, key: string, pa
     label: e.role === 'text' ? '(text)' : e.name,
     detail: dynamic ? entriesText(e, t => shape(t, schemas).label) : s.label,
     badges,
+    ...rules.length && { rule: ruleMark(parent, e.id) },
     notes: [
       ...badges.map(b => badgeText[b]),
       ...e.role === 'entryKey' ? ['the name of one of these properties'] : e.role === 'entryValue' ? ['the value of one of these properties'] : [],
       ...kinds ? ['one of the kinds of value that this can be'] : [],
-      ...e.required || dynamic || kinds ? [] : ['optional'],
+      ...rules,
+      ...e.required || dynamic || kinds || rules.some(r => /^(only there|described) if/.test(r)) ? [] : ['optional'],
       ...e.nullable ? ['can be null'] : [],
       ...e.default === undefined ? [] : [`schema default ${JSON.stringify(e.default)}`],
       ...e.deprecated === true ? ['deprecated'] : [], ...e.access ? [accessText[e.access] ?? e.access] : [],

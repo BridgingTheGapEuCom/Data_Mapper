@@ -64,7 +64,8 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | UDM coverage, checkpoint 2 | Objects with free names: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#12-what-checkpoint-2-has) |
 | UDM coverage, checkpoint 3 | Values of several kinds, and null in a list: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#13-what-checkpoint-3-has) |
 | UDM coverage, checkpoint 4 | Small facts, such as formats, digits, "more than" and examples, in all layers. The checker compares the limits of both sides of a mapping | Done, see [what it has](./PLAN_6_DESIGN.md#14-what-checkpoint-4-has) |
-| UDM coverage, checkpoints 4 to 7 | Small facts, rules by value, old imports, validation | Approved. Each one waits for the review of the one before |
+| UDM coverage, checkpoint 5 | Fields that depend on the value of another one, and "at least one of", in all layers | Done, see [what it has](./PLAN_6_DESIGN.md#15-what-checkpoint-5-has) |
+| UDM coverage, checkpoints 6 and 7 | Old imports, validation | Approved. Each one waits for the review of the one before |
 | Part 2, phases D to F | OpenAPI; XSD; newer versions and other formats | Designed. Each one waits for the review of the one before |
 
 How phase 2a works, to be judged with the examples:
@@ -227,7 +228,7 @@ The four scenarios (step 4 of the design for plan 4):
 
 ## Known limits
 
-- Fields cannot be put in another order. A list of lists, `oneOf` rules and limits that the application does not know are shown, but only changed in the file.
+- Fields cannot be put in another order. A list of lists, `oneOf` rules between fields and limits that the application does not know are shown, but only changed in the file.
 - Expressions and functions that the application does not know are shown and kept, but only changed in the file.
 - A form that is open is lost when its card or its tab is closed. Opening something else asks first.
 - An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.

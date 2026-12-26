@@ -142,6 +142,7 @@ const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', anyOf: '1+/n', ent
         <span class="name cut">{{ row.node.label }}</span>{{ ' ' }}
         <span v-if="row.node.badges?.includes('required')" class="must" aria-hidden="true">*</span>
         <template v-for="b in row.node.badges" :key="b"><span v-if="marks[b]" class="mark" :data-mark="marks[b]" aria-hidden="true" /></template>
+        <span v-if="row.node.rule" class="mark rule" :data-mark="row.node.rule" aria-hidden="true" />
         <span v-if="row.node.detail && !(cellWidth && row.node.kind === 'part')" class="detail cut">{{ row.node.detail }}</span>{{ ' ' }}
         <span v-if="cellWidth" class="cell"><slot name="cell" :node="row.node" :active="i === active" /></span>
         <span class="action"><slot name="action" :node="row.node" /></span>
@@ -183,6 +184,7 @@ const marks = { sensitive: 'S', attribute: '@', oneOf: '1/n', anyOf: '1+/n', ent
 /* Drawn by the style, because the row says the same in words. */
 .mark::before { content: attr(data-mark); }
 .mark { font-size: var(--text-mark); line-height: 14px; padding: 0 4px; border-radius: 3px; background: var(--active); color: var(--muted); flex: none; }
+.rule { max-width: 140px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 0 1 auto; }
 .detail { color: var(--muted); font-size: var(--text-small); margin-left: auto; flex: 0 1000 auto; padding-left: 6px; }
 .none { padding: var(--edge); }
 </style>

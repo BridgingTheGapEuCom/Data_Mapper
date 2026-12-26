@@ -1,3 +1,4 @@
+import { choicesOf } from '../../src/domain/formats';
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
@@ -6,6 +7,7 @@ import os from 'node:os';
 import { describe, expect, test } from 'vitest';
 import { importSchema, type ImportAnswer } from '../../src/domain/convert/convert';
 import { changesSince, companionOf, companionText, readCompanion, type Companion } from '../../src/domain/convert/companion';
+import { READING } from '../../src/domain/convert/jsonRead';
 import { parse, steps, valueAt } from '../../src/domain/convert/read';
 import { sha256 } from '../../src/domain/convert/sha256';
 import type { SourceFile } from '../../src/domain/convert/sources';
@@ -193,7 +195,7 @@ describe('changes since the import', async () => {
     const described = field('', () => false) ?? doc.definitions.flatMap(d => 'object' in d.type ? d.type.object.elements : []).find(e => e.description)!;
     expect(changes(text(d => { for (const x of d.definitions) if ('object' in x.type) for (const e of x.type.object.elements) if (e.id === described.id) delete e.description; }))).toEqual([expect.objectContaining({ id: described.id, text: 'has no description any more' })]);
     // The same field with another ID is not a change of the schema.
-    expect(changes(text(d => { at(d)[0].id = 'el_made_by_hand'; for (const x of d.definitions) if ('object' in x.type) for (const c of x.type.object.composition ?? []) c.options = c.options.map(o => o.map(i => i === some.id ? 'el_made_by_hand' : i)); }))).toEqual([]);
+    expect(changes(text(d => { at(d)[0].id = 'el_made_by_hand'; for (const x of d.definitions) if ('object' in x.type) for (const c of choicesOf(x.type.object)) c.options = c.options.map(o => o.map(i => i === some.id ? 'el_made_by_hand' : i)); }))).toEqual([]);
   });
   test('a long description is a checksum, and is still compared', async () => {
     const long = 'word '.repeat(100), { project: p } = await add([{ path: 's.json', bytes: bytes(JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema', type: 'object', properties: { a: { type: 'string', description: long } } })) }]), id = companionIn(p!).imported, f = Object.values(Object.values(id)[0].fields!)[0];
@@ -213,7 +215,7 @@ describe('changes since the import', async () => {
 describe('what is wrong with the file with the links', async () => {
   const { project } = await add(SETS[0][1]()), p = project!, at = 'schemas/it.source.json', text = p.files.get(at)!.text!, warnings = (q: Project) => checkSchema(q, AT).filter(f => f.severity !== 'info');
   const damaged: [string, string | undefined, RegExp][] = [
-    ['missing', undefined, /missing/], ['no JSON', '{', /missing, or cannot be read/], ['a list', '[]', /missing, or cannot be read/], ['newer', text.replace('"sourceVersion": "0.2"', '"sourceVersion": "0.3"'), /version 0\.3/], ['read in a newer way', text.replace('"reading": 5', '"reading": 6'), /in a way/],
+    ['missing', undefined, /missing/], ['no JSON', '{', /missing, or cannot be read/], ['a list', '[]', /missing, or cannot be read/], ['newer', text.replace('"sourceVersion": "0.2"', '"sourceVersion": "0.3"'), /version 0\.3/], ['read in a newer way', text.replace(`"reading": ${READING}`, `"reading": ${READING + 1}`), /in a way/],
     ['another schema', text.replace(/"document": "[^"]*"/, '"document": "udm_x"'), /another schema/], ['another file', text.replace('types.yaml', 'other.yaml'), /other files/],
   ];
   test.each(damaged)('%s: a warning and a reason, and the schema works', (_, content, problem) => {

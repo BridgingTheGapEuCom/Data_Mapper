@@ -83,8 +83,8 @@ if (testing) {
   expect('warning', 'reference', /cannot be used: the path must be relative and use "\/": \/a\.source\.json/, linked(links, '/a.source.json'));
   expect('warning', 'reference', /links\.source\.json is not a file with links/, linked([]));
   expect('warning', 'reference', /has the version 0\.3, which is not known here/, linked({ ...links, sourceVersion: '0.3' }));
-  clean('links of an import with a known reading', linked({ ...links, sourceVersion: '0.2', import: { reading: 5 } }));
-  for (const reading of [undefined, 0, 6, '3']) expect('warning', 'reference', /was made by another version of the import, which is not known here/, linked({ ...links, sourceVersion: '0.2', import: { reading } }));
+  clean('links of an import with a known reading', linked({ ...links, sourceVersion: '0.2', import: { reading: 6 } }));
+  for (const reading of [undefined, 0, 7, '3']) expect('warning', 'reference', /was made by another version of the import, which is not known here/, linked({ ...links, sourceVersion: '0.2', import: { reading } }));
   expect('warning', 'reference', /is for udm_other 0\.1, not for udm_eshop_batch 0\.1/, linked({ ...links, document: 'udm_other' }));
   expect('warning', 'reference', /links\.source\.json is not complete/, linked({ ...links, imported: undefined }));
   expect('warning', 'reference', /is about other files than the originals/, linked({ ...links, files: [] }));
@@ -329,6 +329,15 @@ if (testing) {
   expect('error', 'syntax', /is "unchanged" and cannot have "inputs"/, d => { pass(d); papi(d).fills[0].inputs = {}; });
   expect('error', 'reference', /part_crm_response of call_crm is not available here/, d => { pass(d); papi(d).fills[0].unchanged = { call: 'call_crm', part: 'part_crm_response' }; });
 
+  // The rules between fields have to be on the other side, too.
+  const ruled = (d, on, make) => { pass(d); for (const p of on) { const o = every(d).flatMap(u => u.definitions.map(x => [u, x])).find(([, x]) => x.type.object?.elements.some(e => e.id === `el_${p}_invoices_order_customer_id`)); o[0].udmVersion = '0.2'; o[1].type.object.composition = make(n => `el_${p}_invoices_order_${n}`); } };
+  const due = id => [{ kind: 'when', by: id('customer_id'), cases: [{ values: ['new'], elements: [id('payment_due')], required: [id('payment_due')] }] }], apart = id => [{ kind: 'when', by: id('customer_id'), only: [id('payment_due')], cases: [{ values: ['new'], elements: [id('payment_due')] }] }], either = id => [{ kind: 'anyOf', required: true, options: [[id('payment_due')], [id('order_discount')]] }];
+  for (const [what, make, gap] of [['a field that depends on a value', due, /marked unchanged, but order: paymentDue is required if customerId is "new", and the source does not say this/], ['a field that must not be there in other cases', apart, /marked unchanged, but order: paymentDue must not be there unless customerId is "new", and the source does not say this/], ['"at least one of"', either, /marked unchanged, but the rule "at least one of orderDiscount, paymentDue" in order is not in the source/]]) {
+    assert.deepEqual(run(d => ruled(d, ['e', 'p'], make)), passed, what);
+    console.log(`ok  nothing more reported: passed on unchanged, both with ${what}`);
+    expect('warning', 'compatibility', gap, d => ruled(d, ['p'], make));
+  }
+
   // Schemas in another folder.
   const crmSchema = d => d.integration.schemas.find(s => s.document === 'udm_crm');
   const crmFile = 'schemas/crm-customers.udm.json';
@@ -515,6 +524,103 @@ if (testing) {
 
   folder = '.';
   // The small facts of UDM 0.2: they are read, and wrong ones are reported.
+  {
+    // Fields that depend on the value of another one. "a" is the source, "b" the target, both with the same rule.
+    const pay = edit => {
+      const el = (id, required, type = 'string', more = {}) => ({ id, name: id.slice(2), role: 'property', required, nullable: false, type: typeof type === 'string' ? { builtin: type } : type, ...more });
+      const object = p => ({ id: `def_${p}`, name: `def_${p}`, type: { object: {
+        elements: [el(`${p}_kind`, true, { ref: { definition: `def_${p}_kind` } }), el(`${p}_card`, false), el(`${p}_iban`, false), el(`${p}_bic`, false), el(`${p}_note`, false)],
+        composition: [{ kind: 'when', by: `${p}_kind`, only: [`${p}_card`, `${p}_iban`, `${p}_bic`], cases: [{ values: ['card'], elements: [`${p}_card`], required: [`${p}_card`] }, { values: ['iban'], elements: [`${p}_iban`, `${p}_bic`], required: [`${p}_iban`] }] }],
+      } } });
+      const kindOf = p => ({ id: `def_${p}_kind`, name: `def_${p}_kind`, type: { builtin: 'string' }, constraints: [{ kind: 'enum', value: ['card', 'iban'] }] });
+      const doc = { udmVersion: '0.2', id: 'udm_pay', version: '0.1', definitions: [object('a'), object('b'), kindOf('a'), kindOf('b')] };
+      const type = d => ({ document: 'udm_pay', definition: d }), copy = n => ({ id: `op_${n}`, map: { source: { from: 'in', path: [`a_${n}`] }, target: [`b_${n}`] } });
+      const text = (n, literal = 'x') => ({ id: `op_${n}_${literal}`, transform: { literal, target: [`b_${n}`] } }), is = (v, by = 'a_kind') => ({ equals: [{ from: 'in', path: [by] }, { literal: v }] });
+      const m = { id: 'map_pay', schemas: [{ document: 'udm_pay', version: '0.1' }], inputs: [{ name: 'in', type: type('def_a') }], output: type('def_b'), operations: [] };
+      const [a, b] = doc.definitions.map(d => d.type.object), limits = { a: doc.definitions[2].constraints[0], b: doc.definitions[3].constraints[0] };
+      m.operations = edit({ a, b, doc, m, copy, text, is, el, limits, open: () => { doc.definitions[2].constraints = []; }, free: () => { delete a.composition; } }) ?? ['kind', 'card', 'iban', 'bic', 'note'].map(copy);
+      return check({ ...load('.'), udm: [doc], bmdls: [{ id: 'bmdl_pay', version: '0.1', mappings: [m] }] });
+    };
+    const cases = (what, edit, ...patterns) => {
+      const got = pay(edit).map(f => `${f.severity}: ${f.message}`);
+      assert(got.length === patterns.length && patterns.every(p => got.some(g => p.test(g))), `${what}: ${JSON.stringify(got, null, 1)}`);
+      console.log(`ok  when/anyOf: ${what}`);
+    };
+    const noNote = /^info: .*b_note is optional and not mapped$/, noBic = /^info: .*b_bic is not mapped\. It is only there if b_kind is "iban"/;
+    cases('all copied, with the same rule on both sides', () => {});
+    cases('always a card, with its field', ({ text }) => [text('kind', 'card'), text('card'), text('note')]);
+    cases('always a card, without its field', ({ text }) => [text('kind', 'card'), text('note')], /^warning: .*b_card: b_kind is always "card", so this field is required, but not mapped$/);
+    cases('always a card, with a field of the other case', ({ text }) => [text('kind', 'card'), text('card'), text('iban'), text('note')], /^warning: .*b_iban: b_kind is always "card", so this field must not be there, but it can be filled$/);
+    cases('always a card, from a field that is only there sometimes', ({ text, copy }) => [text('kind', 'card'), copy('card'), text('note')], /^warning: .*b_card: b_kind is always "card", so this field is required, but it can stay empty$/);
+    cases('the value of each branch, with its fields', ({ text, is }) => [text('note'), { id: 'op_if', if: is('card'), then: [text('kind', 'card'), text('card')], else: [text('kind', 'iban'), text('iban'), text('bic')] }]);
+    cases('a branch without its field', ({ text, is }) => [text('note'), { id: 'op_if', if: is('card'), then: [text('kind', 'card'), text('card')], else: [text('kind', 'iban'), text('bic')] }], /^warning: .*b_iban: if b_kind is "iban", this field is required, but not mapped$/);
+    cases('a branch with the field of the other', ({ text, is }) => [text('note'), { id: 'op_if', if: is('card'), then: [text('kind', 'card'), text('iban', 'y')], else: [text('kind', 'iban'), text('iban'), text('bic')] }], /b_card: if b_kind is "card", this field is required, but not mapped/, /b_iban: if b_kind is "card", this field must not be there/);
+    cases('the value copied, the fields by the same condition', ({ copy, text, is }) => [copy('kind'), text('note'), { id: 'op_if', if: is('card'), then: [text('card')], else: [text('iban'), text('bic')] }]);
+    cases('a source without a rule', ({ free }) => { free(); }, /b_card: if b_kind is "card", this field is required, but it can stay empty/, /b_iban: if b_kind is "iban", this field is required, but it can stay empty/, /b_card: if b_kind is "iban", this field must not be there/, /b_iban, b_bic|b_iban: if b_kind is "card", this field must not be there/, /b_bic: if b_kind is "card", this field must not be there/);
+    cases('a value that is not known', ({ m, copy, text }) => [{ id: 'op_kind', transform: { function: 'trim', inputs: { value: { from: 'in', path: ['a_note'] } }, target: ['b_kind'] } }, text('card'), text('note')],
+      /^info: .*b_kind: it is not known which value it gets, so it is not certain which fields are needed/, /^warning: .*b_iban: if b_kind is "iban", this field is required, but not mapped\. It is not known if it can have this value/, /^warning: .*b_card: if b_kind is "iban", this field must not be there.*not known/, /custom function/, /not checked, type unknown/, noBic);
+    cases('a case that the source never has', ({ limits, copy, text }) => { limits.a.value = ['card']; return [copy('kind'), text('card'), text('note')]; }, /^warning: def_a: when: a_kind never has the value "iban"/);
+    cases('notMapped says why', ({ m, text }) => { m.notMapped = [{ target: ['b_card'], reason: 'not known yet' }]; return [text('kind', 'card'), text('note')]; });
+    cases('the same rule in another order', ({ b }) => { b.composition[0].cases.reverse(); });
+    cases('a source field that is only there in one case', ({ b, copy, text }) => { delete b.composition; b.elements = [b.elements[0], { ...b.elements[1], required: true }]; return [copy('kind'), copy('card')]; }, /^warning: .*b_card: optional source, required target \(the source is only there if a_kind is "card"\)/);
+    cases('the same field, read in its case', ({ b, copy, text, is }) => { delete b.composition; b.elements = [b.elements[0], { ...b.elements[1], required: true }]; return [copy('kind'), { id: 'op_if', if: is('card'), then: [copy('card')], else: [text('card')] }]; });
+    // The rule itself.
+    const bad = (what, edit, pattern) => { const got = pay(x => { edit(x.b.composition[0], x); }).map(f => `${f.severity}: ${f.message}`); assert(got.some(g => pattern.test(g)), `${what}: ${JSON.stringify(got)}`); console.log(`ok  when/anyOf, a wrong rule: ${what}`); };
+    bad('no field that decides', c => { delete c.by; }, /^error: def_b: when: "by" is missing/);
+    bad('a field that is not there', c => { c.by = 'b_other'; }, /^error: def_b: when: b_other is not an element of this object/);
+    bad('an object cannot decide', (c, { b }) => { b.elements[0].type = { array: { items: { builtin: 'string' } } }; }, /^error: def_b: when: b_kind is not a simple value/);
+    bad('one value twice', c => { c.cases[1].values = ['card']; }, /^error: def_b: when: the value "card" is in more than one case/);
+    bad('a value that is never there', c => { c.cases[1].values = ['cash']; }, /^warning: def_b: when: b_kind never has the value "cash"/);
+    bad('no values', c => { c.cases[1].values = []; }, /^error: def_b: when: a case has no list of "values"/);
+    bad('an unknown field in a case', c => { c.cases[1].elements = ['b_cash']; }, /^error: def_b: when: b_cash is not an element/);
+    bad('always required, and only there sometimes', (c, { b }) => { b.elements[1].required = true; }, /^error: def_b: when: b_card is only there for some values/);
+    bad('required where it is not there', c => { c.cases[1].required = ['b_card']; }, /^error: def_b: when: b_card is not there for "iban"/);
+    bad('a kind that does not exist', c => { c.cases[1].options = { b_note: 'opt_x' }; }, /^error: def_b: when: opt_x is not a kind of b_note/);
+    bad('an unknown word', c => { c.cases[1].values = ['iban']; c.cases[1].pattern = 'x'; }, /^info: def_b: when: "pattern" is not known here/);
+    bad('it decides about itself', c => { c.cases[1].elements = ['b_kind']; }, /^error: def_b: when: b_kind decides, so it cannot depend on itself/);
+    bad('in a oneOf too', (c, { b }) => { b.composition.push({ kind: 'oneOf', required: false, options: [['b_card'], ['b_note']] }); }, /^error: def_b: when: b_card is also in a "oneOf"/);
+    bad('an older format', (c, { doc }) => { doc.udmVersion = '0.1'; }, /has fields that depend on a value \("when"\), so "udmVersion" has to be 0\.2/);
+    bad('limited to its cases, but in none', c => { c.only.push('b_note'); }, /^error: def_b: when: b_note is in "only", but in the "elements" of no case/);
+    bad('a limit that is no list', c => { c.only = 'b_card'; }, /^error: def_b: when: "only" is not a list/);
+    // Without "only", a case says which fields it describes. The others are not forbidden, and the checker does not say so.
+    const open = more => x => { for (const o of [x.a, x.b]) delete o.composition[0].only; return more(x); };
+    cases('described cases: all copied', open(() => {}));
+    cases('described cases: a field of the other case is allowed', open(({ text }) => [text('kind', 'card'), text('card'), text('iban'), text('note')]), /^info: .*b_iban: b_kind is always "card", so the schema allows this field, but does not describe it$/);
+    cases('described cases: what is required is still required', open(({ text }) => [text('kind', 'card'), text('iban'), text('note')]), /^warning: .*b_card: b_kind is always "card", so this field is required, but not mapped$/, /^info: .*b_iban: .*allows this field/);
+    cases('described cases: a required field that is described only for some values', open(({ b, text }) => { b.elements[1].required = true; b.composition[0].cases[1].required.push('b_card'); return [text('kind', 'iban'), text('card'), text('iban'), text('bic'), text('note')]; }), /^info: .*b_card: b_kind is always "iban", so the schema allows this field/);
+    cases('described cases: the field that decides is not mapped', open(({ b, text }) => { b.elements[0].required = false; return [text('card'), text('iban'), text('bic'), text('note')]; }), /^info: .*b_kind is optional and not mapped/);
+    cases('only in its case: the field that decides is not mapped', ({ b, text }) => { b.elements[0].required = false; return [text('card'), text('iban'), text('bic'), text('note')]; }, /^warning: .*only there for some values of b_kind, which is not mapped/, /^info: .*b_kind is optional and not mapped/);
+    cases('described cases: a source that says no more than this', open(({ b, copy, text, is }) => { delete b.composition; b.elements = [b.elements[0], { ...b.elements[1], required: true }]; return [copy('kind'), { id: 'op_if', if: is('iban'), then: [copy('card')], else: [text('card')] }]; }), /^warning: .*b_card: optional source, required target \(the source is only described if a_kind is "card"\)/);
+    cases('a value of no case: nothing is required, and what is limited to its cases must not be there', ({ limits, text }) => { limits.b.value.push('cash'); return [text('kind', 'cash'), text('note'), text('card')]; }, /^warning: .*b_card: b_kind is always "cash", so this field must not be there/);
+    cases('described cases: a value of no case', open(({ limits, text }) => { limits.b.value.push('cash'); return [text('kind', 'cash'), text('note')]; }));
+    // Only required, but always allowed: "if the country is US, the state is required".
+    const state = more => x => { x.b.composition = [{ kind: 'when', by: 'b_kind', cases: [{ values: ['card'], required: ['b_note'] }] }]; return more(x); };
+    cases('a field that is only required in one case', state(({ copy, text }) => [copy('kind'), text('card'), text('iban'), text('bic')]), /^warning: .*b_note: if b_kind is "card", this field is required, but not mapped/);
+    cases('the same, in the case that does not need it', state(({ text }) => [text('kind', 'iban'), text('card'), text('iban'), text('bic')]), noNote);
+    // The kind of a value.
+    const event = more => x => {
+      const kinds = p => ({ id: `def_${p}_value`, name: `${p}_value`, type: { union: { kind: 'oneOf', options: [{ id: `opt_${p}_text`, name: 'text', type: { builtin: 'string' } }, { id: `opt_${p}_number`, name: 'number', type: { builtin: 'integer' } }] } } });
+      x.doc.definitions.push(kinds('a'), kinds('b'));
+      for (const [o, p] of [[x.a, 'a'], [x.b, 'b']]) { o.elements = [o.elements[0], x.el(`${p}_value`, true, { ref: { definition: `def_${p}_value` } })]; o.composition = [{ kind: 'when', by: `${p}_kind`, cases: [{ values: ['card'], options: { [`${p}_value`]: `opt_${p}_text` } }, { values: ['iban'], options: { [`${p}_value`]: `opt_${p}_number` } }] }]; }
+      return more(x);
+    };
+    const value = (o, literal) => ({ id: `op_value_${o}`, transform: { literal, target: ['b_value', `opt_b_${o}`] } });
+    cases('the kind of the value fits', event(({ text }) => [text('kind', 'card'), value('text', 'x')]));
+    cases('the kind of the value is another one', event(({ text }) => [text('kind', 'card'), value('number', 1)]), /^error: .*b_value: b_kind is always "card", so \(as number\) is filled, but the schema wants \(as text\)/);
+    cases('the kind of the value by its branch', event(({ copy, is }) => [copy('kind'), { id: 'op_if', if: is('card'), then: [value('text', 'x')], else: [value('number', 1)] }]));
+    // At least one of several. More than one is right, too.
+    const any = more => x => { for (const [o, p] of [[x.a, 'a'], [x.b, 'b']]) o.composition = [{ kind: 'anyOf', required: true, options: [[`${p}_card`], [`${p}_iban`, `${p}_bic`]] }]; return more(x); };
+    const least = t => new RegExp(`^warning: .*at least one is required but ${t}: b_card or b_iban \\+ b_bic`);
+    cases('at least one: all copied from the same rule', any(() => {}));
+    cases('at least one: both', any(({ copy, text }) => [copy('kind'), text('card'), text('iban'), text('bic'), text('note')]));
+    cases('at least one: none', any(({ copy, text }) => [copy('kind'), text('note')]), least('not mapped'), /b_card is optional/, /b_iban is optional/, /b_bic is optional/);
+    cases('at least one: only a part of an option', any(({ copy, text }) => [copy('kind'), text('note'), text('iban')]), least('not mapped|filled only in some cases'), /b_card is optional/, /b_bic is optional/);
+    cases('at least one: from a source without the rule', any(({ a }) => { delete a.composition; }), least('filled only in some cases'));
+    cases('at least one: one in each branch', any(({ copy, text, is }) => [copy('kind'), text('note'), { id: 'op_if', if: is('card'), then: [text('card')], else: [text('iban'), text('bic')] }]));
+    bad('at least one of nothing else', (c, { b }) => { b.composition = [{ kind: 'anyOf', required: true, options: [['b_card']] }]; }, /^error: def_b: anyOf needs at least two options/);
+    bad('at least one, not required', (c, { b }) => { b.composition = [{ kind: 'anyOf', required: false, options: [['b_card'], ['b_iban']] }]; }, /^warning: def_b: anyOf: with "required": false/);
+  }
+
   const facts = (d, more = {}, constraints) => { const u = every(d)[0]; u.udmVersion = '0.2'; Object.assign(elem(d, 'el_s_first_name'), more); if (constraints) u.definitions.push({ id: 'def_t_fact', name: 'Fact', type: { builtin: 'decimal' }, constraints }); return u; };
   clean('examples and "deprecated" of a field', d => { facts(d, { examples: ['Ann', 5, null], deprecated: false }).definitions[0].description = 'A batch'; });
   clean('"readOnly", if nobody knows in which message the mapping is used', d => { facts(d, { access: 'readOnly' }); });

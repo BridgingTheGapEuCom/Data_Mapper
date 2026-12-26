@@ -1,3 +1,4 @@
+import { ruleTexts, withNames } from '../rules';
 import type { Definition, Element, Entries, ObjectType, Type } from '../formats';
 import { allParts, partsObject } from '../project';
 import { elementName, SchemaModel } from '../schema';
@@ -20,12 +21,9 @@ export interface Comparison {
 }
 
 /** The same definitions with other IDs. */
-export interface Rule { kind: string; required: boolean; options: string[][] }
-/** The rules between fields without the fields that are gone. */
-export const leftOf = (rules: Rule[] | undefined, there: { has: (id: string) => boolean }) => rules?.map(c => ({ ...c, options: c.options.map(o => o.filter(i => there.has(i))).filter(o => o.length) })).filter(c => c.options.length > 1);
 export function withIds(definitions: Definition[], at: (id: string) => string): Definition[] {
   const type = (t: Type): Type => 'ref' in t ? { ref: { definition: at(t.ref.definition) } } : 'array' in t ? { array: { ...t.array, items: type(t.array.items) } }
-    : 'union' in t ? { union: { ...t.union, options: t.union.options.map(o => ({ ...o, id: at(o.id), type: type(o.type) })) } } : 'object' in t ? { object: { ...t.object, elements: t.object.elements.map(e => ({ ...e, id: at(e.id), type: type(e.type) })), ...t.object.composition && { composition: t.object.composition.map(c => ({ ...c, options: c.options.map(o => o.map(at)) })) }, ...t.object.entries && { entries: { ...t.object.entries, id: at(t.object.entries.id), key: { ...t.object.entries.key, id: at(t.object.entries.key.id), type: type(t.object.entries.key.type) }, value: { ...t.object.entries.value, id: at(t.object.entries.value.id), type: type(t.object.entries.value.type) } } } } } : t;
+    : 'union' in t ? { union: { ...t.union, options: t.union.options.map(o => ({ ...o, id: at(o.id), type: type(o.type) })) } } : 'object' in t ? { object: { ...t.object, elements: t.object.elements.map(e => ({ ...e, id: at(e.id), type: type(e.type) })), ...t.object.composition && { composition: t.object.composition.map(c => withNames(c, at)) }, ...t.object.entries && { entries: { ...t.object.entries, id: at(t.object.entries.id), key: { ...t.object.entries.key, id: at(t.object.entries.key.id), type: type(t.object.entries.key.type) }, value: { ...t.object.entries.value, id: at(t.object.entries.value.id), type: type(t.object.entries.value.type) } } } } } : t;
   return definitions.map(d => ({ ...d, id: at(d.id), type: type(d.type) }));
 }
 
@@ -118,7 +116,7 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
   // ---- what is different ----
   function said(s: Side, t: Type, d?: Definition): Map<string, string> {
     const out = new Map<string, string>(), add = (k: string, v: unknown) => { if (v !== undefined) out.set(k, typeof v === 'string' ? v : JSON.stringify(v)); };
-    const limits = (x: Definition) => { if (x !== d) add('the description of its type', x.description); for (const c of x.constraints ?? []) add(c.kind, c.value); if (objectOf(x)?.union !== undefined) { add('choice', { types: 'one of several kinds', oneOf: 'exactly one of several kinds', anyOf: 'one or more of several kinds' }[objectOf(x)!.union!] ?? objectOf(x)!.union); return; } for (const c of objectOf(x)?.composition ?? []) add(c.kind, `${c.required ? 'one of' : 'at most one of'} ${c.options.map(o => o.map(i => fieldName(s, i)).sort().join(' with ')).sort().join(', ')}`); };
+    const limits = (x: Definition) => { if (x !== d) add('the description of its type', x.description); for (const c of x.constraints ?? []) add(c.kind, c.value); if (objectOf(x)?.union !== undefined) { add('choice', { types: 'one of several kinds', oneOf: 'exactly one of several kinds', anyOf: 'one or more of several kinds' }[objectOf(x)!.union!] ?? objectOf(x)!.union); return; } for (const c of objectOf(x)?.composition ?? []) for (const [k, text] of ruleTexts(c, i => fieldName(s, i))) add(out.has(k) ? `${k} ${[...out.keys()].filter(o => o.startsWith(k)).length + 1}` : k, text); };
     const { lists, entry, end } = s.chain(t), last = entry && !entry.name ? entry : undefined, words = entry?.name ? nameOf(s, entry) : last && 'ref' in last.type ? said(s, last.type).get('type')! : ((x: Type) => 'builtin' in x ? x.builtin : 'object' in x ? 'object' : 'union' in x ? 'several kinds' : 'missing definition')(last?.type ?? end);
     add('type', `${lists.map(() => 'list of ').join('')}${words}`);
     lists.forEach(l => { if (l.nulls) add('entries', 'can be null'); if (l.unique) add('twice', 'no'); add('minimum entries', l.min); add('maximum entries', l.max); if (l.definition && l.definition !== d) limits(l.definition); });

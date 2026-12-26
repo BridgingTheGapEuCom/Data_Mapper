@@ -81,7 +81,7 @@ describe('alternatives', () => {
   const root = async (more: object, picked?: Record<string, number>) => { const { conversion } = await read({ $schema: NOW, ...obj(four, more) }, { picked }); return { groups: (places(conversion.result ?? []).get('root') as { groups?: unknown } | undefined)?.groups, notes: codes(conversion) }; };
   test.each<[string, object, unknown, string[]]>([
     ['exactly one field', { oneOf: [need('iban'), need('card')] }, [[true, [['iban'], ['card']]]], []],
-    ['one or both', { anyOf: [need('iban'), need('card')] }, undefined, ['approximated! required-groups']],
+    ['one or both', { anyOf: [need('iban'), need('card')] }, [[true, [['iban'], ['card']]]], []],
     ['one group or a field', { oneOf: [need('iban', 'bic'), need('card')] }, [[true, [['bic', 'iban'], ['card']]]], ['approximated! groups-overlap']],
     ['the same, and nothing of the other', { oneOf: [{ ...need('iban', 'bic'), ...none('card') }, { ...need('card'), ...none('iban', 'bic') }] }, [[true, [['bic', 'iban'], ['card']]]], []],
     ['a group with an optional field', { anyOf: [{ ...need('iban'), ...none('card') }, { ...need('card'), ...none('iban', 'bic') }] }, [[true, [['bic', 'iban'], ['card']]]], []],
@@ -91,10 +91,11 @@ describe('alternatives', () => {
   test('objects become one, and only what all require is required', async () => {
     const person = obj({ name: { type: 'string' }, kind: { const: 'p' }, birthDate: { type: 'string' } }, { title: 'Person', required: ['name', 'kind', 'birthDate'] }), company = obj({ name: { type: 'string' }, kind: { const: 'c' }, vatNumber: {} }, { title: 'Company', required: ['name', 'kind'] });
     const { conversion: c } = await read({ $schema: NOW, oneOf: [person, company] }), p = places(c.result!), at = (n: string) => p.get(`root / ${n}`) as unknown[];
-    expect(p.get('root')).toEqual({ fields: ['birthDate', 'kind', 'name', 'vatNumber'] });
+    expect(p.get('root')).toEqual({ fields: ['birthDate', 'kind', 'name', 'vatNumber'], when: [{ by: 'kind', '"p"': { there: ['birthDate'], required: ['birthDate'] }, '"c"': { there: ['vatNumber'] } }] });
     expect(['name', 'kind', 'birthDate', 'vatNumber'].map(n => at(n)[1])).toEqual([true, true, false, false]);
     expect(at('kind')[6]).toEqual({ is: 'string', enum: ['p', 'c'] });
-    expect(c.notes.find(n => n.code === 'oneOf')!.text).toContain('Person; Company');
+    // The original does not refuse the field of the other, and UDM does not say that it does.
+    expect(codes(c).filter(c => c !== 'lost remark')).toEqual([]);
   });
   test('a restriction of only one alternative does not apply to all', async () => {
     const { conversion: c } = await read({ $schema: NOW, ...obj({ a: { type: 'string' } }), anyOf: [obj({ a: { maxLength: 1 }, b: {} }), obj({ c: {} })] });
@@ -122,16 +123,23 @@ describe('alternatives', () => {
   });
   test('"one of several" for alternatives with fields of their own, only where it says the same', async () => {
     const T = { type: 'string' }, need = (p: object, required: string[], more: object = {}) => obj(p, { required, ...more }), shut = { additionalProperties: false };
-    const rule = async (schema: object) => { const { conversion: c } = await read({ $schema: NOW, title: 'R', ...schema }), o = c.result!.find(d => d.name === 'R')!.type as { object: { elements: { id: string; name: string; required: boolean }[]; composition?: { required: boolean; options: string[][] }[] } }, name = (id: string) => o.object.elements.find(e => e.id === id)!; return [o.object.composition?.map(r => [r.required, r.options.map(x => x.map(i => name(i).name + (name(i).required ? '*' : '')))]), codes(c).filter(c => c !== 'lost remark')]; };
+    const rule = async (schema: object) => { const { conversion: c } = await read({ $schema: NOW, title: 'R', ...schema }), o = c.result!.find(d => d.name === 'R')!.type as { object: { elements: { id: string; name: string; required: boolean }[]; composition?: { kind: string; required: boolean; options: string[][] }[] } }, name = (id: string) => o.object.elements.find(e => e.id === id)!; return [o.object.composition?.map(r => [r.kind === 'oneOf' ? r.required : r.kind, r.options?.map(x => x.map(i => name(i).name + (name(i).required ? '*' : '')))]), codes(c).filter(c => c !== 'lost remark')]; };
     // Fields of the others can be there too, so only the ones that decide are in the rule.
     expect(await rule({ oneOf: [need({ iban: T, bic: T }, ['iban']), need({ card: T }, ['card'])] })).toEqual([[[true, [['iban*'], ['card*']]]], ['approximated! oneOf']]);
     // Nothing else is allowed, so the rule says all of it.
     for (const k of ['oneOf', 'anyOf']) expect(await rule({ [k]: [need({ iban: T, bic: T }, ['iban'], shut), need({ card: T }, ['card'], shut)] })).toEqual([[[true, [['iban*', 'bic'], ['card*']]]], ['lost! closed']]);
     expect(await rule({ oneOf: [need({ id: T, iban: T }, ['id', 'iban'], shut), need({ id: T, card: T }, ['id', 'card'], shut)] })).toEqual([[[true, [['iban*'], ['card*']]]], ['lost! closed']]);
     // The value of a field decides too: a card with an "iban" beside it is allowed.
-    expect(await rule({ oneOf: [need({ kind: { const: 'c' }, card: T }, ['kind', 'card']), need({ kind: { const: 'i' }, iban: T }, ['kind', 'iban'])] })).toEqual([undefined, ['approximated! oneOf']]);
-    // Two fields are needed: one of them can be beside the other alternative. Several can fit. One needs nothing. It is described around them. Something else decides.
-    for (const s of [{ oneOf: [need({ iban: T, bic: T }, ['iban', 'bic']), need({ card: T }, ['card'])] }, { anyOf: [need({ iban: T }, ['iban']), need({ card: T }, ['card'])] }, { oneOf: [need({ iban: T }, ['iban']), obj({ card: T })] }, { properties: { iban: T }, oneOf: [need({ iban: T }, ['iban']), need({ card: T }, ['card'])] }, { oneOf: [need({ iban: T }, ['iban'], { minProperties: 2 }), need({ card: T }, ['card'])] }]) {
+    expect(await rule({ oneOf: [need({ kind: { const: 'c' }, card: T }, ['kind', 'card']), need({ kind: { const: 'i' }, iban: T }, ['kind', 'iban'])] })).toEqual([[['when', undefined]], []]);
+    // Two fields are needed: one of them can be beside the other alternative. So at least one is complete, and that only one fits is lost.
+    expect(await rule({ oneOf: [need({ iban: T, bic: T }, ['iban', 'bic']), need({ card: T }, ['card'])] })).toEqual([[['anyOf', [['iban', 'bic'], ['card']]]], ['approximated! oneOf']]);
+    // Several can fit.
+    expect(await rule({ anyOf: [need({ iban: T }, ['iban']), need({ card: T }, ['card'])] })).toEqual([[['anyOf', [['iban'], ['card']]]], ['approximated! open-alternatives']]);
+    // It is described around them.
+    expect(await rule({ properties: { iban: T }, oneOf: [need({ iban: T }, ['iban']), need({ card: T }, ['card'])] })).toEqual([[['anyOf', [['iban'], ['card']]]], ['approximated! oneOf']]);
+    // Something else decides too. One needs nothing.
+    expect((await rule({ oneOf: [need({ iban: T }, ['iban'], { minProperties: 2 }), need({ card: T }, ['card'])] }))[1]).toEqual(expect.arrayContaining(['approximated! oneOf', expect.stringMatching(/^lost! /)]));
+    for (const s of [{ oneOf: [need({ iban: T }, ['iban']), obj({ card: T })] }]) {
       const [composition, notes] = await rule(s);
       expect(composition, JSON.stringify(s)).toBeUndefined();
       expect((notes as string[]).some(n => n.startsWith('approximated!'))).toBe(true);

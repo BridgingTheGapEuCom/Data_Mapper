@@ -1,4 +1,5 @@
 import type { Definition, Element, Type, UdmDocument } from '../formats';
+import { fieldsIn, leftOf } from '../rules';
 import { changesSince, companionText, elementsOf, idsOf, importedState, placesIn, UNKNOWN, type Companion, type Decision } from './companion';
 import { allParts } from '../project';
 import { isPart } from '../tree';
@@ -6,7 +7,7 @@ import type { Choice } from './jsonUpdate';
 import { JsonText } from './jsonText';
 import { isObject, step, steps } from './read';
 import { sha256 } from './sha256';
-import { compareVersions, leftOf, others, withIds } from './versions';
+import { compareVersions, others, withIds } from './versions';
 
 // What an architect decides about a conflict. A decision is written into the file with the links, and only counts for the
 // state of the field that it was made for. What it changes in UDM is an ordinary change, which undo takes back.
@@ -40,7 +41,7 @@ function tidy(all: Definition[]): Definition[] | undefined {
   const byId = new Map(all.map(d => [d.id, d])), used = new Set<string>(), open = all.filter(d => d.name).map(d => d.id);
   for (let id = open.pop(); id !== undefined; id = open.pop()) { if (used.has(id)) continue; const d = byId.get(id); if (!d) return undefined; used.add(id); open.push(...refs(d.type)); }
   // Which fields belong together must not name one that is gone.
-  if (all.some(d => { const o = objectOf(d), there = new Set(o?.elements.map(e => e.id)); return o?.composition?.some(c => c.options.flat().some(x => !there.has(x))); })) return undefined;
+  if (all.some(d => { const o = objectOf(d), there = new Set(o?.elements.map(e => e.id)); return o?.composition?.some(c => fieldsIn(c).some(x => !there.has(x))); })) return undefined;
   return all.filter(d => used.has(d.id));
 }
 /** The import, with the IDs that its things have now. */
@@ -60,7 +61,7 @@ export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDoc
   // A field that comes back is in its rule again, if nobody has changed the rule itself.
   const ruled = new Set<string>(), there = elementsOf(doc.definitions);
   for (const id of ids) {
-    const e = was.get(id), o = there.has(id) ? undefined : from.find(x => objectOf(x)?.composition?.some(c => c.options.some(y => y.includes(id)))), n = o && objectOf(doc.definitions.find(x => x.id === o.id));
+    const e = was.get(id), o = there.has(id) ? undefined : from.find(x => objectOf(x)?.composition?.some(c => fieldsIn(c).includes(id))), n = o && objectOf(doc.definitions.find(x => x.id === o.id));
     if (e && o && n && JSON.stringify(n.composition ?? []) === JSON.stringify(leftOf(objectOf(o)!.composition, there))) ruled.add(o.id);
   }
   for (const id of ids) {
@@ -97,10 +98,10 @@ export function undone(doc: UdmDocument, c: Companion, ids: Set<string>): UdmDoc
       bring(d.type);
     } else if (holder) { const o = objectOf(holder)!; o.elements = o.elements.filter(y => y.id !== id); } else { const i = out.findIndex(x => x.id === id); if (i < 0) return undefined; out.splice(i, 1); }
   }
-  for (const id of ruled) { const o = objectOf(here(id)), left = o && leftOf(objectOf(old.get(id))!.composition, new Set(o.elements.map(e => e.id))); if (left?.length) o!.composition = left; else if (o) delete o.composition; }
+  for (const id of ruled) { const o = objectOf(here(id)), left = o && leftOf(objectOf(old.get(id))!.composition, new Set([...o.elements.map(e => e.id), ...out.flatMap(d => unionOf(d)?.options.map(x => x.id) ?? [])])); if (left?.length) o!.composition = left; else if (o) delete o.composition; }
   const definitions = unknown ? undefined : tidy(out);
   if (!definitions) return undefined;
-  const but = (y: { id: string; text: string }) => { const text = ruled.has(y.id) ? y.text.split('; ').filter(t => !/^(oneOf|anyOf) /.test(t)).join('; ') : y.text; return text ? [`${y.id} ${text}`] : []; };
+  const but = (y: { id: string; text: string }) => { const text = ruled.has(y.id) ? y.text.split('; ').filter(t => !/^(oneOf|anyOf|when)( \d+)? /.test(t)).join('; ') : y.text; return text ? [`${y.id} ${text}`] : []; };
   const next = { ...doc, definitions }, real = (x: UdmDocument) => changesSince(c, x).filter(y => !y.own).flatMap(but).sort();
   // What is left has to be exactly what the others said.
   const left = changesSince(c, doc).filter(y => !y.own && !ids.has(y.id)).flatMap(but).sort();

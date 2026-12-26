@@ -1,4 +1,4 @@
-import type { Definition, Element, ObjectType, Type, UdmDocument, Union } from '../formats';
+import { isWhen, type Definition, type Element, type ObjectType, type Type, type UdmDocument, type Union } from '../formats';
 import { elementName, SchemaModel } from '../schema';
 import { boundOf, digitsIn, nothingBetween } from './limits';
 import { inner, languageOf, toJson } from './pattern';
@@ -264,6 +264,12 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     let base: string | undefined;
     // First the rules between the fields, because they say what has to be there.
     const grouped = new Set<string>(), loose = new Set<string>(), groups = (o.composition ?? []).flatMap(c => {
+      if (isWhen(c) || c.kind === 'anyOf') {
+        const l = report.look(c as unknown as Record<string, unknown>, own.place), by = isWhen(c) && o.elements.find(e => e.id === c.by)?.name;
+        l.skip('by', 'cases', 'required', 'options');
+        l.note('kind', 'lost', isWhen(c) ? 'case-rule' : 'any-of', isWhen(c) ? `XSD 1.0 cannot say that other fields depend on the value of "${by || 'a field'}". They can all be there, and all be left out.` : 'XSD cannot say that at least one of several fields has to be there, if more of them can be there. They can all be left out.', true);
+        return [];
+      }
       const l = report.look(c as unknown as Record<string, unknown>, own.place), options = c.kind === 'oneOf' && Array.isArray(c.options) ? c.options.map(x => x.map(i => o.elements.find(e => e.id === i))) : [], members = options.flat();
       const lost = (code: string, text: string) => { l.skip('required', 'options'); l.note('kind', 'lost', code, text, true); for (const e of members) if (e) loose.add(e.id); return []; };
       if (options.length < 2 || options.some(x => !x.length || x.includes(undefined))) return lost('composition', c.kind === 'oneOf' ? 'This "oneOf" is not complete' : `The rule "${c.kind}" is not known`);

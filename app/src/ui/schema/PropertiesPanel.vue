@@ -3,9 +3,10 @@
 // definition can be shared with other fields.
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import type { Definition } from '../../domain/formats';
+import { isWhen, type Composition, type Definition, type ObjectType, type When } from '../../domain/formats';
 import { inexactly } from '../../domain/convert/limits';
 import { fileName } from '../../domain/project';
+import { fieldsIn, inCases, valuesOf, valuesText, type InCase } from '../../domain/rules';
 import { elementName, type Item, type SchemaModel, type Use } from '../../domain/schema';
 import type { SchemaUser } from '../../domain/schemaUse';
 import type { Change, SchemaEditor } from '../../domain/schemaEdit';
@@ -168,7 +169,7 @@ function fieldLines(x: Item): Line[] {
     { ...text('Name', e.name, v => v.trim() ? editor.setField(e.id, 'name', v.trim()) : { refused: 'A field needs a name' }) },
     { label: 'Description', text: '', input: { value: e.description === undefined ? '' : String(e.description), lines: true, commit: v => change(editor.setField(e.id, 'description', v.trim() ? v : undefined)) } },
     ...typeLines(x),
-    yesNo('Required', e.required, { label: 'Not stated' }, v => editor.setField(e.id, 'required', v)),
+    (l => { if (e.required !== true && rulesOf(owner).some(r => isWhen(r) && r.by !== e.id && fieldsIn(r).includes(e.id))) l.input!.hint = 'It depends on a value, see below'; return l; })(yesNo('Required', e.required, { label: 'Not stated' }, v => editor.setField(e.id, 'required', v))),
     yesNo('Nullable', e.nullable, { label: 'Not stated' }, v => editor.setField(e.id, 'nullable', v)),
     choice('Role', e.role ?? '', roleOptions(e.role), v => editor.setField(e.id, 'role', v)),
     yesNo('Sensitive', e.sensitive, { label: 'Not decided', always: true }, v => editor.setField(e.id, 'sensitive', v)),
@@ -178,11 +179,98 @@ function fieldLines(x: Item): Line[] {
     ...others(e, ['id', 'name', 'description', 'type', 'required', 'nullable', 'role', 'sensitive', 'default', 'examples', 'deprecated', 'access']),
   ];
 }
+// ---- rules between the fields of an object ----
+
+const rulesOf = (d: Definition): Composition[] => { const t = d.type, all = t && 'object' in t ? t.object.composition : undefined; return Array.isArray(all) ? all : []; };
+/** What was chosen, but says nothing yet, so it is not in the file: another field that decides, with values that were typed. */
+const deciding = ref<{ field: string; by: string; values: unknown[] }>();
+const there: Option[] = [{ value: 'no', label: 'Not in this case' }, { value: 'optional', label: 'Optional' }, { value: 'required', label: 'Required' }];
+/** When a field is there, by the value of another one. */
+function caseSections(x: Item): Section[] {
+  const e = x.element!, t = x.definition.type, fields = t && 'object' in t ? t.object.elements : undefined;
+  if (!fields || !fields.includes(e)) return [];
+  const all = rulesOf(x.definition).filter((r): r is When => isWhen(r)), mine = all.filter(r => r.by !== e.id && fieldsIn(r).includes(e.id)), waiting = deciding.value?.field === e.id && !mine.some(r => r.by === deciding.value!.by) ? deciding.value : undefined;
+  const can = editor.deciders(e.id), nameOf = (id: string) => { const f = fields.find(f => f.id === id); return f ? elementName(f) : 'a field that is not here'; };
+  const kinds = model.typesOf(e.type).flatMap(d => d.type && 'union' in d.type ? d.type.union.options : []);
+  const one = (rule: When | undefined, by: string): Section => {
+    const known = by && fields.some(f => f.id === by) ? editor.decider(by) : {}, own = deciding.value?.field === e.id && deciding.value.by === by ? deciding.value.values : [], values = valuesOf(rule, [...known.values ?? [], ...own]), now = inCases(rule, e.id, values), name = nameOf(by);
+    // What is chosen here stays on the screen also when it says nothing, such as "optional" for every value.
+    const write = async (each: InCase[], other: 'no' | 'optional', also: unknown[] = [], only = now.only) => { deciding.value = { field: e.id, by, values: [...own, ...also] }; return change(editor.setCases(e.id, by, values, each, other, only)); };
+    const set = (i: number, c: Partial<InCase>) => write(now.each.map((x, n) => n === i ? { ...x, bare: undefined, ...c } : x), open ? now.other : 'optional');
+    const open = !known.values, no = now.each.some(c => c.there === 'no') || now.other === 'no';
+    return { title: 'Depends on a value', note: 'In which cases this field is used, or required, by the value of another field of the same object.', lines: [
+      { label: 'Depends on', text: '', input: { value: by, options: [{ value: '', label: 'Nothing' }, ...[...can, ...by && !can.some(f => f.id === by) ? fields.filter(f => f.id === by) : []].map(f => ({ value: f.id, label: elementName(f) }))], commit: async v => {
+        const wrong = rule ? await change(editor.dropCases(e.id, by)) : undefined;
+        if (!wrong) deciding.value = v ? { field: e.id, by: v, values: [] } : undefined;
+        return wrong;
+      } } },
+      ...by ? values.flatMap((v, i): Line[] => {
+        const c = now.each[i], label = `If ${name} is ${valuesText([v])}`;
+        return [
+          { label, text: '', input: { value: c.there, options: there, commit: w => set(i, { there: w as InCase['there'] }) } },
+          ...kinds.length && c.there !== 'no' ? [{ label: `${label}, what it is`, text: '', input: { value: c.as ?? '', options: [{ value: '', label: 'Any of its kinds' }, ...kinds.map(k => ({ value: k.id, label: k.name }))], commit: (w: string) => set(i, { as: w || undefined }) } }] : [],
+        ];
+      }) : [],
+      // That a case does not have it says nothing about the message. Only this does.
+      ...by && no ? [{ label: 'Outside of its cases', text: '', input: { value: String(now.only), hint: now.only ? undefined : 'The schema then says nothing about it', options: [{ value: 'false', label: 'Can be there' }, { value: 'true', label: 'Must not be there' }], commit: (w: string) => write(now.each, now.other, [], w === 'true') } }] : [],
+      ...by && open ? [
+        { label: 'If it is anything else', text: '', input: { value: no ? 'no' : 'optional', options: there.slice(0, 2), commit: (w: string) => write(w === 'no' ? now.each : now.each.map(c => c.there === 'no' ? { ...c, there: 'optional' } : { ...c, bare: undefined }), w as 'no' | 'optional') } },
+        { label: 'Add a value', text: '', input: { value: '', hint: `One that ${name} can have`, commit: async (v: string) => {
+          const n = Number(v), value = isNumber(known.builtin) ? n : v;
+          if (!v.trim()) return undefined;
+          if (isNumber(known.builtin) && (!Number.isFinite(n) || inexactly(v.trim(), n))) return 'This has to be a number';
+          if (values.includes(value)) return 'This value is already here';
+          deciding.value = { field: e.id, by, values: [...own, value] };
+          return undefined;
+        } } },
+      ] : [],
+    ] };
+  };
+  const decides = all.filter(r => r.by === e.id).map((r): Section => ({ title: 'Other fields depend on it', note: 'Select one of them to change this.', lines: caseLines(r, x.definition) }));
+  return [...decides, ...mine.map(r => one(r, r.by)), ...waiting ? [one(undefined, waiting.by)] : !mine.length && can.length ? [one(undefined, '')] : []];
+}
+/** A rule by a value, one line for each case. */
+function caseLines(r: When, d: Definition): Line[] {
+  const fields = 'object' in d.type ? d.type.object.elements : [], name = (id: string) => { const f = fields.find(f => f.id === id); return f ? elementName(f) : 'a field that is not here'; };
+  if (!Array.isArray(r.cases)) return [{ label: 'Rule', text: json(r) }];
+  const only = r.only?.length ? [{ label: 'Must not be there in other cases', text: r.only.map(name).join(', ') }] : [];
+  return [...r.cases.map(c => {
+    const kind = (f: string, o: string) => model.typesOf(fields.find(x => x.id === f)?.type).flatMap(d => d.type && 'union' in d.type ? d.type.union.options : []).find(k => k.id === o)?.name ?? 'a kind that is not here';
+    const all = [...(c.required ?? []).map(i => `${name(i)} is required`), ...(c.elements ?? []).filter(i => !c.required?.includes(i)).map(i => `${name(i)} is optional`), ...Object.entries(c.options ?? {}).map(([f, o]) => `${name(f)} is ${kind(f, o)}`)];
+    return { label: `If ${name(r.by)} is ${valuesText(c.values ?? [])}`, text: all.join(', ') };
+  }), ...only];
+}
+/** "At least one of", while it has less than two options and is not in the file. */
+const atLeast = ref<{ definition: string; options: string[][] }>();
+function atLeastSections(d: Definition): Section[] {
+  const t = d.type, object: ObjectType | undefined = t && 'object' in t ? t.object : undefined;
+  if (!object) return [];
+  const rules = rulesOf(d).filter((r): r is Exclude<Composition, When> => r.kind === 'anyOf' && 'options' in r && Array.isArray(r.options)), new_ = atLeast.value?.definition === d.id && !rules.length ? atLeast.value.options : undefined;
+  return [...rules.map(r => r.options), ...new_ ? [new_] : []].map((options, n): Section => {
+    const names = (o: string[]) => o.map(id => { const f = object.elements.find(f => f.id === id); return f ? elementName(f) : 'a field that is not here'; }).join(' with ');
+    const save = async (next: string[][]) => {
+      const left = next.filter(o => o.length);
+      if (left.length < 2 && !new_) return 'At least one of several needs two or more';
+      atLeast.value = left.length < 2 ? { definition: d.id, options: left } : undefined;
+      return left.length < 2 ? undefined : change(editor.setAtLeast(d.id, n, left));
+    };
+    return { title: 'Options', note: 'All fields of at least one option have to be there. More can be there too. Leave out a field that no option requires.', lines: object.elements.filter(e => options.some(o => o.includes(e.id)) || !e.required).map((e): Line => {
+      const at = options.flatMap((o, i) => o.includes(e.id) ? [i] : []), label = elementName(e);
+      if (at.length > 1) return { label, text: at.map(i => `Option ${i + 1}`).join(' and ') };
+      return { label, text: '', input: { value: at.length ? String(at[0]) : '', options: [{ value: '', label: 'Not part of it' }, ...options.map((o, i) => ({ value: String(i), label: `Option ${i + 1}: ${names(o)}` })), ...at.length && options[at[0]].length === 1 ? [] : [{ value: 'new', label: 'An option of its own' }]], commit: v => {
+        const next = options.map(o => o.filter(x => x !== e.id));
+        if (v === 'new') next.push([e.id]); else if (v) next[Number(v)].push(e.id);
+        return save(next);
+      } } };
+    }) };
+  });
+}
 const choices: Record<string, string> = { types: 'Kinds that can never be mixed up', oneOf: 'Exactly one kind fits', anyOf: 'At least one kind fits' };
 const kindsOf = (d: Definition, editable: boolean) => 'union' in d.type ? { kinds: d.type.union.options.map(o => ({ id: o.id, name: o.name, text: model.typeText(o.type) })), ...editable && { more: d.id } } : {};
 /** Only a definition that belongs to what is selected can be changed here. A reusable one is changed on its own page. */
 function definitionLines(d: Definition, editable: boolean, type = true): Line[] {
   const t = d.type, list = t && 'array' in t ? t.array : undefined, object = t && 'object' in t ? t.object : undefined, union = t && 'union' in t ? t.union : undefined;
+  const rules = rulesOf(d);
   const elements = new Map(object?.elements.map(e => [e.id, elementName(e)]));
   const items = list && model.typesOf(list.items)[0], fixed = (label: string, v: unknown): Line => ({ label, ...v === undefined ? { text: 'None', quiet: true } : { text: json(v) } });
   // A field has a description of its own, so the one of its type is only shown if there is one.
@@ -203,9 +291,13 @@ function definitionLines(d: Definition, editable: boolean, type = true): Line[] 
     ] : [],
     ...object ? [
       { label: 'Fields', text: String(object.elements.length) },
-      ...(object.composition ?? []).map(c => c.kind === 'oneOf' && Array.isArray(c.options)
-        ? { label: c.required ? 'Exactly one of' : 'At most one of', text: c.options.map(o => [o].flat().map(id => elements.get(id) ?? 'a field that is not here').join(' + ')).join(' or ') }
-        : { label: 'Rule', text: `${json(c)} (not supported)` }),
+      ...rules.flatMap((c): Line[] => isWhen(c) ? caseLines(c, d) : c.kind === 'anyOf' && editable ? [] : [(c.kind === 'oneOf' || c.kind === 'anyOf') && Array.isArray(c.options)
+        ? { label: c.kind === 'anyOf' ? 'At least one of' : c.required ? 'Exactly one of' : 'At most one of', text: c.options.map(o => [o].flat().map(id => elements.get(id) ?? 'a field that is not here').join(' + ')).join(' or ') }
+        : { label: 'Rule', text: `${json(c)} (not supported)` }]),
+      ...editable && object.elements.length > 1 && rules.filter(c => c.kind === 'anyOf').length < 2 ? [{ label: 'At least one of its fields', text: '', input: { value: String(rules.some(c => c.kind === 'anyOf') || atLeast.value?.definition === d.id), options: [{ value: 'false', label: 'No such rule' }, { value: 'true', label: 'Has to be there' }], commit: async (v: string) => {
+        atLeast.value = v === 'true' ? { definition: d.id, options: [] } : undefined;
+        return v === 'false' && rules.some(c => c.kind === 'anyOf') ? change(editor.setAtLeast(d.id, 0, [])) : undefined;
+      } } }] : [],
       editable ? choice('Dynamic entries', String(Boolean(object.entries)), [{ value: 'false', label: 'Not described' }, { value: 'true', label: 'Yes, with a name and a value' }], v => editor.setEntries(d.id, v === 'true'), object.entries ? undefined : 'Properties whose names are not known before')
         : { label: 'Dynamic entries', ...object.entries ? { text: `any name → ${model.typeText(object.entries.value?.type)}` } : { text: 'Not described', quiet: true } },
       ...others(object, ['elements', 'composition', 'entries']),
@@ -229,7 +321,7 @@ const sections = computed((): Section[] => {
   const places = model.placesOf(x.definition.id).length, shared = (n: number) => `Used in ${many(n)}. A change here applies to all of them.`;
   if (!x.element) {
     const d = x.definition, name = d.name ? [text('Name', d.name, v => editor.setDefinitionName(d.id, v))] : [];
-    return [{ title: 'Definition', note: d.name && places > 1 ? shared(places) : undefined, lines: [...name, ...definitionLines(d, true)], ...kindsOf(d, true), uses: model.placesOf(d.id) }, ...newLimits(x)];
+    return [{ title: 'Definition', note: d.name && places > 1 ? shared(places) : undefined, lines: [...name, ...definitionLines(d, true)], ...kindsOf(d, true), uses: model.placesOf(d.id) }, ...atLeastSections(d), ...newLimits(x)];
   }
   const about = (d: Definition, title: string): Section => d.name
     ? { title: `${title}: ${d.name}`, note: 'Reusable definition. Show it to change it.', definition: d, lines: definitionLines(d, false), ...kindsOf(d, false), uses: model.placesOf(d.id) }
@@ -239,8 +331,9 @@ const sections = computed((): Section[] => {
   // A list has a definition for itself and one for its items.
   return [
     { title: entryTitle[x.element.role] ?? 'Field', note: entryNote[x.element.role] ?? (x.definition.name && places > 1 ? `Part of ${x.definition.name}, which is used in ${many(places)}. A change here applies to all of them.` : undefined), lines: fieldLines(x) },
+    ...caseSections(x),
     ...newLimits(x),
-    ...types.map((d, i) => about(d, d.type && 'array' in d.type ? 'List' : i && 'array' in (x.types[i - 1].type ?? {}) ? 'List item' : 'Type')),
+    ...types.flatMap((d, i) => [about(d, d.type && 'array' in d.type ? 'List' : i && 'array' in (x.types[i - 1].type ?? {}) ? 'List item' : 'Type'), ...d.name ? [] : atLeastSections(d)]),
   ];
 });
 /** Each mapping or integration once, with everything that it does with the field. */

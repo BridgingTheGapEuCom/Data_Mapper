@@ -1,4 +1,5 @@
 import type { Definition, UdmDocument } from '../formats';
+import { leftOf } from '../rules';
 import { decode, encode } from './bytes';
 import { changesSince, companionOf, elementsOf, idsOf, importedState, placesIn, UNMARKED, type Change, type Companion, type Decision } from './companion';
 import { readSchema } from './convert';
@@ -202,7 +203,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
 
 /** The files with only the new names, and without the alternatives that go as a whole. A name that is new everywhere changes no meaning, so the rest is compared with this. */
 async function renamedOnly(base: Stage, was: Definition[], now: Definition[], cut: Set<string>, planned: (now: Definition[]) => Plan, written: (p: Plan) => File[], keys: (p: Plan) => readonly [string[], Record<string, number>], read: typeof readSchema, request: { main: string; used: string[]; version?: string; reading: number }): Promise<Sources> {
-  const fields = elementsOf(now), names = new Map(now.map(d => [d.id, d.name])), renamed = was.map(d => ({ ...d, ...d.name && names.get(d.id) && { name: names.get(d.id) }, type: 'object' in d.type ? { object: { ...d.type.object, ...d.type.object.composition && { composition: d.type.object.composition.map(c => ({ ...c, options: c.options.map(o => o.filter(i => !cut.has(i))).filter(o => o.length) })).filter(c => c.options.length > 1) }, elements: d.type.object.elements.filter(e => !cut.has(e.id)).map(e => ({ ...e, name: fields.get(e.id)?.name ?? e.name })) } } : d.type }));
+  const fields = elementsOf(now), names = new Map(now.map(d => [d.id, d.name])), renamed = was.map(d => ({ ...d, ...d.name && names.get(d.id) && { name: names.get(d.id) }, type: 'object' in d.type ? { object: { ...d.type.object, ...d.type.object.composition && { composition: leftOf(d.type.object.composition, { has: i => !cut.has(i) }) }, elements: d.type.object.elements.filter(e => !cut.has(e.id)).map(e => ({ ...e, name: fields.get(e.id)?.name ?? e.name })) } } : d.type }));
   if (equal(renamed, was)) return base.sources;
   const plan = planned(renamed);
   if (plan.reasons.size || !plan.texts.size) return base.sources;

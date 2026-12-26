@@ -60,6 +60,11 @@ export class Report {
   /** "unknown" is the text for a property that nothing has dealt with. */
   constructor(private readonly unknown: (key: string) => string) {}
 
+  /** Does something only for its result. */
+  quietly<T>(action: () => T): T {
+    const [notes, looks, { preserved, fields }] = [this.notes.length, this.looks.length, this];
+    try { return action(); } finally { this.notes.length = notes; this.looks.length = looks; Object.assign(this, { preserved, fields }); }
+  }
   look(value: Record<string, unknown>, place: Place) { const l = new Look(this, value, place); this.looks.push(l); return l; }
   note(note: Note) { this.notes.push(note); }
   /** Counted while they are made, so that a small file which would grow without end stops here. */

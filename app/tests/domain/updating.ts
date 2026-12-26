@@ -1,3 +1,4 @@
+import { leftOf } from '../../src/domain/rules';
 import { importSchema } from '../../src/domain/convert/convert';
 import { companionOf, type Companion } from '../../src/domain/convert/companion';
 import { sha256 } from '../../src/domain/convert/sha256';
@@ -42,7 +43,7 @@ export class Udm {
       const e = this.field(path);
       for (const { type } of this.all) if ('object' in type && type.object.elements.includes(e)) {
         type.object.elements = type.object.elements.filter(x => x !== e);
-        const left = type.object.composition?.map(c => ({ ...c, options: c.options.map(o => o.filter(i => i !== e.id)).filter(o => o.length) })).filter(c => c.options.length > 1);
+        const left = leftOf(type.object.composition, { has: i => i !== e.id });
         if (left?.length) type.object.composition = left; else delete type.object.composition;
       }
     }

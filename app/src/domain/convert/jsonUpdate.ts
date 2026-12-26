@@ -1,6 +1,6 @@
-import type { Definition, Element, Entries, Union } from '../formats';
+import { choicesOf, whenOf, type Composition, type Definition, type Element, type Entries, type Union } from '../formats';
 import { allParts } from '../project';
-import { leftOf, type Rule } from './versions';
+import { leftOf } from '../rules';
 import { ABOUT, ADDRESS, LISTS, means, NAMES, RULES, visit, type Draft } from './jsonDrafts';
 import { Clash, type Text, type Written } from './jsonText';
 import { isNull, matches, Reach, shapeOf, spotKey, type Shape, type Spot } from './jsonReach';
@@ -45,11 +45,13 @@ const said = (all: Map<string, Definition>, { type, ...e }: { type: Definition['
 const ANY_NAME = ['additionalProperties', 'unevaluatedProperties', 'patternProperties'];
 const short = (v: unknown) => { const t = JSON.stringify(v) ?? ''; return t.length > 60 ? `${t.slice(0, 60)}…` : t; };
 const count = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
+/** The same values, in any order. */
+const same2 = (a: unknown[], b: unknown[]) => a.length === b.length && a.every(v => b.includes(v));
 
 /** One schema of the original with the changes that one value wants there. */
 interface Entry { key: string; value: unknown; was?: string }
 interface MapEdit { rename: Map<string, string>; drop: Set<string>; add: { key: string; value: unknown; after?: string }[]; lists: Map<string, unknown[]> }
-interface Parts { elements: Element[]; composition?: Rule[]; entries?: Entries }
+interface Parts { elements: Element[]; composition?: Composition[]; entries?: Entries }
 
 class Work {
   readonly entries: Entry[];
@@ -81,6 +83,8 @@ export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, strin
 interface Input { sources: Sources; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** How the original was read. */ reading: number; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
 
 const AMOUNTS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'], TOTAL = 'JSON Schema cannot say how many digits a number has in all', TOO_SMALL = 'A step for so many digits after the point is too small for a number here';
+/** The place of a new field that belongs to one case. */
+interface InCase { spot: Spot; required: boolean; only: boolean }
 export class Planner {
   private readonly reasons = new Map<string, Reason[]>();
   private readonly notes = new Map<string, Set<string>>();
@@ -600,8 +604,9 @@ export class Planner {
   private fields(value: string, was: Definition, now: Definition, id: string) {
     const [a, b] = [was, now].map(d => 'object' in d.type ? d.type.object as Parts : { elements: [] } as Parts), old = new Map(a.elements.map(e => [e.id, e])), next = new Map(b.elements.map(e => [e.id, e])), all = this.reach.of(value), cut = this.cutOut(value, a, next, all);
     const spots = all.filter(s => !cut.some(c => c.file === s.file && (s.pointer === c.pointer || s.pointer.startsWith(`${c.pointer}/`))));
-    const groups = (o: { composition?: Rule[] }) => JSON.stringify((o.composition ?? []).map(c => [c.kind, c.required, c.options.map(x => x.toSorted()).toSorted()])), grouped = new Set([...a.composition ?? [], ...b.composition ?? []].flatMap(c => c.options.flat()));
-    if (groups({ ...a, composition: leftOf(a.composition, next) }) !== groups(b)) this.attempt(id, () => unsupported('Which of its fields belong together ("one of several") cannot be changed in the original yet'));
+    const groups = (o: { composition?: Composition[] }) => JSON.stringify(choicesOf(o).map(c => [c.kind, c.required, c.options.map(x => x.toSorted()).toSorted()])), grouped = new Set([...choicesOf(a), ...choicesOf(b)].flatMap(c => c.options.flat())), left = { composition: leftOf(a.composition, { has: i => next.has(i) || this.fieldsNow.has(i) }) };
+    if (groups(left) !== groups(b)) this.attempt(id, () => unsupported('Which of its fields belong together ("one of several") cannot be changed in the original yet'));
+    const inCase = this.caseRules(value, left, b, old, spots, id);
     const owned = new Set((this.input.owners.get(value) ?? []).map(spotKey)), mine = (s: Spot) => owned.has(spotKey(s)), rename = new Map<string, string>(), gone = new Map<string, string>();
     for (const e of a.elements) {
       const n = next.get(e.id);
@@ -611,9 +616,11 @@ export class Planner {
     for (const s of spots) this.rewrite(value, s, rename, gone, a.elements);
     for (const [i, e] of b.elements.entries()) {
       const x = old.get(e.id);
-      if (!x) { if (!this.fieldsBefore.has(e.id)) this.attempt(e.id, () => this.addField(value, e, b.elements.slice(0, i), old, spots, grouped)); continue; }
+      if (!x) { if (!this.fieldsBefore.has(e.id)) this.attempt(e.id, () => this.addField(value, e, b.elements.slice(0, i), old, spots, grouped, inCase.get(e.id))); continue; }
       if (x.role !== e.role) this.attempt(e.id, () => unsupported(`JSON Schema has no ${e.role}`));
-      if (x.required !== e.required) this.attempt(e.id, () => {
+      // "At least one of" with only one option left: the original says with this option that its fields are required.
+      const last = e.required && choicesOf(a).some(c => c.kind === 'anyOf' && c.required && (o => o.length === 1 && o[0].includes(e.id))(c.options.map(o => o.filter(i => next.has(i))).filter(o => o.length)));
+      if (x.required !== e.required && !last) this.attempt(e.id, () => {
         if (grouped.has(e.id)) { this.requireInside(value, e, x, b, spots); return; }
         this.require(value, e.name, e.required, e.id, x.name);
       });
@@ -626,6 +633,43 @@ export class Planner {
       for (const key of ['examples', 'deprecated', 'access'] as const) if (!same(x[key] || undefined, e[key] || undefined)) this.attempt(e.id, () => this.fact(e.id, key, e));
     }
     this.dynamicEntries(value, a, b, spots);
+  }
+
+  // ---- what depends on the value of a field ----
+
+  /**
+   * What a case requires can be written, if one alternative or one condition of the original is for exactly these values. A new
+   * field can go into such a case. The place for it is returned. Everything else that is different in the rules is refused.
+   */
+  private caseRules(value: string, was: { composition?: Composition[] }, now: Parts, old: Map<string, Element>, spots: Spot[], id: string): Map<string, InCase> {
+    const out = new Map<string, InCase>(), [x, y] = [whenOf(was), whenOf(now)], key = (all: typeof x, but: (id: string) => boolean) => JSON.stringify(all.map(r => [r.by, (r.only ?? []).filter(e => !but(e)).toSorted(), r.cases.map(c => [c.values.map(v => JSON.stringify(v)).sort(), (c.elements ?? []).filter(e => !but(e)).toSorted(), Object.entries(c.options ?? {}).sort()]).sort((p, q) => JSON.stringify(p) < JSON.stringify(q) ? -1 : 1)]).sort((p, q) => JSON.stringify(p) < JSON.stringify(q) ? -1 : 1)), fresh = (e: string) => !old.has(e) && !this.fieldsBefore.has(e);
+    const same = JSON.stringify(x) === JSON.stringify(y);
+    if (same) return out;
+    if (key(x, () => false) !== key(y, fresh)) { this.attempt(id, () => unsupported('Which fields there are for which value cannot be changed in the original yet. Only what a case requires, and a new field of one case, can be written')); return out; }
+    for (const r of y) {
+      const by = old.get(r.by)!.name, before = x.find(o => o.by === r.by)!;
+      for (const c of r.cases) {
+        const b = before.cases.find(o => same2(o.values, c.values))!, has = (l: string[] | undefined, e: string) => l?.includes(e) === true;
+        for (const e of (c.elements ?? []).filter(fresh)) this.attempt(e, () => {
+          if (r.cases.filter(o => has(o.elements, e)).length > 1) unsupported('It is there in several cases. The original would need it in each of them');
+          out.set(e, { spot: this.caseAt(by, c.values, spots), required: has(c.required, e), only: has(r.only, e) });
+        });
+        for (const e of new Set([...b.required ?? [], ...c.required ?? []])) if (old.has(e) && has(b.required, e) !== has(c.required, e)) this.attempt(e, () => {
+          const w = this.work(value, this.caseAt(by, c.values, spots), e), name = now.elements.find(n => n.id === e)!.name, names = list(w.get('required'));
+          if (has(c.required, e)) { if (!names.includes(name)) w.set('required', [...names, name], ['type', 'properties']); return; }
+          if (!names.includes(name)) unsupported('The original requires it in another way');
+          const rest = names.filter(n => n !== name);
+          if (rest.length) w.set('required', rest); else w.drop('required');
+        });
+      }
+    }
+    return out;
+  }
+  /** Where the original describes what holds for these values. */
+  private caseAt(by: string, values: unknown[], spots: Spot[]): Spot {
+    const says = (s: Spot) => { const p = (this.reach.rules(s).properties as Record<string, unknown> | undefined)?.[by], v = isObject(p) ? 'const' in p ? [p.const] : p.enum : undefined; return Array.isArray(v) && same2(v, values); };
+    const at = spots.filter(s => s.how === 'alternative' && says(s)), then = spots.filter(s => s.pointer.endsWith('/if') && says(s)).flatMap(s => spots.filter(t => t.file === s.file && t.pointer === s.pointer.replace(/if$/, 'then'))), all = [...at, ...then];
+    return all.length === 1 ? all[0] : unsupported(all.length ? 'The original has several parts for these values' : 'The original has no part that is only for these values', all[0]);
   }
 
   // ---- fields with any name ----
@@ -785,7 +829,7 @@ export class Planner {
    * message that fits it has something to do with the change. The other alternatives stay as they are.
    */
   private cutOut(value: string, a: Parts, next: Map<string, Element>, spots: Spot[]): At[] {
-    const out: At[] = [], option = (a.composition ?? []).flatMap(c => c.options), gone = new Map(a.elements.filter(e => !next.has(e.id) && !this.fieldsNow.has(e.id)).map(e => [e.name, e.id]));
+    const out: At[] = [], option = choicesOf(a).flatMap(c => c.options), gone = new Map(a.elements.filter(e => !next.has(e.id) && !this.fieldsNow.has(e.id)).map(e => [e.name, e.id]));
     if (![...gone.values()].some(id => option.some(o => o.includes(id)))) return out;
     for (const s of spots) for (const k of ['oneOf', 'anyOf']) {
       const all = list(this.reach.rules(s)[k]).map((_, index) => {
@@ -809,7 +853,7 @@ export class Planner {
   }
   /** A field of one of several options is required inside of its alternative, and only there. */
   private requireInside(value: string, e: Element, was: Element, now: Parts, spots: Spot[]) {
-    const mates = now.composition?.flatMap(c => c.options).find(o => o.includes(e.id)) ?? [], at = spots.filter(s => s.how === 'alternative' && (e.required ? own(this.reach.rules(s).properties, was.name) : list(this.reach.rules(s).required).includes(was.name)));
+    const mates = choicesOf(now).flatMap(c => c.options).find(o => o.includes(e.id)) ?? [], at = spots.filter(s => s.how === 'alternative' && (e.required ? own(this.reach.rules(s).properties, was.name) : list(this.reach.rules(s).required).includes(was.name)));
     if (!e.required && !now.elements.some(x => x !== e && x.required && mates.includes(x.id))) unsupported('Nothing else in its alternative of the original is required, and this is what tells the alternatives apart. The field is only there if its alternative is used, so other messages do not need it');
     if (at.length !== 1) unsupported('The original says in another way which of these fields are there', at[0]);
     const w = this.work(value, at[0], e.id), names = list(w.get('required'));
@@ -845,10 +889,10 @@ export class Planner {
     if (!list(w.get('required')).includes(name)) w.set('required', [...list(w.get('required')), name], ['type', 'properties']);
   }
 
-  private addField(value: string, e: Element, before: Element[], old: Map<string, Element>, spots: Spot[], grouped: Set<string>) {
+  private addField(value: string, e: Element, before: Element[], old: Map<string, Element>, spots: Spot[], grouped: Set<string>, into?: InCase) {
     if (grouped.has(e.id)) unsupported('Which of its fields belong together ("one of several") cannot be changed in the original yet');
     if (e.role !== 'property') unsupported(`JSON Schema has no ${e.role}`);
-    const looks = this.looks(value).filter(s => { const r = this.reach.rules(s); return isObject(r.properties) || r.type !== undefined; });
+    const looks = into ? [into.spot] : this.looks(value).filter(s => { const r = this.reach.rules(s); return isObject(r.properties) || r.type !== undefined; });
     if (!looks.length) unsupported('The original describes this object only with alternatives', spots[0]);
     // It comes after the field that it follows in UDM.
     const prior = before.toReversed().map(p => ({ p, was: old.get(p.id)?.name })).find(({ was }) => was !== undefined && looks.some(s => own(this.reach.rules(s).properties, was))), s = looks.find(s => prior ? own(this.reach.rules(s).properties, prior.was!) : isObject(this.reach.rules(s).properties)) ?? looks[0];
@@ -865,7 +909,13 @@ export class Planner {
     const made = this.make(shapeOf(this.after, e.type), { file: s.file, pointer: `${s.pointer}/properties/x` }, e.nullable, true) as Record<string, unknown>, content = { ...made, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...this.facts(e, this.reach.draft(s)) };
     if (isObject(this.reach.rules(s).properties)) edit.add.push({ key: e.name, value: content, after: previous && near?.name === previous.key ? previous.key : prior?.was });
     else w.set('properties', { ...w.get('properties') as object, [e.name]: content }, [...ADDRESS, 'title', 'description', 'type']);
-    if (e.required) this.require2(w, e.name);
+    if (e.required || into?.required) this.require2(w, e.name);
+    // Whether the original forbids it for the other values has to be what UDM says.
+    if (into) {
+      const others = s.how === 'alternative' ? spots.filter(x => x.how === 'alternative' && spotKey(x) !== spotKey(s)) : [], shut = others.filter(x => this.reach.rules(x).additionalProperties === false);
+      if (into.only && (!others.length || shut.length < others.length)) unsupported('The original does not forbid a new field for the other values, and UDM says that it must not be there. A field that can be there for them can be written');
+      if (!into.only && shut.length) unsupported('The original allows only its own fields for the other values, and UDM does not say that this one must not be there', shut[0]);
+    }
   }
   private require2(w: Work, name: string) { if (!list(w.get('required')).includes(name)) w.set('required', [...list(w.get('required')), name], ['type', 'properties']); }
 
@@ -935,7 +985,7 @@ export class Planner {
     if (s.form === 'builtin') { const t = TYPES[s.builtin!] ?? unsupported(`The type "${s.builtin}" is not known`); return done({ ...t, ...s.builtin === 'any' && field && !orNull && !('enum' in limits) && { type: NOT_NULL }, ...limits }); }
     if (s.form === 'list') { const inner = shapeOf(this.after, s.items); if (s.unique) this.since('lists without the same entry twice'); return done({ type: 'array', items: { ...this.make(inner, from, Boolean(s.nulls), false, depth + 1), ...this.described(inner) }, ...limits, ...s.unique && { uniqueItems: true } }); }
     const o = (s.object!.type as { object: { elements: Element[]; composition?: unknown[]; entries?: Entries } }).object, names = o.elements.map(e => e.name);
-    if (o.composition?.length) unsupported('Fields of which only one can be there cannot be written into the original yet');
+    if (o.composition?.length) unsupported('Rules about which fields belong together, or depend on a value, cannot be written into the original for a new object yet');
     if (new Set(names).size < names.length) unsupported('Two of its fields have the same name');
     const free = o.entries, key = free && shapeOf(this.after, free.key.type), any = !free ? {} : ((): Record<string, unknown> => {
       const content = { ...this.make(shapeOf(this.after, free.value.type), from, free.value.nullable, true, depth + 1), ...free.value.description !== undefined && { description: free.value.description } }, { type: _, ...limits } = this.make(key!, from, false, false, depth + 1);

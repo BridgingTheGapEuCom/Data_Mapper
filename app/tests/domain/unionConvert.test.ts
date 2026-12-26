@@ -74,7 +74,7 @@ test('the Language Server Protocol: every definition is there, and what is not e
   expect((all.get('Request / params') as unknown[])[6]).toEqual({ anyOf: { Type: { uses: 'Type' }, list: { items: { uses: 'Type' } } } });
   expect((all.get('EnumerationEntry / value') as unknown[])[6]).toEqual({ types: { string: 'string', number: 'decimal' } });
   // That it can be imported does not make it exact.
-  expect(significant(a.conversion).map(n => n.code).sort()).toEqual(['anyOf', 'anyOf', 'anyOf', 'anyOf', 'closed']);
+  expect(significant(a.conversion).map(n => n.code).sort()).toEqual(['anyOf', 'anyOf', 'closed']);
   const it = (await imported([{ path: 'lsp.json', bytes: bytes(text) }]))!, same = await update(it, () => {}), more = await update(it, u => { u.field('Request/params').required = true; });
   expect(textOf(same.answer.files![0].bytes)).toBe(text);
   const want = JSON.parse(text); want.definitions.Request.required.push('params');

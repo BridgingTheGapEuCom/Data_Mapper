@@ -23,6 +23,22 @@ export interface Entries {
   value: { id: string; type: Type; nullable: boolean; description?: string; sensitive?: boolean };
 }
 
+/**
+ * A rule between the fields of an object. "oneOf": exactly one of the options is there. "anyOf": all fields of at least one option
+ * are there. "when": the value of one field says which others are there.
+ */
+export type Composition = { kind: string; required: boolean; options: string[][] } | When;
+export interface When { kind: 'when'; /** The field whose value decides. */ by: string; /** Fields that must not be there except in the cases that name them in "elements". */ only?: string[]; cases: Case[] }
+/**
+ * What holds for these values. A field that some case has in "elements" is described by the cases that name it. For other values
+ * nothing is said about it, so it is not forbidden. This needs "only".
+ */
+export interface Case { values: unknown[]; elements?: string[]; required?: string[]; /** Which kind a value of several kinds has: field -> option. */ options?: Record<string, string> }
+export const isWhen = (c: { kind: string }): c is When => c.kind === 'when';
+/** The rules about groups of fields. An object that stands for several kinds has one too. */
+export const choicesOf = (o: { composition?: Composition[] } | undefined) => (o?.composition ?? []).filter((c): c is Exclude<Composition, When> => !isWhen(c));
+export const whenOf = (o: { composition?: Composition[] } | undefined) => (o?.composition ?? []).filter(isWhen);
+
 export interface ObjectType {
   elements: Element[];
   entries?: Entries;
@@ -30,7 +46,7 @@ export interface ObjectType {
   pair?: string;
   /** Never in a file: this object stands for a value of several kinds, and says what kind of choice it is. See "objectOf". */
   union?: string;
-  composition?: { kind: string; required: boolean; options: string[][] }[];
+  composition?: Composition[];
 }
 
 export interface Element {

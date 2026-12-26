@@ -91,7 +91,7 @@ describe('what the versions do not have in common', () => {
   test('a discriminator', async () => {
     const pet = (kind: string, more: object) => obj({ kind: { type: 'string', enum: [kind] }, ...more }, { required: ['kind'] }), ref = (n: string) => ({ $ref: `#/components/schemas/${n}` });
     const a = await read(types('3.0', { Pet: { oneOf: [ref('Cat'), ref('Dog')], discriminator: { propertyName: 'kind', mapping: { c: '#/components/schemas/Cat' } } }, Cat: pet('c', { lives: { type: 'integer' } }), Dog: pet('d', { size: { type: 'string' } }) }));
-    expect([shapes(a.conversion.result).Pet, codes(a.conversion).filter(c => c !== 'lost copied')]).toEqual(['{kind*: string enum=["c","d"], lives: integer, size: string}', ['approximated! oneOf', 'lost discriminator']]);
+    expect([shapes(a.conversion.result).Pet, codes(a.conversion).filter(c => c !== 'lost copied')]).toEqual(['{kind*: string enum=["c","d"], lives: integer, size: string}', []]);
     // As a base of others, it says that there is more than it describes.
     const b = await read(types('3.0', { Base: obj({ kind: { type: 'string' } }, { discriminator: { propertyName: 'kind' } }), Cat: { allOf: [ref('Base'), obj({ lives: { type: 'integer' } })] } }));
     expect([shapes(b.conversion.result), codes(b.conversion)]).toEqual([{ Base: '{kind: string}', Cat: '{lives: integer, kind: string}' }, ['lost copied', 'lost! discriminator', 'lost! discriminator']]);

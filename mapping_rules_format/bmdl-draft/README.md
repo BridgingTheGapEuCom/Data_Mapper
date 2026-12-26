@@ -305,7 +305,7 @@ An object can say that only one of several elements is used. The elements are de
 - `required: true` on the `oneOf` means exactly one option is used; `false` means one or none.
 - Using two options is a violation, even if one of them is only partly filled.
 - Every element of a `oneOf` can be absent. Its own `required` counts only when its option is used.
-- `oneOf` is the only kind in 0.1. Another kind is kept and reported as information.
+- `oneOf` is the only kind in 0.1. Version 0.2 also has `when` and `anyOf`, see below. Another kind is kept and reported as information.
 
 A complete option is not the same as an option that is always filled: an `if` can fill the IBAN and BIC together and still leave the payment empty in other cases. When a mapping fills such an object, there is a warning if:
 
@@ -314,6 +314,66 @@ A complete option is not the same as an option that is always filled: an `if` ca
 - an option can be used without one of its required elements, even if the `oneOf` itself is optional.
 
 Options in different branches of one `if` never meet. Copying each option of a source `oneOf` to an option of the target is fine too.
+
+## Fields that depend on a value
+
+With `udmVersion` 0.2, the value of one field can say which other fields are described, required or forbidden:
+
+```json
+"composition": [
+  { "kind": "when", "by": "el_pay_kind", "only": ["el_pay_bic"], "cases": [
+    { "values": ["card"], "elements": ["el_pay_number"], "required": ["el_pay_number"] },
+    { "values": ["iban"], "elements": ["el_pay_iban", "el_pay_bic"], "required": ["el_pay_iban"] }
+  ] }
+]
+```
+
+| Part | Meaning |
+| --- | --- |
+| `by` | The field that decides. It has a simple type and is in the same object |
+| `values` | The values of this case. Each value is in one case only |
+| `elements` | Fields that this case **describes**. For values whose case does not name them, the schema says nothing about them: they are not required, and **not forbidden** |
+| `required` | Fields that must be there in this case |
+| `only` | Fields that **must not be there** except in the cases that have them in `elements`. Their own `required` is `false` |
+| `options` | For a value of several kinds: which kind it has in this case, such as `{ "el_event_data": "opt_data_created" }` |
+
+These are three separate facts, and none follows from another one:
+
+| The schema says | In the rule |
+| --- | --- |
+| Required for a card, optional for everything else | Only in `required` |
+| Described and required for a card, and nothing is said about other values | In `elements` and `required` |
+| Allowed only for a card | In `elements` and `only` |
+| Allowed only for a card, and then required | In all three |
+
+- In the example, a card with an IBAN beside it is right. A card with a BIC is not.
+- For a value without a case, and if the deciding field is not there, only the fields in `only` must not be there. Nothing is required by the rule.
+- A field that no case has in `elements` is described for all values.
+- There are no expressions. A case is a list of values, and nothing else.
+- A field can be in `elements` of one rule only, and not in a `oneOf` too.
+
+`anyOf` says that at least one of several fields is there:
+
+```json
+{ "kind": "anyOf", "required": true, "options": [["el_mail"], ["el_phone", "el_prefix"]] }
+```
+
+All fields of at least one option are there. More than one option is right too. This is the difference to `oneOf`.
+
+An option names only what has to be there together. A field that is only allowed beside it, such as an optional name, is in no option. `anyOf` forbids nothing.
+
+| What a mapping does | Result |
+| --- | --- |
+| The deciding field gets a fixed value, or one in each branch of an `if` | It is certain which case applies. Its required fields have to be mapped |
+| The deciding field is copied, and the source lists its values or has the same rule | Each case that can happen is checked, also inside of an `if` that tests this value |
+| Nothing is known about the value | A warning for each case, with "It is not known if it can have this value". For a calculated value, also a note that it is not certain which fields are needed |
+| A field in `only` is filled in a case that does not have it | Warning |
+| Another field is filled in a case that does not describe it | Allowed. An information says that the schema does not describe it there |
+| A kind is filled that the case does not have | Error if it is certain, otherwise a warning |
+| A field of the source is only there in some cases, and the target requires it | Warning, with the case |
+| No option of an `anyOf` is filled in every case | Warning |
+
+These warnings are answered like all others: with `notMapped` and a reason, or with `accepted` where the check has a name. BMDL has nothing new for them.
 
 ## Default values
 
@@ -397,7 +457,7 @@ An object can have fields whose names nobody knows before, such as one label for
 - A field in `elements` is never one of the entries.
 - An object without `entries` does not forbid other fields. It says nothing about them.
 - The entry, its name and its value each have an ID, which stays the same like the ID of a field.
-- `udmVersion` is 0.2 in a file that uses `entries`, `union`, `nullableItems` or one of the [small facts](#limits-and-other-small-facts), and stays 0.1 in all others.
+- `udmVersion` is 0.2 in a file that uses `entries`, `union`, `nullableItems`, `when`, `anyOf` or one of the [small facts](#limits-and-other-small-facts), and stays 0.1 in all others.
 
 A mapping uses the operations that BMDL already has. The path to the entries is like the path to a list, and each entry has a name and a value:
 
@@ -709,7 +769,7 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 - A UDM definition without a `name` is anonymous. Exactly one place in the UDM document refers to it, and that place is its owner; nothing else is stored. A second one is an error. References from mappings and integration files do not count. Adding a name makes the definition reusable, and all IDs stay the same. The editor should call this "Promote to reusable definition" and not offer it as a rename; to only make a schema clearer, use the name and description of the owning element. The editor deletes an anonymous definition with its owner, while a reusable one stays; an anonymous one that nothing refers to is reported as information.
 - Every UDM element states `required` and `nullable`. There is no default; leaving one out is a syntax error. The editor always saves both, and an import fills them in from the source format's rules.
 - Every UDM revision has its own version. A mapping stays on its version until the architect moves it.
-- A UDM object can say that only one of several elements is used (`composition` with `oneOf`), and a UDM element can have a `default`.
+- A UDM object can say that only one of several elements is used (`composition` with `oneOf`), that the value of one element decides about others (`when`), and that at least one is there (`anyOf`), and a UDM element can have a `default`.
 - In a schema, a type that is not in the same document, a missing name, and a lower limit above its upper limit are errors. An unknown built-in type and a name that is used twice are warnings; an attribute and an element of one object may share a name.
 - Conditions on a call and parallel calls belong in a sequence diagram, not in the integration file. What an answer means and what to send back, such as ACK or NACK, belongs in a mapping.
 - Every mapping file has its own ID and version, with the same rules as a schema.

@@ -1,3 +1,4 @@
+import { choicesOf } from '../../src/domain/formats';
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -96,7 +97,7 @@ export function fits(definitions: Definition[], start: string, message: Node): b
     let x = t;
     while ('ref' in x && !by.get(x.ref.definition)!.constraints) x = by.get(x.ref.definition)!.type;
     if (!('object' in x)) return !n.nodes.length && !Object.keys(n.attrs).length && value(n.text, x);
-    const { elements, composition = [] } = x.object, free = new Set(composition.flatMap(c => c.options.flat()));
+    const { elements } = x.object, composition = choicesOf(x.object), free = new Set(composition.flatMap(c => c.options.flat()));
     const there = new Map(elements.map(e => [e.id, e.role === 'attribute' ? e.name in n.attrs ? 1 : 0 : e.role === 'text' ? 1 : n.nodes.filter(c => c.local === e.name).length]));
     if (Object.keys(n.attrs).some(k => !elements.some(e => e.role === 'attribute' && e.name === k)) || n.nodes.some(c => !elements.some(e => e.role === 'element' && e.name === c.local)) || (n.text.trim() && !n.nodes.length && !elements.some(e => e.role === 'text'))) return false;
     for (const e of elements) {
@@ -155,7 +156,7 @@ export function randomXmlUdm(r: Random): { definitions: Definition[]; message: (
     while ('ref' in x) x = by.get(x.ref.definition)!.type;
     if ('array' in x) { const { items, minItems = 0, maxItems = 4 } = x.array; return Array.from({ length: r.chance(0.1) ? r.below(5) : minItems + r.below(Math.max(1, maxItems - minItems + 1)) }, () => say(name, items)).join(''); }
     if (!('object' in x)) return `<${name}>${text(t)}</${name}>`;
-    const { elements, composition: [c] = [] } = x.object, used = c && (c.required || r.chance(0.7)) ? r.one(c.options) : [], all = c?.options.flat() ?? [], there = elements.filter(e => r.chance(0.03) || (all.includes(e.id) ? used.includes(e.id) && (e.required || r.chance(0.7)) : r.chance(e.required ? 0.97 : 0.5)));
+    const { elements } = x.object, [c] = choicesOf(x.object), used = c && (c.required || r.chance(0.7)) ? r.one(c.options) : [], all = c?.options.flat() ?? [], there = elements.filter(e => r.chance(0.03) || (all.includes(e.id) ? used.includes(e.id) && (e.required || r.chance(0.7)) : r.chance(e.required ? 0.97 : 0.5)));
     return `<${name}${there.filter(e => e.role === 'attribute').map(e => ` ${e.name}="${text(e.type)}"`).join('')}>${there.filter(e => e.role !== 'attribute').map(e => e.role === 'text' ? text(e.type) : say(e.name, e.type)).join('')}</${name}>`;
   };
   return { definitions: [by.get('root')!, ...made.filter(d => d.id !== 'root')], message: () => say('Root', { ref: { definition: 'root' } }) };

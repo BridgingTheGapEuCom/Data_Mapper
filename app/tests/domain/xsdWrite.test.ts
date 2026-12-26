@@ -1,3 +1,4 @@
+import { choicesOf } from '../../src/domain/formats';
 import fs from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { exportSchema, importSchema } from '../../src/domain/convert/convert';
@@ -47,7 +48,7 @@ function outline(definitions: Definition[], start: Definition) {
       if (limits.enum) return { is: x.builtin, enum: (limits.enum as number[]).filter(v => ((x as { builtin: string }).builtin !== 'integer' || Number.isInteger(v)) && !(v < (limits.minimum as number)) && !(v > (limits.maximum as number)) && !(v <= (limits.exclusiveMinimum as number)) && !(v >= (limits.exclusiveMaximum as number)) && !((String(v).split('.')[1] ?? '').length > (limits.fractionDigits as number)) && !(String(v).replace(/^-?0*|\./g, '').length > (limits.totalDigits as number)) && !(String(v).length < (limits.minLength as number)) && !(String(v).length > (limits.maxLength as number)) && new RegExp(`^(?:${(limits.pattern ?? '[^]*') as string})$`).test(String(v))) };
       return { is: x.builtin, ...Object.fromEntries(Object.entries(limits).filter(([k, v]) => k !== 'minLength' || v)), ...typeof limits.pattern === 'string' && { pattern: toXsd(limits.pattern, undefined)?.text } };
     }
-    const { elements, composition = [] } = x.object, name = (id: string) => elements.find(e => e.id === id)!.name, alone = new Set(composition.flatMap(c => c.options.filter(o => o.length === 1).flat()));
+    const { elements } = x.object, composition = choicesOf(x.object), name = (id: string) => elements.find(e => e.id === id)!.name, alone = new Set(composition.flatMap(c => c.options.filter(o => o.length === 1).flat()));
     for (const e of elements) {
       const there = e.required || alone.has(e.id) || e.role === 'text', value = visit(`${at}/${e.name}`, e.type, open) as { min?: number };
       // In XML, a list that is not there and an empty one are the same.

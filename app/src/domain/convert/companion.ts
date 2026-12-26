@@ -1,4 +1,4 @@
-import type { Definition, Element, Entries, Type, UdmDocument } from '../formats';
+import type { Composition, Definition, Element, Entries, Type, UdmDocument } from '../formats';
 import { allParts } from '../project';
 import { elementName, SchemaModel } from '../schema';
 import type { ImportAnswer } from './convert';
@@ -14,7 +14,9 @@ import { compareVersions, others, withIds } from './versions';
 /** A long text is only a checksum here. It has to be compared, not shown. */
 type Words = string | { sha256: string };
 type WasField = Omit<Element, 'id' | 'required' | 'nullable' | 'description' | 'examples'> & { required?: true; nullable?: true; description?: Words; /** Long ones are only a checksum here, too. */ examples?: unknown[] | { sha256: string } };
-interface WasDefinition { name?: string; description?: Words; type: 'object' | Type; composition?: { kind: string; required: boolean; options: string[][] }[]; constraints?: Definition['constraints'] }
+/** What holds for some values of a field. */
+const isCase = (x: unknown) => isObject(x) && isList(x.values, v => ['string', 'number', 'boolean'].includes(typeof v)) && (['elements', 'required'] as const).every(k => x[k] === undefined || isList(x[k], isText)) && (x.options === undefined || (isObject(x.options) && Object.values(x.options).every(isText)));
+interface WasDefinition { name?: string; description?: Words; type: 'object' | Type; composition?: Composition[]; constraints?: Definition['constraints'] }
 interface WasPart { id: string; at: string[]; was: { type: Type; nullable?: true; description?: Words } }
 /** "at" are places in the originals: the number of the file, "#" and a pointer. */
 interface ImportedDefinition { at: string[]; was: WasDefinition; fields?: Record<string, { at: string[]; was: WasField }>; entries?: { id: string; at: string[]; key: WasPart; value: WasPart }; /** The places of the kinds, by their ID. What they are is in the type. */ options?: Record<string, string[]> }
@@ -72,7 +74,7 @@ const isWords = (x: unknown) => x === undefined || isText(x) || (isObject(x) && 
 const isWas = (d: Record<string, unknown>) => {
   const w = d.was as Record<string, unknown>;
   return (w.name === undefined || isText(w.name)) && isWords(w.description) && (w.type === 'object' || isType(w.type)) && (w.constraints === undefined || isList(w.constraints, c => isObject(c) && isText(c.kind)))
-    && (w.composition === undefined || isList(w.composition, c => isObject(c) && isText(c.kind) && isList(c.options, o => isList(o, isText))))
+    && (w.composition === undefined || isList(w.composition, c => isObject(c) && isText(c.kind) && (c.kind === 'when' ? isText(c.by) && (c.only === undefined || isList(c.only, isText)) && isList(c.cases, isCase) : isList(c.options, o => isList(o, isText)))))
     && (d.fields === undefined || isMap(d.fields, f => { const x = f.was as Record<string, unknown>; return isText(x.name) && isText(x.role) && isType(x.type) && isWords(x.description) && (Array.isArray(x.examples) || isWords(x.examples)); }))
     && (d.entries === undefined || (isObject(d.entries) && isText(d.entries.id) && isList(d.entries.at, isText) && [d.entries.key, d.entries.value].every(x => isObject(x) && isText(x.id) && isList(x.at, isText) && isObject(x.was) && isType(x.was.type) && isWords(x.was.description))))
     && (d.options === undefined || (isObject(d.options) && Object.values(d.options).every(o => isList(o, isText))));

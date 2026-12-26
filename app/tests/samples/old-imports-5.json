@@ -1,0 +1,3205 @@
+[
+ {
+  "name": "payment by kind, nothing changed",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payment\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"card\"\n        },\n        \"number\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"number\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"iban\"\n        },\n        \"iban\": {\n          \"type\": \"string\",\n          \"maxLength\": 34\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"iban\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_payment",
+     "name": "Payment",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_payment_kind",
+         "name": "kind",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_payment_kind"
+          }
+         }
+        },
+        {
+         "id": "el_payment_number",
+         "name": "number",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_payment_note",
+         "name": "note",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_payment_iban",
+         "name": "iban",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_payment_iban"
+          }
+         }
+        },
+        {
+         "id": "el_payment_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_payment_kind",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "card",
+        "iban"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_payment_iban",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 34
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "98a6c8d8661268686d463eb31202e99c14e6de815d1a0844c28089bd66e7ff91"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_payment": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Payment",
+      "type": "object"
+     },
+     "fields": {
+      "el_payment_kind": {
+       "at": [
+        "0#/oneOf/0/properties/kind",
+        "0#/oneOf/1/properties/kind"
+       ],
+       "was": {
+        "name": "kind",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_payment_kind"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_payment_number": {
+       "at": [
+        "0#/oneOf/0/properties/number"
+       ],
+       "was": {
+        "name": "number",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_payment_note": {
+       "at": [
+        "0#/oneOf/0/properties/note",
+        "0#/oneOf/1/properties/note"
+       ],
+       "was": {
+        "name": "note",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_payment_iban": {
+       "at": [
+        "0#/oneOf/1/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_payment_iban"
+         }
+        }
+       }
+      },
+      "el_payment_bic": {
+       "at": [
+        "0#/oneOf/1/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_payment_kind": {
+     "at": [
+      "0#/oneOf/0/properties/kind",
+      "0#/oneOf/1/properties/kind"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "card",
+         "iban"
+        ]
+       }
+      ]
+     }
+    },
+    "def_payment_iban": {
+     "at": [
+      "0#/oneOf/1/properties/iban"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 34
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payment\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"card\"\n        },\n        \"number\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"number\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"iban\"\n        },\n        \"iban\": {\n          \"type\": \"string\",\n          \"maxLength\": 34\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"iban\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "payment by kind, another name",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payment\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"card\"\n        },\n        \"number\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"number\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"iban\"\n        },\n        \"iban\": {\n          \"type\": \"string\",\n          \"maxLength\": 34\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"iban\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_payment",
+     "name": "Payment",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_payment_kind",
+         "name": "kind",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_payment_kind"
+          }
+         }
+        },
+        {
+         "id": "el_payment_number",
+         "name": "pan",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_payment_note",
+         "name": "note",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_payment_iban",
+         "name": "iban",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_payment_iban"
+          }
+         }
+        },
+        {
+         "id": "el_payment_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_payment_kind",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "card",
+        "iban"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_payment_iban",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 34
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "98a6c8d8661268686d463eb31202e99c14e6de815d1a0844c28089bd66e7ff91"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_payment": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Payment",
+      "type": "object"
+     },
+     "fields": {
+      "el_payment_kind": {
+       "at": [
+        "0#/oneOf/0/properties/kind",
+        "0#/oneOf/1/properties/kind"
+       ],
+       "was": {
+        "name": "kind",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_payment_kind"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_payment_number": {
+       "at": [
+        "0#/oneOf/0/properties/number"
+       ],
+       "was": {
+        "name": "number",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_payment_note": {
+       "at": [
+        "0#/oneOf/0/properties/note",
+        "0#/oneOf/1/properties/note"
+       ],
+       "was": {
+        "name": "note",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_payment_iban": {
+       "at": [
+        "0#/oneOf/1/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_payment_iban"
+         }
+        }
+       }
+      },
+      "el_payment_bic": {
+       "at": [
+        "0#/oneOf/1/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_payment_kind": {
+     "at": [
+      "0#/oneOf/0/properties/kind",
+      "0#/oneOf/1/properties/kind"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "card",
+         "iban"
+        ]
+       }
+      ]
+     }
+    },
+    "def_payment_iban": {
+     "at": [
+      "0#/oneOf/1/properties/iban"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 34
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "is called pan now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payment\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"card\"\n        },\n        \"pan\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"pan\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"iban\"\n        },\n        \"iban\": {\n          \"type\": \"string\",\n          \"maxLength\": 34\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"iban\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "payment by kind, a description",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payment\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"card\"\n        },\n        \"number\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"number\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"iban\"\n        },\n        \"iban\": {\n          \"type\": \"string\",\n          \"maxLength\": 34\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"iban\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_payment",
+     "name": "Payment",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_payment_kind",
+         "name": "kind",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_payment_kind"
+          }
+         }
+        },
+        {
+         "id": "el_payment_number",
+         "name": "number",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_payment_note",
+         "name": "note",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_payment_iban",
+         "name": "iban",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_payment_iban"
+          }
+         },
+         "description": "The account"
+        },
+        {
+         "id": "el_payment_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_payment_kind",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "card",
+        "iban"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_payment_iban",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 34
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "98a6c8d8661268686d463eb31202e99c14e6de815d1a0844c28089bd66e7ff91"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_payment": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Payment",
+      "type": "object"
+     },
+     "fields": {
+      "el_payment_kind": {
+       "at": [
+        "0#/oneOf/0/properties/kind",
+        "0#/oneOf/1/properties/kind"
+       ],
+       "was": {
+        "name": "kind",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_payment_kind"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_payment_number": {
+       "at": [
+        "0#/oneOf/0/properties/number"
+       ],
+       "was": {
+        "name": "number",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_payment_note": {
+       "at": [
+        "0#/oneOf/0/properties/note",
+        "0#/oneOf/1/properties/note"
+       ],
+       "was": {
+        "name": "note",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_payment_iban": {
+       "at": [
+        "0#/oneOf/1/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_payment_iban"
+         }
+        }
+       }
+      },
+      "el_payment_bic": {
+       "at": [
+        "0#/oneOf/1/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_payment_kind": {
+     "at": [
+      "0#/oneOf/0/properties/kind",
+      "0#/oneOf/1/properties/kind"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "card",
+         "iban"
+        ]
+       }
+      ]
+     }
+    },
+    "def_payment_iban": {
+     "at": [
+      "0#/oneOf/1/properties/iban"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 34
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "has a description now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payment\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"card\"\n        },\n        \"number\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"number\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"iban\"\n        },\n        \"iban\": {\n          \"type\": \"string\",\n          \"maxLength\": 34,\n          \"description\": \"The account\"\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"iban\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "payment by kind, without a field",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payment\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"card\"\n        },\n        \"number\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"number\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"iban\"\n        },\n        \"iban\": {\n          \"type\": \"string\",\n          \"maxLength\": 34\n        },\n        \"bic\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"iban\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_payment",
+     "name": "Payment",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_payment_kind",
+         "name": "kind",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_payment_kind"
+          }
+         }
+        },
+        {
+         "id": "el_payment_number",
+         "name": "number",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_payment_note",
+         "name": "note",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_payment_iban",
+         "name": "iban",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_payment_iban"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_payment_kind",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "card",
+        "iban"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_payment_iban",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 34
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "98a6c8d8661268686d463eb31202e99c14e6de815d1a0844c28089bd66e7ff91"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_payment": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Payment",
+      "type": "object"
+     },
+     "fields": {
+      "el_payment_kind": {
+       "at": [
+        "0#/oneOf/0/properties/kind",
+        "0#/oneOf/1/properties/kind"
+       ],
+       "was": {
+        "name": "kind",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_payment_kind"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_payment_number": {
+       "at": [
+        "0#/oneOf/0/properties/number"
+       ],
+       "was": {
+        "name": "number",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_payment_note": {
+       "at": [
+        "0#/oneOf/0/properties/note",
+        "0#/oneOf/1/properties/note"
+       ],
+       "was": {
+        "name": "note",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_payment_iban": {
+       "at": [
+        "0#/oneOf/1/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_payment_iban"
+         }
+        }
+       }
+      },
+      "el_payment_bic": {
+       "at": [
+        "0#/oneOf/1/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_payment_kind": {
+     "at": [
+      "0#/oneOf/0/properties/kind",
+      "0#/oneOf/1/properties/kind"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "card",
+         "iban"
+        ]
+       }
+      ]
+     }
+    },
+    "def_payment_iban": {
+     "at": [
+      "0#/oneOf/1/properties/iban"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 34
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "was removed"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Payment\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"card\"\n        },\n        \"number\": {\n          \"type\": \"string\"\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"number\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"kind\": {\n          \"const\": \"iban\"\n        },\n        \"iban\": {\n          \"type\": \"string\",\n          \"maxLength\": 34\n        },\n        \"note\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": [\n        \"kind\",\n        \"iban\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "events, nothing changed",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Event\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"type\": {\n          \"const\": \"made\"\n        },\n        \"data\": {\n          \"$ref\": \"#/$defs/Made\"\n        }\n      },\n      \"required\": [\n        \"type\",\n        \"data\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"type\": {\n          \"const\": \"gone\"\n        },\n        \"data\": {\n          \"$ref\": \"#/$defs/Gone\"\n        }\n      },\n      \"required\": [\n        \"type\",\n        \"data\"\n      ]\n    }\n  ],\n  \"$defs\": {\n    \"Made\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"id\": {\n          \"type\": \"string\"\n        },\n        \"day\": {\n          \"type\": \"string\",\n          \"format\": \"date\"\n        }\n      },\n      \"required\": [\n        \"id\"\n      ]\n    },\n    \"Gone\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"why\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": []\n    }\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_event",
+     "name": "Event",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_event_type",
+         "name": "type",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_event_type"
+          }
+         }
+        },
+        {
+         "id": "el_event_data",
+         "name": "data",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_event_data"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_made",
+     "name": "Made",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_made_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_made_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_gone",
+     "name": "Gone",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_gone_why",
+         "name": "why",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_event_type",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "made",
+        "gone"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_event_data",
+     "type": {
+      "union": {
+       "kind": "anyOf",
+       "options": [
+        {
+         "id": "opt_event_data_made",
+         "name": "Made",
+         "type": {
+          "ref": {
+           "definition": "def_made"
+          }
+         }
+        },
+        {
+         "id": "opt_event_data_gone",
+         "name": "Gone",
+         "type": {
+          "ref": {
+           "definition": "def_gone"
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "d020ff50d80961e1033449f48ede12d425885c4e1873953b23935f9a950b9f76"
+    }
+   ],
+   "import": {
+    "chosen": [
+     "",
+     "/$defs/Made",
+     "/$defs/Gone"
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_event": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Event",
+      "type": "object"
+     },
+     "fields": {
+      "el_event_type": {
+       "at": [
+        "0#/oneOf/0/properties/type",
+        "0#/oneOf/1/properties/type"
+       ],
+       "was": {
+        "name": "type",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_event_type"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_event_data": {
+       "at": [
+        "0#/oneOf/0/properties/data",
+        "0#/oneOf/1/properties/data"
+       ],
+       "was": {
+        "name": "data",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_event_data"
+         }
+        },
+        "required": true
+       }
+      }
+     }
+    },
+    "def_made": {
+     "at": [
+      "0#/$defs/Made"
+     ],
+     "was": {
+      "name": "Made",
+      "type": "object"
+     },
+     "fields": {
+      "el_made_id": {
+       "at": [
+        "0#/$defs/Made/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_made_day": {
+       "at": [
+        "0#/$defs/Made/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      }
+     }
+    },
+    "def_gone": {
+     "at": [
+      "0#/$defs/Gone"
+     ],
+     "was": {
+      "name": "Gone",
+      "type": "object"
+     },
+     "fields": {
+      "el_gone_why": {
+       "at": [
+        "0#/$defs/Gone/properties/why"
+       ],
+       "was": {
+        "name": "why",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_event_type": {
+     "at": [
+      "0#/oneOf/0/properties/type",
+      "0#/oneOf/1/properties/type"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "made",
+         "gone"
+        ]
+       }
+      ]
+     }
+    },
+    "def_event_data": {
+     "at": [
+      "0#/oneOf/0/properties/data",
+      "0#/oneOf/1/properties/data"
+     ],
+     "was": {
+      "type": {
+       "union": {
+        "kind": "anyOf",
+        "options": [
+         {
+          "id": "opt_event_data_made",
+          "name": "Made",
+          "type": {
+           "ref": {
+            "definition": "def_made"
+           }
+          }
+         },
+         {
+          "id": "opt_event_data_gone",
+          "name": "Gone",
+          "type": {
+           "ref": {
+            "definition": "def_gone"
+           }
+          }
+         }
+        ]
+       }
+      }
+     },
+     "options": {
+      "opt_event_data_made": [
+       "0#/oneOf/0/properties/data"
+      ],
+      "opt_event_data_gone": [
+       "0#/oneOf/1/properties/data"
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Event\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"type\": {\n          \"const\": \"made\"\n        },\n        \"data\": {\n          \"$ref\": \"#/$defs/Made\"\n        }\n      },\n      \"required\": [\n        \"type\",\n        \"data\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"type\": {\n          \"const\": \"gone\"\n        },\n        \"data\": {\n          \"$ref\": \"#/$defs/Gone\"\n        }\n      },\n      \"required\": [\n        \"type\",\n        \"data\"\n      ]\n    }\n  ],\n  \"$defs\": {\n    \"Made\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"id\": {\n          \"type\": \"string\"\n        },\n        \"day\": {\n          \"type\": \"string\",\n          \"format\": \"date\"\n        }\n      },\n      \"required\": [\n        \"id\"\n      ]\n    },\n    \"Gone\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"why\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": []\n    }\n  }\n}\n"
+ },
+ {
+  "name": "events, a field of one payload",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Event\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"type\": {\n          \"const\": \"made\"\n        },\n        \"data\": {\n          \"$ref\": \"#/$defs/Made\"\n        }\n      },\n      \"required\": [\n        \"type\",\n        \"data\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"type\": {\n          \"const\": \"gone\"\n        },\n        \"data\": {\n          \"$ref\": \"#/$defs/Gone\"\n        }\n      },\n      \"required\": [\n        \"type\",\n        \"data\"\n      ]\n    }\n  ],\n  \"$defs\": {\n    \"Made\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"id\": {\n          \"type\": \"string\"\n        },\n        \"day\": {\n          \"type\": \"string\",\n          \"format\": \"date\"\n        }\n      },\n      \"required\": [\n        \"id\"\n      ]\n    },\n    \"Gone\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"why\": {\n          \"type\": \"string\"\n        }\n      },\n      \"required\": []\n    }\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_event",
+     "name": "Event",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_event_type",
+         "name": "type",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_event_type"
+          }
+         }
+        },
+        {
+         "id": "el_event_data",
+         "name": "data",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_event_data"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_made",
+     "name": "Made",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_made_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_made_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         },
+         "description": "When"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_gone",
+     "name": "Gone",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_gone_why",
+         "name": "why",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         },
+         "description": "The reason"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_event_type",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "made",
+        "gone"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_event_data",
+     "type": {
+      "union": {
+       "kind": "anyOf",
+       "options": [
+        {
+         "id": "opt_event_data_made",
+         "name": "Made",
+         "type": {
+          "ref": {
+           "definition": "def_made"
+          }
+         }
+        },
+        {
+         "id": "opt_event_data_gone",
+         "name": "Gone",
+         "type": {
+          "ref": {
+           "definition": "def_gone"
+          }
+         }
+        }
+       ]
+      }
+     }
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "d020ff50d80961e1033449f48ede12d425885c4e1873953b23935f9a950b9f76"
+    }
+   ],
+   "import": {
+    "chosen": [
+     "",
+     "/$defs/Made",
+     "/$defs/Gone"
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_event": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Event",
+      "type": "object"
+     },
+     "fields": {
+      "el_event_type": {
+       "at": [
+        "0#/oneOf/0/properties/type",
+        "0#/oneOf/1/properties/type"
+       ],
+       "was": {
+        "name": "type",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_event_type"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_event_data": {
+       "at": [
+        "0#/oneOf/0/properties/data",
+        "0#/oneOf/1/properties/data"
+       ],
+       "was": {
+        "name": "data",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_event_data"
+         }
+        },
+        "required": true
+       }
+      }
+     }
+    },
+    "def_made": {
+     "at": [
+      "0#/$defs/Made"
+     ],
+     "was": {
+      "name": "Made",
+      "type": "object"
+     },
+     "fields": {
+      "el_made_id": {
+       "at": [
+        "0#/$defs/Made/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_made_day": {
+       "at": [
+        "0#/$defs/Made/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      }
+     }
+    },
+    "def_gone": {
+     "at": [
+      "0#/$defs/Gone"
+     ],
+     "was": {
+      "name": "Gone",
+      "type": "object"
+     },
+     "fields": {
+      "el_gone_why": {
+       "at": [
+        "0#/$defs/Gone/properties/why"
+       ],
+       "was": {
+        "name": "why",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_event_type": {
+     "at": [
+      "0#/oneOf/0/properties/type",
+      "0#/oneOf/1/properties/type"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "made",
+         "gone"
+        ]
+       }
+      ]
+     }
+    },
+    "def_event_data": {
+     "at": [
+      "0#/oneOf/0/properties/data",
+      "0#/oneOf/1/properties/data"
+     ],
+     "was": {
+      "type": {
+       "union": {
+        "kind": "anyOf",
+        "options": [
+         {
+          "id": "opt_event_data_made",
+          "name": "Made",
+          "type": {
+           "ref": {
+            "definition": "def_made"
+           }
+          }
+         },
+         {
+          "id": "opt_event_data_gone",
+          "name": "Gone",
+          "type": {
+           "ref": {
+            "definition": "def_gone"
+           }
+          }
+         }
+        ]
+       }
+      }
+     },
+     "options": {
+      "opt_event_data_made": [
+       "0#/oneOf/0/properties/data"
+      ],
+      "opt_event_data_gone": [
+       "0#/oneOf/1/properties/data"
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "has a description now"
+   ],
+   [
+    "updated",
+    "has a description now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Event\",\n  \"oneOf\": [\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"type\": {\n          \"const\": \"made\"\n        },\n        \"data\": {\n          \"$ref\": \"#/$defs/Made\"\n        }\n      },\n      \"required\": [\n        \"type\",\n        \"data\"\n      ]\n    },\n    {\n      \"type\": \"object\",\n      \"properties\": {\n        \"type\": {\n          \"const\": \"gone\"\n        },\n        \"data\": {\n          \"$ref\": \"#/$defs/Gone\"\n        }\n      },\n      \"required\": [\n        \"type\",\n        \"data\"\n      ]\n    }\n  ],\n  \"$defs\": {\n    \"Made\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"id\": {\n          \"type\": \"string\"\n        },\n        \"day\": {\n          \"type\": \"string\",\n          \"format\": \"date\",\n          \"description\": \"When\"\n        }\n      },\n      \"required\": [\n        \"id\"\n      ]\n    },\n    \"Gone\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"why\": {\n          \"type\": \"string\",\n          \"description\": \"The reason\"\n        }\n      },\n      \"required\": []\n    }\n  }\n}\n"
+ },
+ {
+  "name": "if and then, beside them",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"kind\": {\n      \"enum\": [\n        \"a\",\n        \"b\"\n      ]\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"code\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"kind\"\n  ],\n  \"if\": {\n    \"properties\": {\n      \"kind\": {\n        \"const\": \"a\"\n      }\n    }\n  },\n  \"then\": {\n    \"required\": [\n      \"price\"\n    ]\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_kind",
+         "name": "kind",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_kind"
+          }
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_day"
+          }
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         },
+         "description": "The code"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_kind",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_order_day",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "format",
+       "value": "uuid"
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "db7ed0242f59dd60afb38d1651093eab67337efa7b9cf8fbe194688bd5b7d751"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_kind": {
+       "at": [
+        "0#/properties/kind"
+       ],
+       "was": {
+        "name": "kind",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_kind"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_day"
+         }
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_order_kind": {
+     "at": [
+      "0#/properties/kind"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "a",
+         "b"
+        ]
+       }
+      ]
+     }
+    },
+    "def_order_day": {
+     "at": [
+      "0#/properties/day"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "format",
+        "value": "uuid"
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "has a description now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"kind\": {\n      \"enum\": [\n        \"a\",\n        \"b\"\n      ]\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"description\": \"The code\"\n    }\n  },\n  \"required\": [\n    \"kind\"\n  ],\n  \"if\": {\n    \"properties\": {\n      \"kind\": {\n        \"const\": \"a\"\n      }\n    }\n  },\n  \"then\": {\n    \"required\": [\n      \"price\"\n    ]\n  }\n}\n"
+ },
+ {
+  "name": "if and then, a decision",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"kind\": {\n      \"enum\": [\n        \"a\",\n        \"b\"\n      ]\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"code\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"kind\"\n  ],\n  \"if\": {\n    \"properties\": {\n      \"kind\": {\n        \"const\": \"a\"\n      }\n    }\n  },\n  \"then\": {\n    \"required\": [\n      \"price\"\n    ]\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_kind",
+         "name": "kind",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_kind"
+          }
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_day"
+          }
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_kind",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "a",
+        "b"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_order_day",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "format",
+       "value": "uuid"
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "db7ed0242f59dd60afb38d1651093eab67337efa7b9cf8fbe194688bd5b7d751"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_kind": {
+       "at": [
+        "0#/properties/kind"
+       ],
+       "was": {
+        "name": "kind",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_kind"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_day"
+         }
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_order_kind": {
+     "at": [
+      "0#/properties/kind"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "a",
+         "b"
+        ]
+       }
+      ]
+     }
+    },
+    "def_order_day": {
+     "at": [
+      "0#/properties/day"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "format",
+        "value": "uuid"
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_order_price",
+     "about": "0#/properties/price",
+     "rule": "multipleOf",
+     "choice": "take-out",
+     "for": "ed9df7ec16ee0bb5"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "was decimal, is string"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"kind\": {\n      \"enum\": [\n        \"a\",\n        \"b\"\n      ]\n    },\n    \"price\": {\n      \"type\": \"string\"\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\"\n    },\n    \"code\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"kind\"\n  ],\n  \"if\": {\n    \"properties\": {\n      \"kind\": {\n        \"const\": \"a\"\n      }\n    }\n  },\n  \"then\": {\n    \"required\": [\n      \"price\"\n    ]\n  }\n}\n"
+ },
+ {
+  "name": "one or more, nothing changed",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Contact\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"mail\": {\n      \"type\": \"string\",\n      \"format\": \"email\"\n    },\n    \"phone\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"fax\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [],\n  \"anyOf\": [\n    {\n      \"required\": [\n        \"mail\"\n      ]\n    },\n    {\n      \"required\": [\n        \"phone\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_contact",
+     "name": "Contact",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_contact_mail",
+         "name": "mail",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_contact_mail"
+          }
+         }
+        },
+        {
+         "id": "el_contact_phone",
+         "name": "phone",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_contact_fax",
+         "name": "fax",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_contact_mail",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "format",
+       "value": "email"
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "53d09b2083bf6f41fd0b0ab12001f755c1f6d439f97d6f0a09f3304bbbef337e"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_contact": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Contact",
+      "type": "object"
+     },
+     "fields": {
+      "el_contact_mail": {
+       "at": [
+        "0#/properties/mail"
+       ],
+       "was": {
+        "name": "mail",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_contact_mail"
+         }
+        }
+       }
+      },
+      "el_contact_phone": {
+       "at": [
+        "0#/properties/phone"
+       ],
+       "was": {
+        "name": "phone",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_contact_fax": {
+       "at": [
+        "0#/properties/fax"
+       ],
+       "was": {
+        "name": "fax",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_contact_mail": {
+     "at": [
+      "0#/properties/mail"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "format",
+        "value": "email"
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Contact\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"mail\": {\n      \"type\": \"string\",\n      \"format\": \"email\"\n    },\n    \"phone\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"fax\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [],\n  \"anyOf\": [\n    {\n      \"required\": [\n        \"mail\"\n      ]\n    },\n    {\n      \"required\": [\n        \"phone\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "one or more, a decision",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Contact\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"mail\": {\n      \"type\": \"string\",\n      \"format\": \"email\"\n    },\n    \"phone\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"fax\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [],\n  \"anyOf\": [\n    {\n      \"required\": [\n        \"mail\"\n      ]\n    },\n    {\n      \"required\": [\n        \"phone\"\n      ]\n    }\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_contact",
+     "name": "Contact",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_contact_mail",
+         "name": "mail",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_contact_mail"
+          }
+         }
+        },
+        {
+         "id": "el_contact_phone",
+         "name": "phone",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_contact_fax",
+         "name": "fax",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_contact_mail",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "format",
+       "value": "email"
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "53d09b2083bf6f41fd0b0ab12001f755c1f6d439f97d6f0a09f3304bbbef337e"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_contact": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Contact",
+      "type": "object"
+     },
+     "fields": {
+      "el_contact_mail": {
+       "at": [
+        "0#/properties/mail"
+       ],
+       "was": {
+        "name": "mail",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_contact_mail"
+         }
+        }
+       }
+      },
+      "el_contact_phone": {
+       "at": [
+        "0#/properties/phone"
+       ],
+       "was": {
+        "name": "phone",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_contact_fax": {
+       "at": [
+        "0#/properties/fax"
+       ],
+       "was": {
+        "name": "fax",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_contact_mail": {
+     "at": [
+      "0#/properties/mail"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "format",
+        "value": "email"
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_contact_phone",
+     "about": "0#/properties/phone",
+     "rule": "multipleOf",
+     "choice": "take-out",
+     "for": "8a8caf65f5de5293"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "was decimal, is string"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Contact\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"mail\": {\n      \"type\": \"string\",\n      \"format\": \"email\"\n    },\n    \"phone\": {\n      \"type\": \"string\"\n    },\n    \"fax\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [],\n  \"anyOf\": [\n    {\n      \"required\": [\n        \"mail\"\n      ]\n    },\n    {\n      \"required\": [\n        \"phone\"\n      ]\n    }\n  ]\n}\n"
+ },
+ {
+  "name": "payments and a shared place, decided: for-all",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\"\n        }\n      }\n    },\n    \"Pay\": {\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"kind\": {\n              \"const\": \"card\"\n            },\n            \"number\": {\n              \"type\": \"string\"\n            },\n            \"note\": {\n              \"type\": \"string\"\n            }\n          },\n          \"required\": [\n            \"kind\",\n            \"number\"\n          ]\n        },\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"kind\": {\n              \"const\": \"iban\"\n            },\n            \"iban\": {\n              \"type\": \"string\",\n              \"maxLength\": 34\n            },\n            \"bic\": {\n              \"type\": \"string\"\n            },\n            \"note\": {\n              \"type\": \"string\"\n            }\n          },\n          \"required\": [\n            \"kind\",\n            \"iban\"\n          ]\n        }\n      ]\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_address",
+     "name": "Address",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_address_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_pay",
+     "name": "Pay",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_pay_kind",
+         "name": "kind",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_pay_kind"
+          }
+         }
+        },
+        {
+         "id": "el_pay_number",
+         "name": "number",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_note",
+         "name": "note",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_iban",
+         "name": "iban",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_pay_iban"
+          }
+         }
+        },
+        {
+         "id": "el_pay_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person",
+     "name": "Person",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_person_name",
+         "name": "name",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_person_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_pay_kind",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "card",
+        "iban"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_pay_iban",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 34
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "727cb06493613e38a626c32efc0a910d18bc30ff75d526d0b9a57a321871b5ab"
+    }
+   ],
+   "import": {
+    "chosen": [
+     "/$defs/Address",
+     "/$defs/Pay",
+     "/$defs/Person"
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_address": {
+     "at": [
+      "0#/$defs/Address"
+     ],
+     "was": {
+      "name": "Address",
+      "type": "object"
+     },
+     "fields": {
+      "el_address_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_pay": {
+     "at": [
+      "0#/$defs/Pay"
+     ],
+     "was": {
+      "name": "Pay",
+      "type": "object"
+     },
+     "fields": {
+      "el_pay_kind": {
+       "at": [
+        "0#/$defs/Pay/oneOf/0/properties/kind",
+        "0#/$defs/Pay/oneOf/1/properties/kind"
+       ],
+       "was": {
+        "name": "kind",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_pay_kind"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_pay_number": {
+       "at": [
+        "0#/$defs/Pay/oneOf/0/properties/number"
+       ],
+       "was": {
+        "name": "number",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_pay_note": {
+       "at": [
+        "0#/$defs/Pay/oneOf/0/properties/note",
+        "0#/$defs/Pay/oneOf/1/properties/note"
+       ],
+       "was": {
+        "name": "note",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_pay_iban": {
+       "at": [
+        "0#/$defs/Pay/oneOf/1/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_pay_iban"
+         }
+        }
+       }
+      },
+      "el_pay_bic": {
+       "at": [
+        "0#/$defs/Pay/oneOf/1/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_person": {
+     "at": [
+      "0#/$defs/Person"
+     ],
+     "was": {
+      "name": "Person",
+      "type": "object"
+     },
+     "fields": {
+      "el_person_name": {
+       "at": [
+        "0#/$defs/Person/properties/name"
+       ],
+       "was": {
+        "name": "name",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_person_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_pay_kind": {
+     "at": [
+      "0#/$defs/Pay/oneOf/0/properties/kind",
+      "0#/$defs/Pay/oneOf/1/properties/kind"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "card",
+         "iban"
+        ]
+       }
+      ]
+     }
+    },
+    "def_pay_iban": {
+     "at": [
+      "0#/$defs/Pay/oneOf/1/properties/iban"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 34
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_person_zip",
+     "about": "0#/$defs/Address",
+     "rule": "shared",
+     "choice": "for-all",
+     "for": "1ce457436bf33ef8"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "is called code now"
+   ],
+   [
+    "updated",
+    "is called code now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"code\": {\n          \"type\": \"string\"\n        }\n      }\n    },\n    \"Pay\": {\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"kind\": {\n              \"const\": \"card\"\n            },\n            \"number\": {\n              \"type\": \"string\"\n            },\n            \"note\": {\n              \"type\": \"string\"\n            }\n          },\n          \"required\": [\n            \"kind\",\n            \"number\"\n          ]\n        },\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"kind\": {\n              \"const\": \"iban\"\n            },\n            \"iban\": {\n              \"type\": \"string\",\n              \"maxLength\": 34\n            },\n            \"bic\": {\n              \"type\": \"string\"\n            },\n            \"note\": {\n              \"type\": \"string\"\n            }\n          },\n          \"required\": [\n            \"kind\",\n            \"iban\"\n          ]\n        }\n      ]\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n"
+ },
+ {
+  "name": "payments and a shared place, decided: only-here",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\"\n        }\n      }\n    },\n    \"Pay\": {\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"kind\": {\n              \"const\": \"card\"\n            },\n            \"number\": {\n              \"type\": \"string\"\n            },\n            \"note\": {\n              \"type\": \"string\"\n            }\n          },\n          \"required\": [\n            \"kind\",\n            \"number\"\n          ]\n        },\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"kind\": {\n              \"const\": \"iban\"\n            },\n            \"iban\": {\n              \"type\": \"string\",\n              \"maxLength\": 34\n            },\n            \"bic\": {\n              \"type\": \"string\"\n            },\n            \"note\": {\n              \"type\": \"string\"\n            }\n          },\n          \"required\": [\n            \"kind\",\n            \"iban\"\n          ]\n        }\n      ]\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_address",
+     "name": "Address",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_address_zip",
+         "name": "zip",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_pay",
+     "name": "Pay",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_pay_kind",
+         "name": "kind",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_pay_kind"
+          }
+         }
+        },
+        {
+         "id": "el_pay_number",
+         "name": "number",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_note",
+         "name": "note",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_pay_iban",
+         "name": "iban",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_pay_iban"
+          }
+         }
+        },
+        {
+         "id": "el_pay_bic",
+         "name": "bic",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person",
+     "name": "Person",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_person_name",
+         "name": "name",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_person_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_pay_kind",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "enum",
+       "value": [
+        "card",
+        "iban"
+       ]
+      }
+     ]
+    },
+    {
+     "id": "def_pay_iban",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 34
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "727cb06493613e38a626c32efc0a910d18bc30ff75d526d0b9a57a321871b5ab"
+    }
+   ],
+   "import": {
+    "chosen": [
+     "/$defs/Address",
+     "/$defs/Pay",
+     "/$defs/Person"
+    ],
+    "reading": 5
+   },
+   "imported": {
+    "def_address": {
+     "at": [
+      "0#/$defs/Address"
+     ],
+     "was": {
+      "name": "Address",
+      "type": "object"
+     },
+     "fields": {
+      "el_address_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_pay": {
+     "at": [
+      "0#/$defs/Pay"
+     ],
+     "was": {
+      "name": "Pay",
+      "type": "object"
+     },
+     "fields": {
+      "el_pay_kind": {
+       "at": [
+        "0#/$defs/Pay/oneOf/0/properties/kind",
+        "0#/$defs/Pay/oneOf/1/properties/kind"
+       ],
+       "was": {
+        "name": "kind",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_pay_kind"
+         }
+        },
+        "required": true
+       }
+      },
+      "el_pay_number": {
+       "at": [
+        "0#/$defs/Pay/oneOf/0/properties/number"
+       ],
+       "was": {
+        "name": "number",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_pay_note": {
+       "at": [
+        "0#/$defs/Pay/oneOf/0/properties/note",
+        "0#/$defs/Pay/oneOf/1/properties/note"
+       ],
+       "was": {
+        "name": "note",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_pay_iban": {
+       "at": [
+        "0#/$defs/Pay/oneOf/1/properties/iban"
+       ],
+       "was": {
+        "name": "iban",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_pay_iban"
+         }
+        }
+       }
+      },
+      "el_pay_bic": {
+       "at": [
+        "0#/$defs/Pay/oneOf/1/properties/bic"
+       ],
+       "was": {
+        "name": "bic",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_person": {
+     "at": [
+      "0#/$defs/Person"
+     ],
+     "was": {
+      "name": "Person",
+      "type": "object"
+     },
+     "fields": {
+      "el_person_name": {
+       "at": [
+        "0#/$defs/Person/properties/name"
+       ],
+       "was": {
+        "name": "name",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_person_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_pay_kind": {
+     "at": [
+      "0#/$defs/Pay/oneOf/0/properties/kind",
+      "0#/$defs/Pay/oneOf/1/properties/kind"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "enum",
+        "value": [
+         "card",
+         "iban"
+        ]
+       }
+      ]
+     }
+    },
+    "def_pay_iban": {
+     "at": [
+      "0#/$defs/Pay/oneOf/1/properties/iban"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 34
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_person_zip",
+     "about": "0#/$defs/Person/allOf/0",
+     "rule": "shared",
+     "choice": "only-here",
+     "for": "1ce457436bf33ef8"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "is called code now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\"\n        }\n      }\n    },\n    \"Pay\": {\n      \"oneOf\": [\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"kind\": {\n              \"const\": \"card\"\n            },\n            \"number\": {\n              \"type\": \"string\"\n            },\n            \"note\": {\n              \"type\": \"string\"\n            }\n          },\n          \"required\": [\n            \"kind\",\n            \"number\"\n          ]\n        },\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"kind\": {\n              \"const\": \"iban\"\n            },\n            \"iban\": {\n              \"type\": \"string\",\n              \"maxLength\": 34\n            },\n            \"bic\": {\n              \"type\": \"string\"\n            },\n            \"note\": {\n              \"type\": \"string\"\n            }\n          },\n          \"required\": [\n            \"kind\",\n            \"iban\"\n          ]\n        }\n      ]\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"type\": \"object\",\n          \"properties\": {\n            \"code\": {\n              \"type\": \"string\"\n            }\n          }\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n"
+ }
+]

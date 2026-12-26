@@ -36,7 +36,7 @@ A project is a folder. The start screen offers:
 - **Theme:** light, dark, or the one of the system.
 - **What is remembered:** open tabs, widths, open fields and views are kept in the browser, never in the project.
 
-In the trees, `*` means required, `@` an XML attribute, `S` sensitive, and `1/n` one of several options.
+In the trees, `*` means required, `@` an XML attribute, `S` sensitive, and `1/n` one of several options. `decides` is a field whose value says which others are there; `for card` is a field that is described for this value, and not forbidden for others; `only card` is one that must not be there for others. With `*`, it is then also required. `* if card` is a field that is always described, and required then. `1+ of n` is one of several fields of which at least one is there.
 
 ## Creating integrations, mappings and schemas
 
@@ -275,6 +275,21 @@ Some values can be of several kinds, such as a text, an object or a list. The tr
 
 A message has only the value. The name of a kind is for people.
 
+### Fields that depend on a value
+
+| To do this | Do this |
+| --- | --- |
+| Say in which cases a field is used | Select it, and choose the deciding field in **Depends on**. Then choose *Not in this case*, *Optional* or *Required* for each value |
+| Forbid it in the other cases | **Outside of its cases**: *Must not be there*. Without this, it *can be there*, and the schema says nothing about it |
+| Use a value that the schema does not list | **Add a value**, and **If it is anything else** |
+| Say which kind a value has in a case | **If … is …, what it is**, for a value of several kinds |
+| See all cases | Select the deciding field or the object |
+| Say that at least one of several fields is there | Select the object, choose **At least one of its fields**, and give each field an option. All fields of an option have to be there together, so leave out what is only optional |
+
+A rule is only in the file when it says something. A second rule for the same field, by another deciding field, comes only from an import or from the file; it is shown and can be changed.
+
+In a mapping, the footer counts only fields as missing that are certainly required.
+
 ## Importing and exporting schemas
 
 The rules are in the [design](./PLAN_5_DESIGN.md).
@@ -360,7 +375,7 @@ An import also writes a file `….source.json` beside the schema. It says where 
 
 | | Cases |
 | --- | --- |
-| **By design:** the formats cannot say it, or nobody can know what is meant | Which fields belong together ("one of several"); a definition that loses its name; another type for a field that differs between alternatives; a name that the application made up; `float` and attributes |
+| **By design:** the formats cannot say it, or nobody can know what is meant | Which fields belong together ("one of several", "at least one of"), and which fields there are for which value. Only what a case requires, and a new field of one case, can be written; a definition that loses its name; another type for a field that differs between alternatives; a name that the application made up; `float` and attributes |
 | **Not built yet** | Giving a name to something outside of the main file; moving a field to another object |
 | **Blocked to be safe:** it may be harmless, but that cannot be shown | Some changes inside of `oneOf`, `anyOf` and conditions; names that fit a rule for names; a YAML anchor whose places have different changes; what would lose a comment |
 

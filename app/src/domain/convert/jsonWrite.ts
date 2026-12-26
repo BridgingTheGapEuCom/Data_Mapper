@@ -1,9 +1,14 @@
-import type { Definition, Element, Entries, ObjectType, Type, UdmDocument, Union } from '../formats';
+import { fieldsIn, valuesText } from '../rules';
+import { isWhen, type Composition, type Definition, type Element, type Entries, type ObjectType, type Type, type UdmDocument, type Union, type When } from '../formats';
 import { elementName, SchemaModel } from '../schema';
 import { languageOf, toJson } from './pattern';
 import { boundOf, mostWith, stepOfDigits } from './limits';
 import { step } from './read';
 import { Blocked, LIMITS, type Look, type Place, type Report } from './report';
+
+const NUMBERS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum', 'multipleOf', 'format'];
+/** The limits that stand beside a list of types, by the type that they are for. */
+const LIMITS_OF: Record<string, string[] | undefined> = { string: ['minLength', 'maxLength', 'pattern', 'format'], integer: NUMBERS, number: NUMBERS, array: ['items', 'minItems', 'maxItems', 'uniqueItems'], object: ['properties', 'required', 'additionalProperties', 'patternProperties', 'propertyNames', 'oneOf', 'anyOf', 'allOf'] };
 
 // UDM to JSON Schema 2020-12, which is also the language of the schemas in OpenAPI 3.1.
 
@@ -175,9 +180,11 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
     const names = new Set<string>(), properties: [string, unknown][] = [], id = look.place.udm!.definition, owner = all.get(id)!, base = look.place.external!.pointer;
     const own = report.look(o as unknown as Schema, look.place);
     own.skip('elements', 'composition', 'entries');
+    // A field that belongs to some cases is described there. Beside them, its type would also hold for the other values.
+    const inCases = new Set((o.composition ?? []).flatMap(c => isWhen(c) && complete(c, o) ? c.cases.flatMap(x => x.elements ?? []).filter(i => !c.only?.includes(i)) : [])), moved = new Map<string, Schema>();
     for (const e of o.elements) {
       report.field();
-      const place: Place = { at: `${model.nameOf(owner)} / ${elementName(e)}`, external: { pointer: `${base}/properties${step(e.name)}` }, udm: { definition: id, element: e.id } };
+      const place: Place = { at: `${model.nameOf(owner)} / ${elementName(e)}`, external: { pointer: inCases.has(e.id) && !o.entries ? base : `${base}/properties${step(e.name)}` }, udm: { definition: id, element: e.id } };
       report.attempt(place, () => {
         const l = report.look(e as unknown as Schema, place);
         l.skip('id'); l.take('name', 'type', 'required', 'nullable', 'description', 'default', 'examples', 'deprecated');
@@ -192,16 +199,29 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
         if (names.has(e.name)) throw new Blocked('same-name', `Two fields of this object are called "${e.name}". JSON allows only one.`);
         names.add(e.name);
         const out = inValue(type(e.type, l, inside), e.type, e.nullable);
-        properties.push([e.name, { ...out, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...e.examples?.length && { examples: e.examples }, ...e.deprecated === true && { deprecated: true }, ...access && { [access]: true } }]);
+        const content = { ...out, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...e.examples?.length && { examples: e.examples }, ...e.deprecated === true && { deprecated: true }, ...access && { [access]: true } };
+        if (!inCases.has(e.id)) { properties.push([e.name, content]); return; }
+        if (!o.entries) { moved.set(e.id, content); return; }
+        // Without a place beside the cases, the rule for fields with any name would hold for it.
+        properties.push([e.name, content]);
+        report.note({ outcome: 'approximated', code: 'case-described', text: `${label} says what this field is for all values, and not only in its cases, because the object also has dynamic entries`, significant: true, ...place });
       });
     }
     const groups = (o.composition ?? []).flatMap(c => {
-      const l = report.look(c as unknown as Schema, look.place), options = c.kind === 'oneOf' && Array.isArray(c.options) ? c.options.map(x => x.map(i => o.elements.find(e => e.id === i))) : [];
-      if (options.length < 2 || options.some(x => !x.length || x.includes(undefined))) { l.skip('required', 'options'); l.note('kind', 'lost', 'composition', c.kind === 'oneOf' ? 'This "oneOf" is not complete' : `The rule "${c.kind}" is not known`, true); return []; }
+      if (isWhen(c) || c.kind !== 'oneOf') return [];
+      const l = report.look(c as unknown as Schema, look.place), options = Array.isArray(c.options) ? c.options.map(x => x.map(i => o.elements.find(e => e.id === i))) : [];
+      if (options.length < 2 || options.some(x => !x.length || x.includes(undefined))) { l.skip('required', 'options'); l.note('kind', 'lost', 'composition', 'This "oneOf" is not complete', true); return []; }
       l.take('kind', 'required', 'options');
-      return [{ required: c.required, options: options as Element[][] }];
+      return [{ from: c, required: c.required, options: options as Element[][] }];
     });
-    const grouped = new Set(groups.flatMap(g => g.options.flat())), required = o.elements.filter(e => e.required && !grouped.has(e)).map(e => e.name), rules = groups.map(alternatives);
+    const grouped = new Set(groups.flatMap(g => g.options.flat())), required = o.elements.filter(e => e.required && !grouped.has(e)).map(e => e.name), rules = (o.composition ?? []).flatMap((c): Schema[] => {
+      if (isWhen(c)) return byValue(c, o, look, inside, moved);
+      if (c.kind === 'oneOf') return groups.filter(g => g.from === c).map(alternatives);
+      if (c.kind === 'anyOf') return atLeast(c, o, look);
+      const l = report.look(c as unknown as Schema, look.place);
+      l.skip('required', 'options'); l.note('kind', 'lost', 'composition', `The rule "${c.kind}" is not known`, true);
+      return [];
+    });
     return { type: 'object', properties: Object.fromEntries(properties), ...required.length && { required }, ...rules.length === 1 ? rules[0] : rules.length && { allOf: rules }, ...o.entries && entries(o.entries, o.elements, id, own, inside) };
   }
 
@@ -247,6 +267,60 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
   function inValue(s: Schema, t: Type, nullable: boolean): Schema {
     const any = behind(t) === 'any';
     return nullable ? any && !('$ref' in s) && !('enum' in s) ? s : orNull(s) : any && !('enum' in s) ? { ...s, type: NOT_NULL } : s;
+  }
+
+  /** At least one of the groups is complete. */
+  function atLeast(c: Exclude<Composition, When>, o: ObjectType, look: Look): Schema[] {
+    const l = report.look(c as unknown as Schema, look.place), options = Array.isArray(c.options) ? c.options.map(x => x.map(i => o.elements.find(e => e.id === i)?.name)) : [];
+    if (options.length < 2 || options.some(x => !x.length || x.includes(undefined))) { l.skip('required', 'options'); l.note('kind', 'lost', 'composition', 'This "anyOf" is not complete', true); return []; }
+    l.take('kind', 'required', 'options');
+    return c.required ? [{ anyOf: options.map(required => ({ required })) }] : [];
+  }
+  /**
+   * One alternative for each case, and one for all other values. The value of the field is different in each of them, so exactly
+   * one fits. This form is the same in all versions, and an import makes the same rule of it.
+   */
+  function byValue(c: When, o: ObjectType, look: Look, inside: string[], moved: Map<string, Schema>): Schema[] {
+    const l = report.look(c as unknown as Schema, look.place), field = (id: string) => o.elements.find(e => e.id === id), by = field(c.by), all = Array.isArray(c.cases) ? c.cases : [];
+    l.skip('by', 'cases', 'only');
+    if (!by || !complete(c, o)) { l.note('kind', 'lost', 'composition', 'This "when" is not complete', true); return []; }
+    l.take('kind');
+    const only = [...new Set(c.only)], none = (ids: string[]) => ids.length ? { not: ids.length === 1 ? { required: [field(ids[0])!.name] } : { anyOf: ids.map(i => ({ required: [field(i)!.name] })) } } : {}, is = (values: unknown[]) => values.length === 1 ? { const: values[0] } : { enum: values };
+    const named = all.flatMap(x => x.values), listed = valuesOf(by.type), always = by.required && !by.nullable && listed?.every(v => named.includes(v));
+    const made = all.map(x => {
+      const kinds = Object.entries(x.options ?? {}).flatMap(([f, option]) => {
+        const e = field(f)!, here = moved.get(f), s = kindAt(e, option, look, inside, here !== undefined), remarks = here && Object.fromEntries(Object.entries(here).filter(([k]) => ['description', 'default', 'examples', 'deprecated', 'readOnly', 'writeOnly'].includes(k)));
+        if (s) return [[e.name, { ...e.nullable ? orNull(s) : s, ...remarks }] as const];
+        report.note({ outcome: 'lost', code: 'case-kind', text: `Of which kind "${e.name}" is if "${by.name}" is ${valuesText(x.values)} cannot be written here`, significant: true, ...look.place });
+        return [];
+      });
+      const own = (x.elements ?? []).flatMap(i => moved.has(i) ? [[field(i)!.name, moved.get(i)!] as const] : []);
+      return { properties: { [by.name]: is(x.values), ...Object.fromEntries([...own, ...kinds]) }, required: [...new Set([by.name, ...(x.required ?? []).map(i => field(i)!.name)])], ...none(only.filter(i => !x.elements?.includes(i))) };
+    });
+    return [{ oneOf: [...made, ...always ? [] : [{ properties: { [by.name]: { not: is(named) } }, ...none(only) }]] }];
+  }
+  /** All fields of the rule are there, and each case has values. */
+  function complete(c: When, o: ObjectType) { return Array.isArray(c.cases) && c.cases.length > 0 && c.cases.every(x => x.values?.length) && [...fieldsIn(c), ...c.only ?? []].every(i => o.elements.some(e => e.id === i)); }
+  /** The values that a type has, if they are listed. */
+  function valuesOf(t: Type): unknown[] | undefined {
+    let out: unknown[] | undefined;
+    for (let n = 0, x: Type | undefined = t; x && n < LIMITS.depth; n++) {
+      if (!('ref' in x)) return 'builtin' in x && x.builtin === 'boolean' && !out ? [true, false] : out;
+      const d = all.get(x.ref.definition), own = d?.constraints?.find(c => c.kind === 'enum')?.value;
+      if (Array.isArray(own)) out = out ? out.filter(v => own.includes(v)) : own;
+      x = d?.type;
+    }
+    return out;
+  }
+  /** One kind of a value, exactly as it stands in the list of its kinds. "alone": nothing else says its limits. */
+  function kindAt(e: Element, option: string, look: Look, inside: string[], alone: boolean): Schema | undefined {
+    let t: Type | undefined = e.type;
+    for (let n = 0; t && 'ref' in t && n < LIMITS.depth; n++) t = all.get(t.ref.definition)?.type;
+    if (!t || !('union' in t)) return undefined;
+    const u = t.union, i = u.options.findIndex(o => o.id === option);
+    // It is written already. This is only to know how, so nothing is reported twice.
+    const s = i < 0 ? undefined : report.quietly(() => { try { return union(u, look, inside); } catch (e) { if (e instanceof Blocked) return undefined; throw e; } }), list = s?.anyOf ?? s?.oneOf;
+    return Array.isArray(list) && list.length === u.options.length ? list[i] as Schema : Array.isArray(s?.type) && s.type.length === u.options.length ? { type: s.type[i], ...alone && Object.fromEntries(Object.entries(s).filter(([k]) => LIMITS_OF[String((s.type as unknown[])[i])]?.includes(k))) } : undefined;
   }
 
   /** Exactly one of the groups. Each forbids the fields of the others, because JSON Schema would allow a part of them. */

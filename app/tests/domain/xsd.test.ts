@@ -1,3 +1,4 @@
+import { choicesOf } from '../../src/domain/formats';
 import fs from 'node:fs';
 import { describe, expect, test } from 'vitest';
 import { importSchema, type ImportAnswer, type ImportRequest } from '../../src/domain/convert/convert';
@@ -26,7 +27,7 @@ function shapes(all: Definition[] = [], named = true): Record<string, string> {
     if ('array' in t) return `[${inner(t.array.items)}${t.array.nullableItems ? '?' : ''}]${t.array.minItems ?? 0}-${t.array.maxItems ?? ''}`;
     if ('union' in t) return `<${t.union.kind} ${t.union.options.map(o => `${o.name}: ${inner(o.type)}`).join(', ')}>`;
     if (!('object' in t)) return t.builtin;
-    const { elements, composition = [] } = t.object, name = (id: string) => elements.find(e => e.id === id)!.name;
+    const { elements } = t.object, composition = choicesOf(t.object), name = (id: string) => elements.find(e => e.id === id)!.name;
     return `{${elements.map(e => `${e.role === 'attribute' ? '@' : e.role === 'text' ? '#' : ''}${e.name}${e.required ? '*' : ''}${e.nullable ? '?' : ''}${e.default !== undefined ? `=${JSON.stringify(e.default)}` : ''}: ${inner(e.type)}`).join(', ')}}${composition.map(c => ` ${c.required ? 'one' : 'none or one'} of ${c.options.map(o => o.map(name).join('+')).join(' | ')}`).join('')}`;
   };
   return Object.fromEntries(all.filter(d => d.name).map(d => [d.name, inner(d.type) + limits(d)]));
