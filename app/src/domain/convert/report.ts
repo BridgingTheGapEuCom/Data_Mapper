@@ -89,8 +89,13 @@ export function blocked<T>(e: unknown, place: Place): Conversion<T> {
 }
 
 export const isBlocked = (c: Conversion<unknown>) => c.notes.some(n => n.outcome === 'blocking');
-/** What has to be confirmed, for an import and for an export. */
+/** What changes the meaning. */
 export const significant = (c: Conversion<unknown>) => c.notes.filter(n => n.significant && n.outcome !== 'blocking');
+/** Rules that say nothing about how a field is mapped. If the original is kept, nothing is lost with them. */
+const IN_ORIGINAL = ['closed', 'order', 'namespaces'];
+export const onlyKept = (n: Note) => n.outcome === 'lost' && IN_ORIGINAL.includes(n.code);
+/** What has to be confirmed. "kept" is an import that keeps the original beside the schema. */
+export const toConfirm = (c: Conversion<unknown>, kept = false) => significant(c).filter(n => !kept || !onlyKept(n));
 
 const order: Outcome[] = ['blocking', 'approximated', 'lost'];
 /** The notes by outcome, and what says the same together. The ones that matter most are first. */

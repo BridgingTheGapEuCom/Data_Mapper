@@ -28,7 +28,7 @@ export type Owners = Map<string, Owner[]>;
 export interface Found { definitions: Definition[]; origins: Origins; /** Only JSON Schema says it. */ owners?: Owners; /** The ones that were chosen. */ operations?: Operation[] }
 
 /** What the architect has decided for a file. */
-export interface Decisions { version?: string; picked: Record<string, number> }
+export interface Decisions { version?: string; picked: Record<string, number>; /** Reads as before the rule "one of several" was used for alternatives with fields of their own. */ earlier?: boolean }
 
 export interface Adapter {
   id: FormatId;

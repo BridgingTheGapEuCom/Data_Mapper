@@ -1,6 +1,6 @@
 # Import and export of schemas: design
 
-**This document has two parts.** Part 1 is the conversion between formats, which is built. [Part 2](#part-2-keeping-the-original) is the new direction: an export in the format of the original keeps what UDM cannot say. Its approach is approved. [Phase A](#what-phase-a-has) is built and approved. [Phase B](#what-phase-b-has) is built and approved. The other phases are not built.
+**This document has two parts.** Part 1 is the conversion between formats, which is built. [Part 2](#part-2-keeping-the-original) is the new direction: an export in the format of the original keeps what UDM cannot say. Its approach is approved. [Phase A](#what-phase-a-has) is built and approved. [Phase B](#what-phase-b-has) is built and approved. [Phase C](#phase-c-the-design) has a design, and waits until the common limits are in UDM (see [the UDM coverage](./PLAN_6_DESIGN.md)). The other phases are not built.
 
 **Status of part 1:** approved on 2026-12-25, with two adjustments, which are worked in: [patterns](#patterns) and [confirmations](#one-confirmation). All phases are built, see [what phase 2 has](#what-phase-2-has), [what phase 2.1 has](#what-phase-21-has), [what phase 3 has](#what-phase-3-has), [what phase 4 has](#what-phase-4-has) and [what phase 5 has](#what-phase-5-has).
 
@@ -74,7 +74,9 @@ The same rule applies to import and export:
 | Significant notes | One box: "I have seen the 3 differences that change the meaning". Without it, the button does not work, and the reason is beside it |
 | A blocking note | The conversion is refused. The note says what would help |
 
-It is a box in the tab, not a dialog. It covers all significant notes together. When the report changes, for example after another choice, it is empty again.
+At an import, three significant losses need no confirmation, because the original is kept and they do not matter for a mapping: no other fields, the order of elements, and namespaces. They are in the report, marked "only the original says it".
+
+It is a box in the tab, not a dialog. It covers all other significant notes together. When the report changes, for example after another choice, it is empty again.
 
 **How we make sure that nothing is missed.** A converter marks every keyword, attribute and XML element that it has dealt with. What is left unmarked at the end becomes a "lost" note by itself, with the text "not understood". So a keyword that we forget is reported too. The same applies to export, for every property of UDM. This is checked in the tests.
 
@@ -858,7 +860,7 @@ Compared with the other ways: links inside UDM would add something to every fiel
 | `files` | Which files the links lead into. The checksum shows if one was changed | Never |
 | `import` | What the architect chose, so that the import can be repeated | Never |
 | `imported` | **The imported state:** the places of each UDM thing, and what UDM said about it directly after the import | Never |
-| `changes` | Values of properties that UDM does not have, with the value of the original | When one is edited |
+| `changes` | Values of properties that UDM does not have. Empty until phase C, which proposes [another form](#what-is-stored) | When one is edited |
 | `decisions` | How conflicts were decided | When one is decided |
 
 Who owns a fact is not stored. It follows from the original, and is found again when it is needed.
@@ -1515,6 +1517,112 @@ The causes of the rest: free names (36 files), several kinds (35, of them 28 wit
 - The random schemas are one file of draft 2020-12. Other drafts and several files have tests of their own, but only a few.
 - There is one real JSON Schema in the tests, and it is not from an integration. The [open risks](#29-open-risks) ask for a few real ones. Phase B was approved without them.
 - Trying out decisions stops after 10 seconds. The report says so.
+
+### Phase C, the design
+
+**Not built. It waits for a decision**, because the companion file gets something new. UDM and BMDL do not change.
+
+**The goal.** Properties shows what the original says about a field and UDM cannot. The few values that are safe can be changed there. They go the same way as a change in UDM: planned, checked, a conflict if a rule stands against them. There is no second way to write a file.
+
+#### What is shown
+
+One more section in **Properties**, closed at first, only for a schema with a connected original.
+
+```text
+┌ Properties ──────────────────────────┐
+│ weight                               │
+│ Type       [decimal             ▾]   │
+│ ▾ In the original (JSON Schema)   4  │
+│   Multiple of   [0.01             ]  │
+│     Original: 0.001     Take back    │
+│   x-unit        "KGM"       line 12  │
+│   Condition     uses it     line 30  │
+│   Other rule    not         line 12  │
+└──────────────────────────────────────┘
+```
+
+| Kind | Shown as |
+| --- | --- |
+| Can be changed | A field like the others. If it is different: the value of the original, and **Take back** |
+| For reading | A text with the line. The line opens the original |
+| Belongs to a reusable definition | A text with a link to the definition. It is changed there, as limits are today. Its page says how many places use it |
+| Could be changed, but not here | A text with the reason, such as "two places of the original say this" |
+
+#### What can be changed
+
+| Property | Shown as | Only if |
+| --- | --- | --- |
+| `multipleOf` | Multiple of | The type is a number. The value is above 0 |
+| `uniqueItems` | Entries have to be different | It is a list |
+| `format` | Format | The type is a text. `date`, `time` and `date-time` are types in UDM, so they are changed there |
+| `additionalProperties`: missing, `true` or `false` | Other fields are allowed | One place describes the object. With `allOf`, "no" would also forbid the fields of the other parts |
+
+Everything else is for reading, also `x-` keywords. For OpenAPI and XSD, the section is for reading until their phases.
+
+#### What is stored
+
+The format has a list `changes`, but it was never said what an entry means. The [first idea](#the-companion-file) (`on`, `property`, `was`, `value`) is not enough. A trial import showed why:
+
+| Problem | Example |
+| --- | --- |
+| Entries of a list have no ID in UDM | `tags` is a list of texts with `format: email`. There is nothing that `on` could name |
+| A definition without a name can go and come back with another ID | A field gets its first limit |
+| One field can have the rule at two places | `allOf` with `multipleOf` 2 and 3 |
+
+So an entry names the exact place in the original. That is safe, because the originals never change, and their checksum shows it if they do.
+
+```json
+"changes": [
+  { "on": "el_shipment_weight", "at": "0#/$defs/Shipment/properties/weight/multipleOf", "value": 0.01 },
+  { "on": "el_shipment_tags", "at": "0#/$defs/Shipment/properties/tags/items/format" }
+]
+```
+
+| Part | Meaning |
+| --- | --- |
+| `at` | The place of the rule: file, "#" and pointer, as in `imported`. If the original has nothing there, the rule is new |
+| `value` | What it says now. **Without `value`, the rule is taken out** |
+| `on` | The field or definition in UDM that it is shown at. If it is removed, the entry does not count. If it comes back with undo, it counts again |
+
+- **No `was`.** The original says it. Two places for one fact could contradict each other.
+- One entry for each place. If the value is the same as in the original again, the entry goes.
+- Each edit is one step, with undo and **Save**, like a decision today.
+- What an application does not understand in the list is kept, and **stops the export** with a reason. A change must not be left out without a word.
+
+**Version 0.2.** The application of today does not look at `changes`. It would export the file without them and say nothing. So a companion file with entries gets `sourceVersion` 0.2. Older applications then refuse it, as the format says. Files without entries stay 0.1. The checker has to know both versions; this is one line in the checker and a test.
+
+#### Together with decisions and conflicts
+
+| Case | What happens |
+| --- | --- |
+| `multipleOf` was changed, then the type becomes a text | The same conflict as today. **Take it out** or **Undo** |
+| The rule is taken out in Properties, then the type becomes a text | No conflict. There is no rule any more |
+| The rule was taken out by a decision | Properties shows "taken out by a decision", with **Take back**. It is not in both lists |
+| The place is also used by something that was not imported, or by a YAML anchor | Conflict, with the same ways out as in phase B |
+| It is inside of `oneOf`, `anyOf` or a condition | The same check as in phase B. If it is not certain, it is a conflict |
+| A new version of the schema | Phase F. Until then, the comparison lists the entries as "not carried over" |
+
+**The checks of an export** stay all five. One is new: at each place of an entry, the result says exactly its value. The third check (what only the original says) allows only these places to be different.
+
+#### Steps
+
+| Step | Contents | Needs a decision |
+| --- | --- | --- |
+| **C1. For reading** | The section, with the lines and links. Asked in the background for the selected field, so that large schemas stay fast | No |
+| **C2. Changing** | `changes`, the four properties, undo, save, export, the report | **Yes, 1 to 3** |
+| **C3. Signs** | A field with a conflict has a sign in the tree, not only by its colour. Looked for when nothing was changed for a moment, and never while typing | No |
+
+**Done when:** each property can be changed, taken back, undone, saved, opened again and exported, for JSON and YAML; the random test changes them too, with the independent validator; an entry that is not understood, or has a wrong place, stops the export and nothing else; both themes, only with the keyboard, and in a real folder.
+
+**Not in phase C:** changing `x-` keywords, conditions, `not`, `patternProperties` or alternatives; a limit of this kind for only one use of a definition; what is [missing in the import](#the-last-check-of-phase-b).
+
+#### To decide
+
+| | Question | My recommendation |
+| --- | --- | --- |
+| 1 | An entry is `on`, `at` and `value`, and without `value` the rule is taken out | Yes |
+| 2 | A companion file with entries has the version 0.2, and the checker knows it | Yes. The other way would be 0.1, with the risk that an older application leaves out changes without a word |
+| 3 | A property of a reusable definition is only changed at the definition | Yes, as for limits today |
 
 **Not part of part 2:** a full editor for XSD or OpenAPI; changing inheritance, choices or keys here; interfaces of an integration in an OpenAPI export; merging changes of several schemas into one original; downloads; checking whether a change breaks other systems.
 

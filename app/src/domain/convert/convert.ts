@@ -6,7 +6,7 @@ import { jsonSchema } from './jsonSchema';
 import { openapi } from './openapi';
 import { blocked, Blocked, isBlocked, LIMITS, Report, Stop, type Conversion, type Note } from './report';
 import { Sources, type Need, type SourceFile } from './sources';
-import { withIds } from './versions';
+import { compareVersions, withIds } from './versions';
 import { isXml } from './xml';
 import { xsd } from './xsd';
 
@@ -15,7 +15,7 @@ import { xsd } from './xsd';
 export const adapters: Adapter[] = [xsd, openapi, jsonSchema];
 
 /** "used" are the IDs that the project has. Without "chosen", everything is taken over. */
-export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[]; /** Which version of its format a file has that does not say it. */ version?: string; /** What was chosen from the alternatives in a note. */ picked?: Record<string, number> }
+export interface ImportRequest { files: SourceFile[]; main: string; chosen?: string[]; used: string[]; /** Which version of its format a file has that does not say it. */ version?: string; /** What was chosen from the alternatives in a note. */ picked?: Record<string, number>; /** For a schema that was imported before the reading got better, see update.ts. */ earlier?: boolean; /** The schema that was made from it. Of both ways of reading, the one that made it is used. */ like?: Definition[] }
 export interface ImportAnswer {
   format?: { id: FormatId; label: string };
   choices: Choice[];
@@ -66,9 +66,14 @@ function identify(definitions: Definition[], notes: Note[], used: string[], oper
   return { definitions: withIds(definitions, at), links, owners: owned };
 }
 
-export const importSchema = async (request: ImportRequest): Promise<ImportAnswer> => (await readSchema(request)).answer;
+export async function importSchema(request: ImportRequest): Promise<ImportAnswer> {
+  const { answer } = await readSchema(request), { like } = request, differences = (a: ImportAnswer) => like && a.conversion.result ? compareVersions(a.conversion.result, like).different.length : 0, now = differences(answer);
+  if (!now) return answer;
+  const before = (await readSchema({ ...request, earlier: true })).answer;
+  return before.conversion.result && differences(before) < now ? before : answer;
+}
 /** The same, with what was read. */
-export async function readSchema({ files, main, chosen, used, version, picked = {} }: ImportRequest): Promise<{ answer: ImportAnswer; sources?: Sources; owners?: Owners }> {
+export async function readSchema({ files, main, chosen, used, version, picked = {}, earlier }: ImportRequest): Promise<{ answer: ImportAnswer; sources?: Sources; owners?: Owners }> {
   const answer: ImportAnswer = { choices: [], needs: [], unused: [], originals: [], links: {}, conversion: { preserved: 0, notes: [] } };
   const report = new Report(key => `"${key}" is not understood`);
   let sources: Sources | undefined, owned: Owners | undefined;
@@ -87,7 +92,7 @@ export async function readSchema({ files, main, chosen, used, version, picked = 
     answer.originals = sources.originals();
     answer.versions = adapter.versions(sources);
     if (answer.versions && !version) throw new Stop('no-version', `The file does not say which version of ${adapter.label} it uses, and it uses something that is not the same in all of them. Choose the version.`);
-    const { definitions, operations, origins, owners } = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked });
+    const { definitions, operations, origins, owners } = adapter.read(sources, new Set(chosen ?? answer.choices.map(c => c.key)), report, { version, picked, earlier });
     if (!definitions.length) throw new Stop('nothing', answer.choices.length ? 'Choose what to take over' : 'There is nothing in this file that can be taken over');
     const conversion = report.finish(definitions);
     const final = conversion.result && identify(conversion.result, conversion.notes, used, operations, origins, [...sources.placed.keys()], owners);

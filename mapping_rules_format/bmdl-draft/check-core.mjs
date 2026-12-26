@@ -166,15 +166,21 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     seen.add(owner.key);
   };
   const usable = new Set(); // the valid oneOf rules
+  const limitKinds = ['enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum'];
   const builtins = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
   // A name that is used twice. XML can use one name for an attribute and for an element of the same object.
   const twice = (all, same) => all.filter((x, i) => x.name && all.slice(0, i).some(y => y.name === x.name && same(x, y)));
+  // What is not known here is not checked. That is said, because it can be a mistake, or something of a newer version.
+  const strange = (x, keys, id, where = '') => { if (x && typeof x === 'object') for (const k of Object.keys(x)) if (x[k] !== undefined && !keys.includes(k)) report('info', 'syntax', `${where}"${k}" is not known here, so it is not checked`, id); };
   const above = (low, high) => typeof low === 'number' && typeof high === 'number' && low > high;
   for (const doc of udm) guard(() => {
     need(doc, ['id', 'version'], `UDM document ${doc.id}`);
     const key = `${doc.id}@${doc.version}`, defs = new Map();
     if (docs.has(key)) stop('syntax', `${doc.id} has two documents with version ${doc.version}`);
     docs.set(key, { id: doc.id, defs });
+    if (doc.udmVersion !== undefined && doc.udmVersion !== '0.1') report('warning', 'syntax', `is written in version ${doc.udmVersion} of UDM, and only 0.1 is known here. Not all of it is checked.`, doc.id);
+    strange(doc, ['udmVersion', 'id', 'version', 'name', 'source', 'definitions'], doc.id);
+    strange(doc.source, ['format', 'main', 'others', 'links'], doc.id, 'source: ');
     if (doc.source !== undefined) {
       const { format, main, others = [], links } = doc.source ?? {}, file = [...files].find(([, d]) => d === doc)?.[0];
       if (typeof format !== 'string' || !format.trim()) report('error', 'syntax', 'source: "format" must say which format it was', doc.id);
@@ -200,8 +206,10 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     }
     for (const d of doc.definitions) {
       unique(d.id, { key, id: doc.id }); defs.set(d.id, { ...d, doc: doc.id });
+      strange(d, ['id', 'name', 'type', 'constraints'], d.id);
       if (d.type.object?.elements.filter(e => e.role === 'text').length > 1) report('error', 'syntax', 'has more than one element with the role "text"', d.id);
       d.type.object?.elements.forEach(e => {
+        strange(e, ['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive'], e.id);
         if (!e.role) report('error', 'syntax', 'has no "role"', e.id);
         else if (!['property', 'element', 'attribute', 'text'].includes(e.role)) report('info', 'syntax', `role "${e.role}" is not supported`, e.id);
         unique(e.id, { key, id: doc.id });
@@ -212,6 +220,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       const members = new Set();
       for (const c of d.type.object?.composition ?? []) guard(() => {
         if (c.kind !== 'oneOf') return report('info', 'syntax', `composition "${c.kind}" is not supported`, d.id);
+        strange(c, ['kind', 'required', 'options'], d.id, 'oneOf: ');
         const bad = text => { throw Object.assign(new Error(text), { rule: 'syntax', id: d.id }); };
         if (typeof c.required !== 'boolean') bad('oneOf: "required" must be true or false');
         if (!Array.isArray(c.options) || c.options.length < 2 || c.options.some(o => !Array.isArray(o) || !o.length)) bad('oneOf needs at least two options, each with at least one element');
@@ -225,6 +234,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     }
     // What a type says, down to the next element or definition, which is reported by itself.
     const checkType = (t, id) => {
+      strange(t, [['array', 'ref', 'builtin', 'object'].find(k => t?.[k] !== undefined)], id, 'type: ');
+      strange(t?.array, ['items', 'minItems', 'maxItems'], id, 'list: '); strange(t?.ref, ['definition'], id, 'reference: '); strange(t?.object, ['elements', 'composition'], id, 'object: ');
       if (t?.array) {
         if (above(t.array.minItems, t.array.maxItems)) report('error', 'syntax', `needs at least ${t.array.minItems} items but allows at most ${t.array.maxItems}`, id);
         checkType(t.array.items, id);
@@ -237,6 +248,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     for (const d of doc.definitions) {
       const elements = d.type.object?.elements ?? [], limit = kind => (d.constraints ?? []).find(c => c.kind === kind)?.value;
       checkType(d.type, d.id);
+      for (const c of d.constraints ?? []) { if (!limitKinds.includes(c?.kind)) report('info', 'syntax', `the limit "${c?.kind}" is not known here, so it is not checked`, d.id); else strange(c, ['kind', 'value'], d.id, `${c.kind}: `); }
       for (const [low, high] of [['minLength', 'maxLength'], ['minimum', 'maximum']]) if (above(limit(low), limit(high))) report('error', 'syntax', `${low} ${limit(low)} is more than ${high} ${limit(high)}`, d.id);
       for (const e of elements) {
         if (typeof e.name !== 'string' || !e.name.trim()) report('error', 'syntax', 'has no name', e.id);

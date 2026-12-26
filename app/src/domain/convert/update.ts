@@ -94,16 +94,24 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   const none = new Map<string, Reason[]>(), changes = changesSince(companion, doc).filter(c => !c.own), all = (state: Row['state'], text: string): Row[] => changes.map(c => ({ ...c, state, reasons: [{ text }], notes: [] }));
   if (!changes.length) return { rows: [], files, reasons: none };
   if (doc.source?.format !== 'json-schema') return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
-  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), request = { main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {} };
+  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), request = { main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {}, earlier: false };
   const read = async (files: File[], chosen = companion.import.chosen, picked = request.picked): Promise<Stage | undefined> => { const { answer, sources, owners } = await readSchema({ ...request, files, chosen, picked }); return sources && owners && answer.conversion.result ? { files, sources, owners, answer } : undefined; };
   const YamlText = files.some(f => yaml(f.path)) ? (await import('./yamlText')).YamlText : undefined;
-  const start = await read(files);
+  // The reading got better since some schemas were imported. Such a schema is read as it was then. Nothing says which way
+  // it was, but only one of them gives the imported state.
+  const was = importedState(companion, elementsOf(doc.definitions)), b = idsOf(was), distance = (s?: Stage) => {
+    const all = s?.answer.conversion.result, a = all ? idsOf(all) : [], own = new Map(a.map((id, i) => [id, b[i]]));
+    return !all || a.length !== b.length ? Infinity : compareVersions(was, withIds(all, id => own.get(id) ?? id), Object.fromEntries(b.map(x => [x, x]))).different.length;
+  };
+  let start = await read(files);
+  const far = distance(start);
+  if (far) { request.earlier = true; const before = await read(files); if (distance(before) < far) start = before; else request.earlier = false; }
   if (!start) return stop('The original cannot be read any more');
   const names = [...start.sources.placed.keys()];
   const editor = (s: Stage) => (file: string, text?: string, value?: unknown): Text => new (yaml(file) ? YamlText! : JsonText)(text ?? decode(s.files[names.indexOf(file)].bytes), value ?? s.sources.placed.get(file)!.parsed.value);
 
   // ---- the same things in the import, in the imported state, and now ----
-  const was = importedState(companion, elementsOf(doc.definitions)), b = idsOf(was), found = start.answer.conversion.result!, a = idsOf(found), name = new Map(a.map((id, i) => [id, b[i]]));
+  const found = start.answer.conversion.result!, a = idsOf(found), name = new Map(a.map((id, i) => [id, b[i]]));
   const places = (ids: string[], links: Record<string, string[]>) => ids.map(id => links[id] ?? []), at = Object.fromEntries(Object.entries(companion.imported).flatMap(([id, d]) => [[id, d.at] as const, ...Object.entries(d.fields ?? {}).map(([k, f]) => [k, f.at] as const)]));
   if (a.length !== b.length || !equal(places(a, start.answer.links), places(b, at))) return stop('This version of the application reads the original in another way than the one that imported it. So it is not certain which place belongs to which field. Connect the schema with its original again');
   const id = (x: string) => name.get(x) ?? x, imported = withIds(found, id), there = new Set(idsOf(doc.definitions));

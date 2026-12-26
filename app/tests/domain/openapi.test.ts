@@ -70,7 +70,7 @@ describe('a newer version of a file', () => {
 
 describe('what the versions do not have in common', () => {
   test.each<[string, Json, Partial<Record<keyof typeof V, [string, string[]]>>]>([
-    ['nullable', { type: 'string', nullable: true }, { '3.0': ['?: string', []], '2.0': [': string', ['lost other-draft']], '3.1': [': string', ['lost! not-understood']] }],
+    ['nullable', { type: 'string', nullable: true }, { '3.0': ['?: string', []], '2.0': [': string', ['lost other-draft']], '3.1': [': string', ['lost! nullable']] }],
     ['nullable without a type', { nullable: true, allOf: [{ type: 'string' }] }, { '3.0': [': string', ['lost! nullable']] }],
     ['nullable with values', { type: 'string', nullable: true, enum: ['a'] }, { '3.0': [': string enum=["a"]', ['lost! nullable']] }], ['nullable with null as a value', { type: 'string', nullable: true, enum: ['a', null] }, { '3.0': ['?: string enum=["a"]', []] }],
     ['null as a type', { type: ['string', 'null'] }, { '3.1': ['?: string', []] }],

@@ -1,0 +1,469 @@
+# UDM coverage: assessment
+
+**Status:** the assessment (checkpoint 0) and its [seven decisions](#10-decisions) are approved, with [clarifications](#clarifications). [Checkpoint 1](#11-what-checkpoint-1-has) is built and approved. UDM itself is unchanged.
+
+Sections 1 to 10 describe the state before checkpoint 1. They say what UDM cannot say, how often that matters in real schemas, and what to do about it.
+
+UDM stays the canonical model. The principle for every decision here: UDM says what is needed to understand and document a mapping. The original and its companion file keep the rest.
+
+## 1. The result in short
+
+| Finding | Consequence |
+| --- | --- |
+| **Two gaps cause nearly all blocked definitions:** free names, and values of several kinds | With both closed, 449 blocked definitions of 4,248 become 39. This was measured with a prototype that is not part of the project |
+| Both fit into the paths that BMDL has today | **BMDL does not change.** Loops, `find`, `if` and the rules for "one of several" work for them |
+| Everything can be added without a change to existing files | UDM 0.1 files stay valid as they are, and keep their IDs |
+| `multipleOf` was in none of the 153 files. `format` and the description of a definition were lost thousands of times | The order of phase C changes, see [section 7](#7-one-fact-in-one-place) |
+| Two of the blocked cases are defects of the converters, not limits of UDM | They can be repaired first |
+| 1,883 of the 2,859 significant remarks were about words that no standard knows, such as `markdownDescription` | They hide the remarks that matter. This also needs no change of UDM |
+| **There is one real danger:** a converter that reads more stops the export of changes for schemas that were imported before | It was reproduced, and there is [a way around it](#6-compatibility) |
+
+## 2. What was measured
+
+153 real files. They come from programs on this computer and from the examples of this project. Nothing was downloaded.
+
+| Group | Files | Examples |
+| --- | --- | --- |
+| JSON Schema, messages | 71 | Language Server Protocol, Debug Adapter Protocol, Agent Client Protocol, Copilot API and events, Cucumber messages, CMake file API, container images |
+| JSON Schema, settings | 27 | Settings of tools. They are no messages, and are only here for comparison |
+| OpenAPI | 9 | SendGrid, Docker Engine, Rubrik, OOXML Automation, a part of Kubernetes, our shop example |
+| OpenAPI, generated from gRPC | 35 | Examples of grpc-gateway. They are similar to each other, so they are counted apart |
+| XSD | 8 | MSBuild, ffprobe, printer drivers, xcb |
+| XSD of this project | 3 | The two files of `complex_example`, and the orders sample |
+
+Left out: 13 XSD files that are only parts of others or are not valid themselves.
+
+**What is missing:** real schemas from your integrations, and large standards such as ISO 20022, UBL or SAP IDocs. The numbers for XSD say little, because there are only 11 files.
+
+### The metrics
+
+A definition counts as blocked if it, or something that it uses, cannot be imported.
+
+| Group | Definitions imported | Blocked | Blocked with the prototype | Approximations | Significant losses | Places with a manual choice | Files that need the confirmation |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| JSON Schema, messages | 2,296 | 229 | 16 | 348 | 1,225 | 20 | 65 of 71 |
+| JSON Schema, settings | 192 | 43 | 5 | 107 | 864 | 254 | 21 of 27 |
+| OpenAPI | 968 | 132 | 16 | 17 | 193 | 0 | 6 of 9 |
+| OpenAPI, generated | 343 | 45 | 2 | 2 | 46 | 0 | 4 of 35 |
+| XSD | 329 | 9 | not tried | 53 | 14 | 0 | 8 of 8 |
+| XSD of this project | 23 | 0 | not tried | 3 | 12 | 0 | 3 of 3 |
+
+- Each extension alone: free names 449 → 143, several kinds 449 → 380.
+- The Language Server Protocol: 13 of 27 definitions today, all 27 with the prototype. It only needs "several kinds".
+- The 39 that are left: files or definitions that are not there (about 15), the defect with `allOf` (7), allowed values that are objects (about 10), and a few single cases.
+- The approximations and losses of the largest file, the Copilot API, were counted for 785 of its 1,273 definitions. The other columns have all of them.
+- The prototype shows what could be imported. It does not show that every rule is kept: some approximations only appear once a definition is not blocked any more.
+
+### Export fidelity
+
+| Way | Result |
+| --- | --- |
+| **Updated original** without changes | The same, byte for byte, for all 143 files that can be imported at least in part. This includes some of the files that are left out above |
+| **JSON Schema made only from UDM**, with messages against both schemas (492 definitions, another validator) | All 2,573 messages that the source accepts are accepted. Of 5,207 that it refuses, 4,879 are refused too |
+| Without the messages that only have an extra field | 4,838 of 4,898 (98.8 %) |
+| XSD made only from UDM, for both files of `complex_example` | The example messages are valid |
+
+The messages were made by a script from the schemas, with up to 60 definitions of each file. 37 of the 98 JSON Schema files could not be used for this test, for example because of their draft. The second test is only a sample.
+
+So an export from UDM is never too strict in this test. It only allows too much, and mostly in one way: UDM does not say that other fields are forbidden.
+
+### Information for mappings that is lost
+
+| What | How often | In files |
+| --- | --- | --- |
+| Description of a definition | 2,734 | 96 |
+| `format`, such as `uuid` or `int64` | 2,230 | 52 |
+| Examples of values | about 1,190 | 11 |
+| Objects with free names | 435 places: 327 with only free names, 50 with fixed ones too, 58 with a pattern for the names | 63 |
+| Values of several kinds | 404 places, 328 of them in settings files | 27 |
+| Alternatives of objects | 91: 59 told apart by a value such as `kind`, 14 by a required field, 18 not at all | 19 |
+| Entries of a list have to be different | 66 | 12 |
+| Deprecated | 41 | 8 |
+| Only in requests, only in responses | 29 | 6 |
+| Conditions (`if`) | 14, of them 8 "if this field has this value, that one is required" | 5 |
+| Limits with "more than", "less than" | 12 | 4 |
+| Entries of a list can be null | 3 | 2 |
+| `multipleOf` | 0 | 0 |
+
+## 3. The inventory
+
+**Kind:** U = missing in UDM. C = limit or defect of a converter. K = checker or editor. S = belongs to the source. R = restriction that should stay.
+
+**Size:** S, M or L, for everything together: format, checker, editors, converters, tests.
+
+**Native export** means *Updated original*. Without a change it always gives the original back, so the column only says what happens with changes.
+
+### Structure
+
+| | Limitation and example | Kind | Import | Mapping | Native export | Other formats | UDM change | Size |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1 | **Only free names.** `labels: { "colour": "red" }` | U | Blocked, with everything that uses it | Cannot be documented | Not possible, because there is no import | None | Yes | L |
+| 2 | **Fixed and free names together** | U | The free ones are lost | The target has fields that nobody sees | Kept | Lost | Yes, the same as 1 | with 1 |
+| 3 | **Several kinds, one of them an object or list.** `params` is one thing or a list of them | U | Blocked, or one kind is chosen | One kind is silent about the others | Kept, also with a choice | Only the chosen kind | Yes | L |
+| 4 | **Several simple kinds.** `id` is a text or a number | U | `any`, and limits are lost | The checker says "not checked" | Kept | Allows anything | Yes, the same as 3 | with 3 |
+| 5 | **A field has another kind in each alternative.** `value` depends on `kind` | U | Blocked | See 3 | See 3 | None | Yes, 3 and 8 | with 3 |
+| 6 | **Entries of a list can be null** | U | Lost | No warning for a required target | Kept | Forbids null | Yes, small | S |
+| 7 | **Many alternatives without a common field.** An event with 140 kinds of `data` | U | Blocked above 20 | See 3 | None | None | Yes, 3 | with 3 |
+| 8 | **Fields that depend on a value.** `kind: "card"` needs `cardNumber` | U | One object with all fields. What belongs together is lost | "Required if" is only known to the architect | Kept. Some changes are a conflict | Allows too much | Yes | M |
+| 9 | **At least one of several fields.** Mail or phone | U | Lost | No warning if none is filled | Kept | Allows too much | Yes, small | S |
+| 10 | Each position of a list has its own type | R | List of `any`, or blocked | A mapping by position is hard to read | Kept | Allows too much | No. 3 of 153 files | |
+
+### Limits and remarks
+
+| | Limitation and example | Kind | Import | Mapping | Native export | Other formats | UDM change | Size |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 11 | **Format.** `uuid`, `int64`, `email` | U | Lost, as a small remark | The developer does not see it | Kept | Lost | Yes, one more limit | S |
+| 12 | **Digits.** An amount with 2 digits after the point | U | Lost, significant | Rounding is not seen | Kept. Cannot be changed | Lost between XSD and JSON | Yes, two more limits | S |
+| 13 | **"More than 0"** for decimal numbers | U | Becomes "at least 0" | Small | Kept | Allows 0 | Yes, two more limits | S |
+| 14 | **Entries have to be different** | U | Lost | A filter or a group may be needed | Kept | Lost | Yes, small | S |
+| 15 | **Description of a definition** | U | Lost | What an object means is not seen | Kept. Cannot be changed | Lost | Yes, small | S |
+| 16 | **Examples, deprecated** | U | Lost | The mapping workbook has a column "Sample" | Kept | Lost | Yes, small | S |
+| 17 | **Only in requests or responses** | U | Lost, significant | A required target that nobody may send is reported as missing | Kept | Lost in OpenAPI | Yes, small | S |
+| 18 | `multipleOf` that is not 0.1, 0.01 and so on | S | Lost | Seldom needed | Kept | Lost | No | |
+| 19 | No other fields allowed (`additionalProperties: false`) | S | Lost, significant, in nearly every JSON Schema | None: a mapping only fills fields that are known | Kept | Allows more | No | |
+| 20 | Number of fields, rules for names in general, `contains`, `not` | S | Lost | Seldom needed | Kept | Lost | No | |
+
+### Converters, checker and editors
+
+| | Limitation and example | Kind | Effect | UDM change | Size |
+| --- | --- | --- | --- | --- | --- |
+| 21 | **Defect:** a base type that is reached more than three times through `allOf` counts as "made of itself" | C | 7 definitions of SendGrid are blocked. Reproduced with a small schema | No | S |
+| 22 | **Defect:** an XSD group that contains itself is copied without end | C | 9 definitions of xcb are blocked. Reproduced. The same in JSON Schema works | No | M |
+| 23 | Words that no standard knows are significant losses | C | 1,883 of 2,859 significant remarks. JSON Schema says that such words mean nothing | No | S |
+| 24 | `oneOf` with fields of its own, such as "`iban` or `card`", does not use the rule "one of several" that UDM has. The import of XSD does | C | 9 places. The rule is lost | No | S |
+| 25 | `$schema` without a version is refused | C | Older files. It could ask, as it does without `$schema` | No | S |
+| 26 | Allowed values that are objects, such as `[{}]` | C | 10 definitions. An empty object can be read | No, for `{}` | S |
+| 27 | Alternatives inside alternatives that are lists | C | 3 files | No | S |
+| 28 | **The checker does not compare the limits** of a source and a target. A text of 50 characters into one of 35 gives no warning | K | A common mistake in real mappings is not found | No | M |
+| 29 | **The checker says nothing about properties that it does not know** in an object, a list or a limit | K | An older application would leave out something new without a word | No | S |
+| 30 | One entry with a fixed name cannot be filled by an operation, only in words. The same holds for one entry of a list today | K, BMDL | See [section 5](#5-mappings-and-the-editors) | No | |
+
+### XSD
+
+| | Limitation | Kind | Recommendation |
+| --- | --- | --- | --- |
+| 31 | Order of elements | S | Stays in the original. A mapping does not depend on it. When UDM alone is exported, the order of the fields is used, as today |
+| 32 | Namespaces | S | Stay in the original. Shown for reading in phase C |
+| 33 | Inheritance and restrictions | S | The fields are copied, as today. For a message this is complete |
+| 34 | `xsi:type`: a type that is made from another one can take its place (1 of the 11 files) | U, later | "Several kinds" could say it. Only if real files need it |
+| 35 | Keys and uniqueness (`key`, `keyref`, `unique`) | S | Stay in the original. They are rules about a whole document |
+| 36 | Groups | C | Copied, as today. Only defect 22 has to be repaired |
+| 37 | Mixed content | R | A text and the elements, as today. The places of the text matter for documents, not for messages |
+| 38 | Repeating choices (25 places) | R | Optional lists, as today. The loss is the order **between** the lists. To keep it, UDM would need a list that has no element of its own, which no path could name clearly |
+| 39 | Elements and attributes | | Complete, with roles |
+| 40 | `xs:any`, `anyAttribute` | S | Stay in the original. They have no value type, so there is nothing to map |
+| 41 | Entries of a list can be nil | U | With 6 |
+| 42 | `xs:list`: several values in one text | R | A text, as today. `split` describes it |
+
+## 4. The extensions, by value
+
+| Rank | Extension | Why | Size |
+| --- | --- | --- | --- |
+| 1 | [Free names](#free-names) | 435 places in 63 files. Unblocks 306 definitions alone | L |
+| 2 | [Several kinds](#several-kinds) | Rarer, but there is no way around it. Needed for the last 104 definitions | L |
+| 3 | [Small facts](#small-facts): format, description of a definition, examples, deprecated | The most frequent losses. Little work | S |
+| 4 | [Small facts](#small-facts): digits, "more than", different entries, requests and responses | Not frequent here, but expected in amounts and APIs. Little work | S |
+| 5 | [Null in a list](#null-in-a-list) | Rare. Very little work | S |
+| 6 | [Rules that depend on a value](#rules-that-depend-on-a-value) | 59 of 91 alternatives, and 8 of 14 conditions | M |
+| 7 | At least one of several fields | 6 places | S |
+
+### Free names
+
+An object can have `entries`: any number of fields whose names are not known.
+
+```json
+{ "id": "def_labels", "name": "Labels", "type": { "object": {
+  "elements": [],
+  "entries": {
+    "id": "el_labels_entries",
+    "key": { "id": "el_labels_key", "type": { "builtin": "string" } },
+    "value": { "id": "el_labels_value", "type": { "builtin": "string" }, "nullable": false }
+  }
+} } }
+```
+
+- **For a mapping, it is a list of pairs.** The path to `el_labels_entries` is the list. In an entry, `el_labels_key` is the name and `el_labels_value` the value.
+- Fixed fields stay in `elements`. A fixed name is never an entry.
+- The value can have any type, also a reusable definition, so limits work as everywhere. A rule for the names, such as `patternProperties` with one pattern, is a `pattern` of the type of `key`.
+- Without `entries`, UDM says nothing about other fields, as today. It does not mean that they are forbidden.
+- Several patterns with different types: the first version keeps this only in the original, and reports it.
+
+| Format | Import | Export from UDM |
+| --- | --- | --- |
+| JSON Schema, OpenAPI | `additionalProperties` with a type; one `patternProperties` | The same |
+| XSD | Nothing. `xs:any` has no type | There is nothing that says the same. The report says so, and does not make up a structure |
+
+### Several kinds
+
+A new sort of type, beside `builtin`, `ref`, `array` and `object`:
+
+```json
+"type": { "union": { "kind": "oneOf", "options": [
+  { "id": "opt_params_one", "name": "one", "type": { "ref": { "definition": "def_type" } } },
+  { "id": "opt_params_list", "name": "list", "type": { "array": { "items": { "ref": { "definition": "def_type" } } } } }
+] } }
+```
+
+| `kind` | Means | From |
+| --- | --- | --- |
+| `types` | One of several kinds that can never be mixed up | `"type": ["string", "number"]`; `xs:union` |
+| `oneOf` | Exactly one option fits | `oneOf` |
+| `anyOf` | At least one option fits. It can be more than one | `anyOf` |
+
+- **An option is a step in a path.** `["el_params", "opt_params_list"]` means "params, if it is a list".
+- Null is not an option. The field says it with `nullable`, as today.
+- `any` stays for "really anything".
+
+**When it is used.** Not for every `oneOf`. A field that all alternatives have should be mapped once, not once for each alternative.
+
+| The alternatives | In UDM |
+| --- | --- |
+| Different kinds | `union`. All alternatives that are objects are one option together |
+| Only objects | One object with all fields, as today, with a [rule](#rules-that-depend-on-a-value) if a value tells them apart |
+| Only objects, all of them reusable definitions, and no field in common | `union` of references. This replaces the block above 20 |
+| `allOf` | One object, as today. It is no alternative |
+
+### Null in a list
+
+`"array": { "items": …, "nullableItems": true }`. It is only written if it is true. The list itself can be null through its field, as today. So all four combinations are clear.
+
+### Rules that depend on a value
+
+`composition` gets a second kind of rule. The checker of today already accepts an unknown kind, and says so.
+
+```json
+"composition": [{
+  "kind": "when", "by": "el_pay_kind",
+  "cases": [
+    { "values": ["card"], "elements": ["el_pay_number"], "required": ["el_pay_number"] },
+    { "values": ["iban"], "elements": ["el_pay_iban", "el_pay_bic"], "required": ["el_pay_iban"] }
+  ]
+}]
+```
+
+- `elements`: these fields are only there in this case. `required`: they have to be there in this case.
+- A case can also name the option of a `union`: `"options": { "el_value": "opt_value_text" }`.
+- **No expressions.** One field of the same object, and a list of values. Everything else stays in the original, and the report says so.
+- "At least one of" is a third kind, `anyOf`, with the same shape as `oneOf`.
+
+### Small facts
+
+| Fact | Where | From |
+| --- | --- | --- |
+| `format` | Limit: `{ "kind": "format", "value": "uuid" }`. It is a remark, not a check | `format`. Dates and times stay types |
+| `fractionDigits`, `totalDigits` | Limits | XSD; `multipleOf` 0.1, 0.01 and so on, which says exactly the same |
+| `exclusiveMinimum`, `exclusiveMaximum` | Limits. Whole numbers keep the other form, as today | JSON Schema, OpenAPI, XSD |
+| `uniqueItems` | Property of a list | JSON Schema, OpenAPI |
+| `description` | Property of a definition | All |
+| `examples` | Property of a field, a list of values. They can contain personal data, so the report counts them | JSON Schema, OpenAPI |
+| `deprecated` | Property of a field | JSON Schema, OpenAPI |
+| `access`: `readOnly` or `writeOnly` | Property of a field | JSON Schema, OpenAPI |
+
+## 5. Mappings and the editors
+
+This was tried with the checker of today. The new structures were written in the form that they have for a mapping: a list of pairs, and "one of several".
+
+| Mapping | Result today |
+| --- | --- |
+| A loop over free names that fills name and value | Correct, without a finding |
+| Read the entry called "colour": `find`, where the name is "colour" | Correct, without a finding |
+| Each kind of the source to the same kind of the target | Correct, without a finding |
+| Only one of two kinds is filled | Warning "one is required but filled only in some cases" |
+| `if` the value is a text (`exists` with the option), otherwise a fixed value | Correct, without a finding |
+| A text option into a plain required text | Warning "optional source, required target" |
+
+**So BMDL needs nothing new.** The checker needs one common function that says which steps a type has. `null` in a list works like an empty row of `flatten` today.
+
+**What cannot be written:** one fixed field into one entry, such as `orderId` into `metadata["order"]`. Today this is also so for one entry of a list. At first, it is described in words. An operation for it would be a change of BMDL, and is not proposed here.
+
+### In the trees
+
+```text
+Source                                  Target
+▾ order              object             ▾ shipment         object
+  ▾ labels           free names           ▾ metadata       free names
+      (name)         string ───────────────── (name)       string
+      (value)        string ───────────────── (value)      string
+  ▾ params           one or list          · payment        object
+      as one         Type                     kind         string
+    ▾ as list        list of Type             number       string   if kind is card
+```
+
+| Place | Change |
+| --- | --- |
+| Schema Editor, tree | The rows above. They have names in brackets, so they are not mistaken for fields |
+| Schema Editor, Properties | Type "Several kinds" with its options. "Other names are allowed" with the type of the value. The small facts as lines |
+| Mapping Editor | The rows can be connected as every field. A loop over free names is the loop of today |
+| Forms | `find` gets no new form. "Exists" can name an option |
+| Remarks of a field | Format, digits, examples and "if kind is card" where the description is shown today |
+
+The type of a field is looked at in 70 places in 20 files. This is the largest part of the work, and the most likely source of mistakes. A field with a type that the application does not know is shown as "unknown" today, and does not break it.
+
+## 6. Compatibility
+
+All changes only add something. No file has to be migrated.
+
+| Concerns | Effect |
+| --- | --- |
+| **UDM 0.1 files** | Valid, unchanged, and never rewritten by themselves |
+| **Version of the format** | A file gets `udmVersion` 0.2 when something new is used in it. Nothing looks at `udmVersion` today, so an **older** application is not warned: it refuses a `union` ("has no type"), but says nothing about `entries`, `nullableItems` and new limits. From now on, the checker has to look at it |
+| **IDs of fields and definitions** | Unchanged. Entries, names, values and options get IDs of their own |
+| **References of BMDL, loops** | Unchanged. New steps are IDs, as the others |
+| **Message parts of an integration** | Unchanged. They name a definition |
+| **Matching of versions** | An option is the same if it has the same name, or else the same type. An object has only one `entries`. Never guessed |
+| **Checker** | Existing files get no new findings from the extensions. Comparing limits (28) does give new warnings, so it is a decision of its own |
+| **Export into other formats** | The report has a line for everything that a format cannot say. XSD has no free names and no several kinds, except for simple values |
+
+### The danger: schemas that were imported before
+
+To write a change into an original, the application reads the original again and expects the same result as at the import. If the converter now finds more, the result has other definitions. A test with the prototype:
+
+| Schema imported today, then the new converter | Result |
+| --- | --- |
+| Export without changes | The same, byte for byte |
+| "Required" of another field is changed | Refused: "reads the original in another way than the one that imported it" |
+| The same, but the original is read in the old way | Works |
+
+**So both ways of reading stay.** The companion file says which one was used (`import.reading`). A file without it is read in the old way, so existing projects work as before. The new reading only comes with an explicit step, **Read the original again**. It shows what UDM would get, keeps all IDs that match, and is one step with undo. The checks of phase B do not change.
+
+A companion file with the new reading gets `sourceVersion` 0.2, because an older application would read the original in the old way.
+
+## 7. One fact in one place
+
+When UDM learns something that only the original said until now:
+
+| Case | Which one counts |
+| --- | --- |
+| Imported with the old reading | The original. UDM does not have the fact, and that is **not** a change |
+| Imported with the new reading | UDM. It is compared with the state at the import, as every other fact |
+| "Read the original again" | The value moves into UDM. If it was edited in the companion file, the edited value moves, and its entry is removed in the same step |
+| UDM already has another value, such as one written by hand | The application asks. It never decides |
+| A fact that UDM has in the list `changes` | Not accepted by the application. So there are never two values |
+
+**Phase C should wait.** Of its four properties, `uniqueItems` and `format` would move into UDM, and most uses of `multipleOf` become digits. No file has an entry in `changes` yet. So if UDM comes first, there is nothing to migrate. What is left for phase C:
+
+- showing what only the original says, for reading
+- "other fields are allowed", and `multipleOf` with other numbers
+
+## 8. Possible without changing UDM
+
+| | What | Effect |
+| --- | --- | --- |
+| 1 | Repair the two defects (21, 22) | 16 definitions |
+| 2 | Words that no standard knows are a small remark (23) | Two of three significant remarks go. They stay in the report |
+| 3 | Use "one of several" for `oneOf` with fields of its own (24) | 9 places |
+| 4 | Ask for the version (25), read `{}` as an allowed value (26), lists in alternatives (27) | About 10 definitions, and older files |
+| 5 | Compare the limits of source and target (28) | Finds real mistakes in mappings |
+| 6 | Report properties that the checker does not know (29) | Safer for all later versions |
+| 7 | No confirmation for what the original keeps and no mapping needs: no other fields, order, namespaces | With 2, the confirmation goes for 50 of the 107 files that need it. It stays for an export into another format |
+
+## 9. Plan
+
+The order of your proposal is kept, but each extension is built through all layers before the next one starts. So nothing is there that cannot be used.
+
+| Checkpoint | Contents | Accepted when |
+| --- | --- | --- |
+| **1. Repairs** | Section 8, 1 to 4 and 6. Point 7, if decided | The 7 definitions of SendGrid and the 9 of xcb can be imported. All tests of today pass without a change. No format changes |
+| **2. Foundation and free names** | `udmVersion` 0.2; both readings; one function for the steps of a type; `entries` in the checker, both editors, JSON Schema, OpenAPI, native export | All 327 objects with only free names can be imported, if nothing else in them is blocked. A loop and a `find` over free names are made with the mouse and with the keyboard. Every existing file has the same findings as before. A schema from an old import can still be changed and exported |
+| **3. Several kinds, null in a list** | `union` and `nullableItems`, through all layers, also for XSD | All 27 definitions of the Language Server Protocol. About 39 of the 4,248 definitions are blocked, as with the prototype, less what checkpoint 1 repaired. This is a measure, not a target: nothing is added only to lower it. No choice is needed for a kind |
+| **4. Small facts** | All of [section 4](#small-facts), and the comparison of limits, if decided | Amounts keep their digits from XSD to JSON Schema and back. No loss of `format`, or of the description of a definition |
+| **5. Rules that depend on a value** | `when` and "at least one of". Warnings in the checker | The 59 alternatives have their rule. A target with a fixed `kind` gets a warning for what this case needs |
+| **6. Old imports, versions** | "Read the original again", comparison of versions with the new parts | One undo takes everything back. No ID changes without a reason that is shown |
+| **7. Validation** | The measurement of section 2 again, with the same files and with your real ones; random tests with the new structures; browser, both themes, keyboard | All metrics are shown before and after. No message that a source accepts is refused by an export |
+
+Phase C, then OpenAPI and XSD (phases D and E), follow afterwards.
+
+**For every checkpoint:** the native export stays byte for byte the same without changes, and the report names everything that is not kept.
+
+**Risks**
+
+| Risk | Answer |
+| --- | --- |
+| 70 places look at the type of a field | One function for the steps of a type, first. The compiler then finds the places |
+| A `union` with many options is a long list in the tree | It is closed at first, and has the search of today. To be judged with the 140 options |
+| The files of the measurement are not from integrations | A few real ones from you, before checkpoint 3 if possible |
+| UDM grows until it is a second JSON Schema | Nothing is added that the Mapping Editor cannot use. That is why 18 to 20 and most of XSD stay out |
+
+## 10. Decisions
+
+| | Question | Recommendation |
+| --- | --- | --- |
+| 1 | Free names are `entries`, and a mapping sees them as a list of pairs | Yes |
+| 2 | Several kinds are a new type `union`, with `types`, `oneOf` and `anyOf` kept apart. Alternatives that are all objects stay one object | Yes |
+| 3 | The small facts of section 4 and `nullableItems` become part of UDM. `multipleOf` in general, "no other fields", order, namespaces and keys do not | Yes |
+| 4 | Rules that depend on a value are a list of cases for one field, without expressions | Yes |
+| 5 | `udmVersion` 0.2 only for files that use something new. Old imports keep the old reading until "Read the original again" | Yes |
+| 6 | No confirmation at an import for "no other fields", order and namespaces, because the original keeps them. The checker compares limits, which can give new warnings in existing mappings | Yes to both |
+| 7 | Phase C waits until checkpoint 4 is done | Yes |
+
+### Clarifications
+
+From the approval:
+
+- **Free names:** the Mapping Editor has to make clear that a pair is a dynamic property, not a normal field. BMDL only changes if an important mapping cannot be documented with what it has.
+- **Several kinds:** `types`, `oneOf` and `anyOf` keep their different meanings. An import is not faithful only because it is no longer blocked. Every approximation stays in the report.
+- **Rules that depend on a value:** the checker tells a certain violation from a possible one.
+- **Versions:** an unknown version or structure is never ignored in silence. Tests cover old imports with changes that are not exported yet, and with recorded decisions.
+- **Confirmations:** none for what is only absent from UDM and safely kept in the original. They stay for approximations that could mislead, for losses in another format, and for an import without the original. The report always names everything.
+- **Comparing limits:** a possible incompatibility, unless an error can be proven. Known functions count. An unknown one is never taken as safe. Mappings are not changed by themselves.
+
+## 11. What checkpoint 1 has
+
+| Repair | What is different now |
+| --- | --- |
+| **Base types through `allOf`** (21) | Only what really leads back to itself is refused. Before, being reached four times was enough |
+| **XSD groups that contain themselves** (22) | The type inside of such a group becomes a definition with a name, used from everywhere. The report says so |
+| **Words that JSON Schema does not have** (23) | In the report, but not significant. A known word in another spelling, such as `maxlength`, stays significant, because it was meant as a rule. So does everything unknown in OpenAPI 2.0 and 3.0 |
+| `nullable: true` where it has no effect | Says this now, instead of "not understood". It stays significant |
+| **"One of several" for `oneOf`** (24) | Used where it is correct, see below |
+| **`$schema` without a version** (25) | The version is asked for, if it matters |
+| **The empty object as the only value** (26) | An object without fields, with an approximation. Other objects as values are still refused |
+| **Lists in alternatives of alternatives** (27) | Can be imported, with an approximation |
+| **Properties that the checker does not know** (29) | A remark for each, in a document, definition, field, type, list, object, rule or limit. Another `udmVersion` than 0.1 is a warning |
+| **Confirmations** | "No other fields", order and namespaces need none at an import. They are marked "only the original says it" |
+
+**When a `oneOf` becomes "one of several":**
+
+| The alternatives | Result |
+| --- | --- |
+| Each needs a field of its own, and allows no other fields | The rule says all of it. No approximation |
+| Each needs exactly one field of its own, and others can be there too | The rule for these fields. The approximation stays in the report |
+| The value of a field decides too, such as `kind` | No rule. This needs checkpoint 5 |
+
+### Old imports
+
+**The two ways of reading came earlier than planned.** The repair of `oneOf` already makes the application read some originals in another way. So an old import is read as before, and a new one in the new way. The companion file did not change for this: the application takes the way that gives the stored state of the import. A connection with an original, and a comparison with it, do the same.
+
+Checkpoint 2 still needs the stored mark (`import.reading`), because more differences come then.
+
+### The effect on the same files
+
+| Group | Blocked definitions, before → now | Approximations | Significant losses | Files that need the confirmation |
+| --- | --- | --- | --- | --- |
+| JSON Schema, messages | 229 → 228 | 348 → 359 | 1,225 → 303 | 65 → 28 of 71 |
+| JSON Schema, settings | 43 → 43 | 107 → 105 | 864 → 45 | 21 → 18 of 27 |
+| OpenAPI | 132 → 125 | 17 → 17 | 193 → 194 | 6 → 6 of 9 |
+| OpenAPI, generated | 45 → 45 | 2 → 2 | 46 → 46 | 4 → 4 of 35 |
+| XSD | 9 → 0 | 53 → 61 | 14 → 15 | 8 → 3 of 8 |
+| XSD of this project | 0 → 0 | 3 → 3 | 12 → 12 | 3 → 3 of 3 |
+
+- JSON Schema and OpenAPI together: 449 → 441 blocked. This was expected: the rest needs free names and several kinds.
+- More approximations are no step back. They are in definitions that were blocked before.
+- 1,741 remarks about unknown words are not significant any more. 86 of the 1,883 were `nullable`, which stays significant.
+- The empty object has no effect on these files yet: it is always the value of a free name.
+
+### How it was tested
+
+| Test | Result |
+| --- | --- |
+| Schemas imported with the version before, 641 changes in 65 files, exported with both versions | The same bytes, the same rows and the same reasons, 641 of 641 |
+| Ten frozen imports of that version, with changes that were not exported and with four decisions, in the test suite | The same as that version wrote |
+| Export without changes | Byte for byte the same, for every file that can be imported. In one very large file, this was tested with 351 of its 1,273 definitions |
+| Random alternatives with the new rule: 621 schemas, 39,744 messages, another validator | Where the report has no approximation, both agree about every message made of known fields. Elsewhere, all 363 messages that are refused too much are reported as an approximation |
+
+### What is left
+
+- **Regression, open:** a field in such a rule cannot be made optional or be removed in *Updated original* of a new import. Before, some of these changes could be written. The export says why. Old imports are not affected. Checkpoint 2 investigates which of these changes are safe, which need a decision, and which cannot be written.
+- The rule does not say what else belongs to an alternative that allows other fields.
+- Everything that needs free names, several kinds or rules by value.
+- The checker does not compare limits yet. This is part of checkpoint 4.

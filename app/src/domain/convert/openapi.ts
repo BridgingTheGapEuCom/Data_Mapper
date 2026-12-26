@@ -57,9 +57,9 @@ function choices(sources: Sources): Choice[] {
 
 const JSON_TYPE = /^(application|text)\/([^;\s]*\+)?json\s*(;|$)/i, XML_TYPE = /^(application|text)\/([^;\s]*\+)?xml\s*(;|$)/i, ANY_TYPE = /^(\*|application)\/\*\s*(;|$)/;
 
-function read(sources: Sources, chosen: Set<string>, report: Report, { picked }: Decisions): Found {
+function read(sources: Sources, chosen: Set<string>, report: Report, { picked, earlier }: Decisions): Found {
   const main = sources.main, root = sources.placed.get(main)!.parsed.value as Json, { draft } = versionOf(root), old = draft === 2, tops = new Set<string>(), seen = new Set<string>();
-  const reader = new Reader(sources, report, picked, tops, true), base: Target = { place: main, pointer: '', value: root }, done: Operation[] = [];
+  const reader = new Reader(sources, report, picked, tops, true, earlier), base: Target = { place: main, pointer: '', value: root }, done: Operation[] = [];
   const placeOf = (t: Target, at: string): Place => ({ at, external: { file: t.place, pointer: t.pointer } });
   /** Each object is looked at once, however often it is used. */
   const once = (t: Target, at: string, dealt: string[], action: (look: Look) => void = () => {}) => {

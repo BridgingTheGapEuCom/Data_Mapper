@@ -166,6 +166,17 @@ describe('what an element contains', () => {
     const money = '<xs:complexType name="B"><xs:simpleContent><xs:extension base="xs:decimal"><xs:attribute name="c" type="xs:string"/></xs:extension></xs:simpleContent></xs:complexType>';
     expect(await type(from('restriction', '<xs:maxInclusive value="9"/>', 'simpleContent'), money)).toEqual(['{@c, #value*: decimal maximum=9}', ['lost! derived']]);
   });
+  test('a group that contains itself through the types in it', async () => {
+    const inside = (n: string) => `<xs:element name="${n}"><xs:complexType><xs:sequence><xs:group ref="X" minOccurs="0" maxOccurs="2"/></xs:sequence><xs:attribute name="k" type="xs:string"/></xs:complexType></xs:element>`;
+    const a = await read(xs(`<xs:element name="E"><xs:complexType><xs:group ref="X"/></xs:complexType></xs:element><xs:element name="F"><xs:complexType><xs:sequence><xs:group ref="X"/>${el('z')}</xs:sequence></xs:complexType></xs:element><xs:group name="X">${choice(inside('and') + inside('or') + el('v'))}</xs:group>`));
+    expect(codes(a).filter(c => c.startsWith('blocking'))).toEqual([]);
+    // Each type is one definition, however it is reached.
+    expect(Object.keys(shapes(a.conversion.result)).sort()).toEqual(['E', 'F', 'and', 'or']);
+    expect(shapes(a.conversion.result).E).toContain('and*: and, or*: or, v*');
+    expect(a.conversion.notes.filter(n => n.code === 'recursive').map(n => n.significant)).toEqual([false, false]);
+    const ids = new Set(a.conversion.result!.map(d => d.id));
+    expect([...JSON.stringify(a.conversion.result).matchAll(/"definition":"([^"]*)"/g)].every(m => ids.has(m[1]))).toBe(true);
+  });
   test('elements that take the place of another one', async () => {
     const all = '<xs:element name="H" abstract="true" type="xs:string"/><xs:element name="A" substitutionGroup="H"/><xs:element name="B" type="xs:string" substitutionGroup="A"/>';
     expect(await type(seq('<xs:element ref="H"/>'), all)).toEqual(['{A*, B*} one of A | B', ['approximated! substitution']]);

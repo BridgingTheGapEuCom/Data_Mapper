@@ -131,6 +131,23 @@ test('only significant differences are confirmed, and another choice needs anoth
   await expect(page.getByRole('region', { name: 'Report' })).toContainText('Nothing is changed or lost');
 });
 
+test('what the original keeps is shown, and needs no confirmation', async ({ page }) => {
+  await start(page);
+  const file = (more: object) => ({ name: 'a.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema', title: 'A', type: 'object', properties: { a: { type: 'string', markdownDescription: 'x' }, ...more }, additionalProperties: false })) });
+  await choose(page, 'Choose files', file({}));
+  const report = page.getByRole('region', { name: 'Report' });
+  await expect(report).toContainText('UDM cannot say that an object has no other fields');
+  await expect(report).toContainText('only the original says it');
+  await expect(report).toContainText('"markdownDescription" is not a word of JSON Schema');
+  await expect(report).not.toContainText('changes the meaning');
+  await expect(seen(page)).toHaveCount(0);
+  await expect(go(page)).toBeEnabled();
+  // Something that an architect has to know is still confirmed, and only that is counted.
+  await choose(page, 'Other files', file({ l: { type: 'array', items: { type: 'string' }, uniqueItems: true } }));
+  await expect(page.getByLabel('I have seen the difference that changes the meaning')).not.toBeChecked();
+  await expect(go(page)).toBeDisabled();
+});
+
 test('a schema is exported as a copy, with the same confirmation, and the project stays as it is', async ({ page }) => {
   await start(page);
   await choose(page, 'Choose files', path.join(samples, 'simple.json'));

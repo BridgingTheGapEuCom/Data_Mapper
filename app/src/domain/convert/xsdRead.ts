@@ -53,6 +53,7 @@ export class XsdReader {
   private readonly defaults: { element: Element; raw: string; place: Place; node: Node }[] = [];
   private readonly members = new Map<Component, Component[]>();
   private readonly derived = new Map<Component, Component[]>();
+  private readonly endless = new Map<Node, boolean>();
 
   constructor(private readonly schema: Schema, private readonly report: Report, private readonly picked: Record<string, number>) {
     const link = (map: Map<Component, Component[]>, c: Component, kind: 'element' | 'type', name: string | undefined, at: Node) => {
@@ -193,6 +194,11 @@ export class XsdReader {
     if (type !== undefined && inner) throw new Blocked('not-a-schema', 'It has two types');
     if (type !== undefined) return this.use(type, n, f, w);
     if (inner && isXs(inner, 'simpleType')) { const s = this.simple(inner, f, w); return whole ? this.whole(s, w) : this.value(s, w); }
+    if (inner && !whole && this.leadsBack(inner, f)) {
+      const at = { at: n.attrs.name ?? w.label, external: { file: f.place, pointer: n.pointer } };
+      this.say(n, f, w, 'approximated', 'recursive', `It contains itself, so it becomes a definition called "${at.at}"`, false);
+      return { ref: { definition: this.add(`inside ${f.place}#${inner.pointer}`, at.at, at, w => this.complex(inner, f, w)) } };
+    }
     if (inner) {
       if (whole) return this.complex(inner, f, w);
       const d: Definition = { id: w.holder, type: { builtin: 'any' } };
@@ -202,6 +208,23 @@ export class XsdReader {
     }
     if (n.attrs.substitutionGroup !== undefined) { const head = this.find('element', n.attrs.substitutionGroup, n, f); return this.inside(head, `"${head.local}"`, () => head.node.attrs.type !== undefined || !child(head.node, 'complexType', 'simpleType') ? this.contentOf(head.node, head.file, w, whole) : { ref: { definition: this.definition(head) } }); }
     return { builtin: 'any' };
+  }
+  /** A type without a name that contains itself, through groups. Copied into itself, it would have no end. */
+  private leadsBack(type: Node, f: File): boolean {
+    const known = this.endless.get(type);
+    if (known !== undefined) return known;
+    const seen = new Set<Node>(), open: [Node, File][] = [[type, f]];
+    let back = false;
+    for (let x = open.pop(); x && !back; x = open.pop()) {
+      const [n, file] = x;
+      back = n.nodes.includes(type);
+      open.push(...n.nodes.map((c): [Node, File] => [c, file]));
+      if (!isXs(n, 'group') || n.attrs.ref === undefined) continue;
+      // A name that leads nowhere is reported where it is used.
+      try { const g = this.find('group', n.attrs.ref, n, file); if (!seen.has(g.node)) { seen.add(g.node); open.push([g.node, g.file]); } } catch (e) { if (!(e instanceof Blocked)) throw e; }
+    }
+    this.endless.set(type, back);
+    return back;
   }
   /** A type by its name. */
   private use(name: string, n: Node, f: File, w: Where): Type {

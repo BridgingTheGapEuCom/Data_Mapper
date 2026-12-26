@@ -15,6 +15,8 @@ export function draftOf(value: unknown): Draft | undefined {
   const uri = isObject(value) ? value.$schema : undefined;
   if (uri === undefined) return undefined;
   if (typeof uri === 'string' && /^https:\/\/spec\.openapis\.org\/oas\/3\.1\/dialect\//.test(uri)) return 2020;
+  // The address without a version meant the newest one, which was another one each year. So it is asked.
+  if (typeof uri === 'string' && /^https?:\/\/json-schema\.org\/schema#?$/.test(uri)) return undefined;
   const found = typeof uri === 'string' && /^https?:\/\/json-schema\.org\/(?:draft-0([467])|draft\/(2019-09|2020-12))\/schema#?$/.exec(uri);
   if (!found) throw new Blocked('draft', `"$schema" is ${JSON.stringify(uri)}. Drafts 4, 6, 7, 2019-09 and 2020-12 can be read.`);
   return Number(found[1] ?? found[2].slice(0, 4)) as Draft;
@@ -50,6 +52,9 @@ export const ABOUT: Record<string, Kind> = {
 };
 export const CANNOT = ['multipleOf', 'uniqueItems', 'not', 'if', 'then', 'else', 'contains', 'minContains', 'maxContains', 'dependencies', 'dependentRequired', 'dependentSchemas', 'patternProperties', 'propertyNames', 'minProperties', 'maxProperties', 'unevaluatedItems', 'readOnly', 'writeOnly'];
 export const RULES = new Set([...Object.keys(ABOUT).filter(k => k !== 'format'), ...CANNOT.filter(k => !/^(read|write)Only$/.test(k)), 'type', 'enum', 'const', 'allOf', 'oneOf', 'anyOf', '$ref', '$dynamicRef', '$recursiveRef']);
+const WORDS = new Set([...RULES, ...Object.keys(ABOUT), ...CANNOT, ...LISTS, ...REMARKS, ...ADDRESS, ...NAMES, ...Object.keys(KNOWN), 'default', 'description', 'nullable']), LOWER = new Set([...WORDS].map(w => w.toLowerCase()));
+/** A word that JSON Schema does not have. A validator ignores it. One that is only written in another way was meant as a rule, and OpenAPI 2.0 and 3.0 do not allow other words. */
+export const ignored = (key: string, draft: Draft) => draft >= 4 && !LOWER.has(key.toLowerCase());
 /** Says something about a message. */
 export const says = (s: Record<string, unknown>) => Object.keys(s).some(k => RULES.has(k));
 

@@ -238,6 +238,21 @@ describe('something that contains itself', () => {
     const up = c.result!.find(d => d.name === 'up')!.type;
     expect('object' in up && up.object.elements.find(e => e.name === 'up')).toMatchObject({ nullable: true, description: 'above' });
   });
+  test('a base that is reached in many ways is no circle', async () => {
+    const O = (properties: object, more: object = {}) => ({ type: 'object', properties, ...more }), T = { type: 'string' }, to = (n: string) => ({ $ref: `#/$defs/${n}` });
+    const $defs = { Base: O({ id: T }, { required: ['id'] }), A: { allOf: [to('Base'), O({ a: T })] }, B: { allOf: [to('Base'), to('A'), O({ b: T })] }, C: { allOf: [to('A'), to('B'), to('Base'), O({ c: T })] }, D: { allOf: [to('C'), to('B'), to('A'), to('Base'), O({ d: T })] } };
+    const c = (await importSchema({ files: [{ path: 'r.json', bytes: new TextEncoder().encode(JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema', $defs })) }], main: 'r.json', used: [] })).conversion;
+    const d = c.result!.find(d => d.name === 'D')!.type as { object: { elements: { name: string; required: boolean }[] } };
+    expect(d.object.elements.map(e => e.name + (e.required ? '*' : '')).sort()).toEqual(['a', 'b', 'c', 'd', 'id*']);
+    // One inside the other, below alternatives, where everything is copied.
+    const deep = (n: number): object => n ? { allOf: [to('Base')], ...O({ next: deep(n - 1) }) } : T, x = (await importSchema({ files: [{ path: 'r.json', bytes: new TextEncoder().encode(JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema', title: 'X', oneOf: [O({ k: { const: 1 }, v: deep(6) }), O({ k: { const: 2 }, v: deep(5) })], $defs: { Base: $defs.Base } })) }], main: 'r.json', used: [] })).conversion;
+    expect(x.notes.filter(n => n.outcome === 'blocking').map(n => n.code)).not.toContain('circle');
+    // What really has no end is still refused, also if it only comes back on another way.
+    for (const all of [{ X: { allOf: [to('X')] } }, { X: { allOf: [to('Y'), O({ a: T })] }, Y: { allOf: [to('X'), O({ b: T })] } }, { X: { allOf: [to('Y'), to('Z')], type: 'object' }, Y: { allOf: [to('Z')], type: 'object' }, Z: { allOf: [to('Y')], type: 'object' } }]) {
+      const e = (await importSchema({ files: [{ path: 'r.json', bytes: new TextEncoder().encode(JSON.stringify({ $schema: 'https://json-schema.org/draft/2020-12/schema', $defs: all })) }], main: 'r.json', used: [] })).conversion;
+      expect([e.result, new Set(e.notes.filter(n => n.outcome === 'blocking').map(n => n.code))], JSON.stringify(all)).toEqual([undefined, new Set(['circle'])]);
+    }
+  });
   test('one definition that is used twice at one place is no circle', async () => {
     const c = await trip({ $defs: { Base: obj({ id: { type: 'integer' }, up: { $ref: '#/$defs/Base' } }), A: { allOf: [{ $ref: '#/$defs/Base' }, obj({ a: { type: 'string' } })] }, B: { allOf: [{ $ref: '#/$defs/Base' }, obj({ b: { type: 'string' } })] } }, allOf: [{ $ref: '#/$defs/A' }, { $ref: '#/$defs/B' }] }, [{ id: 1, up: { id: 2 }, a: 'x', b: 'y' }], [{ id: 'x' }, { up: { up: { id: 'x' } } }, { b: 1 }]);
     expect(fields(c.result!, 'root')).toEqual({ id: 'integer', up: 'Base', a: 'string', b: 'string' });

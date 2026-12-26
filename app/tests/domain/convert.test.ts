@@ -5,7 +5,7 @@ import { describe, expect, test } from 'vitest';
 import { exportSchema, importSchema } from '../../src/domain/convert/convert';
 import { decode, encodingOf } from '../../src/domain/convert/bytes';
 import { parse } from '../../src/domain/convert/read';
-import { grouped, isBlocked, LIMITS, Report, significant, type Conversion, type Note } from '../../src/domain/convert/report';
+import { grouped, isBlocked, LIMITS, Report, significant, toConfirm, type Conversion, type Note } from '../../src/domain/convert/report';
 import type { SourceFile } from '../../src/domain/convert/sources';
 import { importedSchema, usedIds } from '../../src/domain/create';
 import { withFiles } from '../../src/domain/edit';
@@ -56,6 +56,13 @@ describe('the report', () => {
     const c = report.finish('done');
     expect([c.result, isBlocked(c), significant(c)]).toEqual([undefined, true, []]);
   });
+  test('what only the original has to say needs no confirmation, if the original is kept', () => {
+    const n = (code: string, outcome: Note['outcome'] = 'lost'): Note => ({ outcome, code, text: code, significant: true, at: '' }), c = { preserved: 0, notes: [n('closed'), n('order'), n('namespaces'), n('oneOf', 'approximated'), n('no-uniqueItems')] };
+    expect(toConfirm(c, true).map(n => n.code)).toEqual(['oneOf', 'no-uniqueItems']);
+    // Without the original, and in another format, all of it is gone. It is in the report in any case.
+    expect(toConfirm(c)).toHaveLength(5);
+    expect(grouped(c.notes).flatMap(g => g.rules)).toHaveLength(5);
+  });
   test('the groups are in the order of what matters', () => {
     const n = (outcome: Note['outcome'], code: string, s: boolean, text = code): Note => ({ outcome, code, text, significant: s, at: '' });
     const all = grouped([n('lost', 'a', false), n('lost', 'b', true), n('approximated', 'c', false), n('lost', 'b', true), n('lost', 'b', true, 'other')]);
@@ -64,7 +71,9 @@ describe('the report', () => {
   test('an invented keyword is reported wherever it is, in an import', async () => {
     const x = { newRule: 1 }, a = await one({ $defs: { A: object({ f: { type: 'string', ...x }, o: { ...object({ g: { type: 'integer' } }), ...x }, r: { $ref: '#/$defs/B', ...x }, n: { ...x } }, x), B: { type: 'string', ...x } }, $ref: '#/$defs/A' });
     expect(a.conversion.notes.filter(n => n.text.includes('newRule')).map(n => n.at).sort()).toEqual(['A', 'A / f', 'A / n', 'A / o', 'A / r', 'B']);
-    expect(a.conversion.notes.every(n => n.significant)).toBe(true);
+    // JSON Schema says that a word it does not have changes nothing. One that is only written in another way was meant as a rule.
+    expect(a.conversion.notes.map(n => [n.code, n.significant])).toEqual(a.conversion.notes.map(() => ['unknown-word', false]));
+    expect((await one({ type: 'string', maxlength: 5 })).conversion.notes.map(n => [n.code, n.significant])).toEqual([['not-understood', true]]);
     expect((await one({ type: 'string', ...x })).conversion.notes).toHaveLength(1);
     // An addition with "x-" is known to say nothing about messages.
     expect((await one({ type: 'string', 'x-new': 1 })).conversion.notes.map(n => [n.code, n.significant])).toEqual([['extension', false]]);

@@ -191,6 +191,13 @@ if (testing) {
   const manifest = d => d.bmdl.mappings[0], [picks, shipments] = [0, 1].map(n => d => manifest(d).let[n]);
   const shipment = d => manifest(d).operations[4].forEach, pick = d => shipment(d).operations[6].forEach;
   expect('error', 'reference', /^def_o_tier: anonymous but used 2 times/, d => { elem(d, 'el_o_city').type = { ref: { definition: 'def_o_tier' } }; });
+  // What the checker does not know is said, never left out in silence.
+  const customerOf = d => every(d).flatMap(u => u.definitions).find(x => x.type.object);
+  expect('info', 'syntax', /object: "entries" is not known here/, d => { customerOf(d).type.object.entries = {}; });
+  expect('info', 'syntax', /"deprecated" is not known here/, d => { customerOf(d).type.object.elements[0].deprecated = true; });
+  expect('info', 'syntax', /the limit "multipleOf" is not known here/, d => { customerOf(d).constraints = [{ kind: 'multipleOf', value: 2 }]; });
+  expect('info', 'syntax', /list: "uniqueItems" is not known here/, d => { every(d).flatMap(u => u.definitions).find(x => x.type.array).type.array.uniqueItems = true; });
+  expect('warning', 'syntax', /version 0.2 of UDM, and only 0.1 is known/, d => { every(d)[0].udmVersion = '0.2'; });
   expect('info', 'reference', /^def_o_tier: anonymous and not used/, d => { elem(d, 'el_o_tier').type = { builtin: 'string' }; });
   expect('error', 'reference', /"pick.customer" is not defined here/, d => { shipments(d).by[0].value.from = 'pick.customer'; });
   assert.equal(run(d => { shipments(d).by[0].value.from = 'pick.customer'; }).filter(f => f.severity !== 'info').length, 1);

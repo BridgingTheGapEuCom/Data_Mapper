@@ -630,6 +630,7 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 - Every mapping file has its own ID and version, with the same rules as a schema.
 - Every schema is UDM inside the tool. Other formats are converted on import.
 - A UDM element can have a `description` and a `sensitive` flag; both are optional.
+- In a schema, a property or a limit that the checker does not know is reported as information, because it is not checked. A `udmVersion` other than 0.1 is a warning.
 - One integration file describes the systems, their interfaces and the calls between them, as described under [The integration file](#the-integration-file). It refers to schemas and mappings and holds no rules.
 - Each message part is filled by a mapping, marked `unchanged`, or marked `notMapped` with a reason. A part with none of these is not done yet.
 - Schemas and mapping files can be in any folder, through an optional relative `path`. ID and version identify a file; the path only says where to look.

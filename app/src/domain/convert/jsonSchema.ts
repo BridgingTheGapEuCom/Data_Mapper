@@ -25,14 +25,14 @@ function versions(sources: Sources): Choice[] | undefined {
   return draftOf(sources.placed.get(sources.main)!.parsed.value) || silent.every(p => sameInAll(p.parsed.value)) ? undefined : drafts.map(d => ({ key: d.value, label: d.label }));
 }
 
-function read(sources: Sources, chosen: Set<string>, report: Report, { picked }: Decisions): Found {
+function read(sources: Sources, chosen: Set<string>, report: Report, { picked, earlier }: Decisions): Found {
   const main = sources.main, root = sources.placed.get(main)!.parsed.value;
   for (const [place, { parsed }] of sources.placed) {
     const own = draftOf(parsed.value);
     if (!own && place !== main && !sameInAll(parsed.value)) report.note({ outcome: 'approximated', code: 'same-draft', text: 'It does not say which draft it uses. It is read like the main file.', significant: false, at: fileName(place), external: { file: place, pointer: '' } });
   }
   const top = (pointer: string) => ({ place: main, pointer, value: valueAt(root, pointer) }), tops = choices(sources).filter(c => chosen.has(c.key)).map(c => top(c.key));
-  const reader = new Reader(sources, report, picked, new Set(tops.map(t => `${t.place}#${t.pointer}`)));
+  const reader = new Reader(sources, report, picked, new Set(tops.map(t => `${t.place}#${t.pointer}`)), false, earlier);
   tops.forEach(t => reader.definition(t));
   if (onlyRefers(root)) {
     const at: Place = { at: fileName(main), external: { file: main, pointer: '' } }, look = report.look(root as Record<string, unknown>, at);

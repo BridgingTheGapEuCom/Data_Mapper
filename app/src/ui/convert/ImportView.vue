@@ -5,7 +5,7 @@
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { connectedSchema, importedSchema, nextVersion, pathName, usedIds, versionPath } from '../../domain/create';
 import type { ImportAnswer } from '../../domain/convert/convert';
-import { isBlocked, type Conversion, type Note } from '../../domain/convert/report';
+import { isBlocked, toConfirm, type Conversion, type Note } from '../../domain/convert/report';
 import { checkFiles, type SourceFile } from '../../domain/convert/sources';
 import { offers, withInterfaces } from '../../domain/integrationEdit';
 import { compareVersions, withIds } from '../../domain/convert/versions';
@@ -58,7 +58,7 @@ watch(main, m => { chosen.value = undefined; kind.value = ''; picked.value = {};
 function run(wait = 0) {
   refused.value = '';
   if (!main.value) return void work.clear();
-  work.start(() => platform.convert.importSchema({ files: files.value, main: main.value, chosen: chosen.value, used: [...usedIds(session.project.value!)], version: kind.value || undefined, picked: picked.value }), wait);
+  work.start(() => platform.convert.importSchema({ files: files.value, main: main.value, chosen: chosen.value, used: [...usedIds(session.project.value!)], version: kind.value || undefined, picked: picked.value, ...(looking || connecting) && base.value && { like: base.value.doc.definitions } }), wait);
 }
 watch([files, main, kind, picked], () => run());
 function pick(key: string, value: string) { const { [key]: _, ...rest } = picked.value; picked.value = value === '' ? rest : { ...rest, [key]: Number(value) }; }
@@ -143,7 +143,7 @@ watch(comparison, () => { sure.value = false; });
 /** Why it cannot be imported yet. It is beside the button. */
 const reason = computed(() => {
   const a = answer.value, c = conversion.value;
-  return !a || !c || busy.value ? 'Not read yet' : isBlocked(c) ? `It cannot be ${connecting ? 'connected' : 'imported'}: see what is blocking` : connecting ? (apart.value && !sure.value ? 'Confirm what is not connected first' : '') : c.notes.some(n => n.significant) && !seen.value ? 'Confirm the differences first' : '';
+  return !a || !c || busy.value ? 'Not read yet' : isBlocked(c) ? `It cannot be ${connecting ? 'connected' : 'imported'}: see what is blocking` : connecting ? (apart.value && !sure.value ? 'Confirm what is not connected first' : '') : toConfirm(c, true).length && !seen.value ? 'Confirm the differences first' : '';
 });
 async function submit() {
   const a = answer.value;
@@ -206,7 +206,7 @@ async function submit() {
       </div>
       <div class="results">
         <VersionChanges v-if="told && base" :comparison="told" :used :users :decided :fixed="looking" :connecting :title="looking || connecting ? `The original compared with ${base.doc.name ?? base.path} ${base.doc.version}` : `Compared with ${base.doc.name ?? base.path} ${base.doc.version}`" @decide="decide" @user="session.showUser" />
-        <ConversionReport v-model:seen="seen" :conversion="conversion ?? answer.conversion" :fixed="looking" :known="connecting" :linked="n => Boolean(n.udm && model)" @go="go" @pick="pick" />
+        <ConversionReport v-model:seen="seen" :conversion="conversion ?? answer.conversion" :fixed="looking" :known="connecting" :kept="!looking" :linked="n => Boolean(n.udm && model)" @go="go" @pick="pick" />
       </div>
       <form v-if="!looking" class="foot" @submit.prevent="submit">
         <label v-if="connecting && apart" class="sure"><input v-model="sure" type="checkbox" /> I have seen {{ apart === 1 ? 'the one that is' : `the ${apart.toLocaleString('en')} that are` }} only on one side, or not clear</label>

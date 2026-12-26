@@ -35,7 +35,7 @@ describe('every line of the tables, in', () => {
     ['more than, for a whole number', { type: 'integer', exclusiveMinimum: 0, exclusiveMaximum: 10 }, { is: 'integer', minimum: 1, maximum: 9 }, []], ['a limit between whole numbers', { type: 'integer', minimum: 0.5, exclusiveMaximum: 2.5 }, { is: 'integer', minimum: 1, maximum: 2 }, []],
     ['more than, for a number', { type: 'number', exclusiveMinimum: 0 }, { is: 'decimal', minimum: 0 }, ['approximated! exclusive']], ['more than, below a stricter limit', { type: 'number', exclusiveMinimum: 0, minimum: 1 }, { is: 'decimal', minimum: 1 }, []],
     ['allowed values', { type: 'string', enum: ['a', 'b'] }, { is: 'string', enum: ['a', 'b'] }, []], ['one value', { const: 'a' }, { is: 'string', enum: ['a'] }, []], ['values without a type', { enum: [1, 2] }, { is: 'integer', enum: [1, 2] }, []], ['values of several types', { enum: [1, 'a'] }, { is: 'any', enum: [1, 'a'] }, []],
-    ['values with titles', { oneOf: [{ const: 'a', title: 'A' }, { const: 'b' }] }, { is: 'string', enum: ['a', 'b'] }, ['lost remark']], ['values that are objects', { enum: [{}] }, undefined, ['blocking not-yet']],
+    ['values with titles', { oneOf: [{ const: 'a', title: 'A' }, { const: 'b' }] }, { is: 'string', enum: ['a', 'b'] }, ['lost remark']], ['values that are objects', { enum: [{ a: 1 }] }, undefined, ['blocking not-yet']], ['two values that are objects', { enum: [{}, { a: 1 }] }, undefined, ['blocking not-yet']], ['a list as a value', { const: [] }, undefined, ['blocking not-yet']],
     ['a number that is too long', '{"type":"integer","maximum":9223372036854775807}', { is: 'integer', maximum: 9223372036854775807 }, ['approximated! number']], ['a long number that is exact', '{"type":"number","maximum":1.50000000000000000}', { is: 'decimal', maximum: 1.5 }, []],
     ['allOf of limits: the stricter one', { allOf: [{ type: 'string', maxLength: 5 }, { type: 'string', maxLength: 3, minLength: 1 }] }, { is: 'string', minLength: 1, maxLength: 3 }, []], ['allOf that contradicts itself', { allOf: [{ type: 'string' }, { type: 'integer' }] }, undefined, ['blocking contradiction']],
     ['limits that contradict each other', { type: 'string', minLength: 3, maxLength: 1 }, undefined, ['blocking contradiction']], ['two patterns', { allOf: [{ type: 'string', pattern: '^a$' }, { pattern: '^b$' }] }, { is: 'string', pattern: 'a' }, ['lost! second-pattern']],
@@ -109,6 +109,35 @@ describe('alternatives', () => {
       expect([f.type, f.notes], JSON.stringify([schema, n])).toEqual([{ fields: ['a'] }, ['approximated! one-alternative']]);
     }
   });
+  test('the empty object as the only value is an object without fields', async () => {
+    const f = await field({ type: 'object', enum: [{}] });
+    expect(f.notes).toEqual(['approximated! only-empty']);
+    expect((await field({ type: 'object', enum: [{}, null] })).nullable).toBe(false);
+    expect((await field({ type: ['object', 'null'], enum: [{}, null] })).nullable).toBe(true);
+    expect((await field(obj({ a: {} }, { enum: [{}] }))).notes).toEqual(['blocking not-yet']);
+    expect((await field({ type: 'object', enum: [{}], required: ['a'] })).notes).toEqual(['blocking contradiction']);
+  });
+  test('"one of several" for alternatives with fields of their own, only where it says the same', async () => {
+    const T = { type: 'string' }, need = (p: object, required: string[], more: object = {}) => obj(p, { required, ...more }), shut = { additionalProperties: false };
+    const rule = async (schema: object) => { const { conversion: c } = await read({ $schema: NOW, title: 'R', ...schema }), o = c.result!.find(d => d.name === 'R')!.type as { object: { elements: { id: string; name: string; required: boolean }[]; composition?: { required: boolean; options: string[][] }[] } }, name = (id: string) => o.object.elements.find(e => e.id === id)!; return [o.object.composition?.map(r => [r.required, r.options.map(x => x.map(i => name(i).name + (name(i).required ? '*' : '')))]), codes(c).filter(c => c !== 'lost remark')]; };
+    // Fields of the others can be there too, so only the ones that decide are in the rule.
+    expect(await rule({ oneOf: [need({ iban: T, bic: T }, ['iban']), need({ card: T }, ['card'])] })).toEqual([[[true, [['iban*'], ['card*']]]], ['approximated! oneOf']]);
+    // Nothing else is allowed, so the rule says all of it.
+    for (const k of ['oneOf', 'anyOf']) expect(await rule({ [k]: [need({ iban: T, bic: T }, ['iban'], shut), need({ card: T }, ['card'], shut)] })).toEqual([[[true, [['iban*', 'bic'], ['card*']]]], ['lost! closed']]);
+    expect(await rule({ oneOf: [need({ id: T, iban: T }, ['id', 'iban'], shut), need({ id: T, card: T }, ['id', 'card'], shut)] })).toEqual([[[true, [['iban*'], ['card*']]]], ['lost! closed']]);
+    // The value of a field decides too: a card with an "iban" beside it is allowed.
+    expect(await rule({ oneOf: [need({ kind: { const: 'c' }, card: T }, ['kind', 'card']), need({ kind: { const: 'i' }, iban: T }, ['kind', 'iban'])] })).toEqual([undefined, ['approximated! oneOf']]);
+    // Two fields are needed: one of them can be beside the other alternative. Several can fit. One needs nothing. It is described around them. Something else decides.
+    for (const s of [{ oneOf: [need({ iban: T, bic: T }, ['iban', 'bic']), need({ card: T }, ['card'])] }, { anyOf: [need({ iban: T }, ['iban']), need({ card: T }, ['card'])] }, { oneOf: [need({ iban: T }, ['iban']), obj({ card: T })] }, { properties: { iban: T }, oneOf: [need({ iban: T }, ['iban']), need({ card: T }, ['card'])] }, { oneOf: [need({ iban: T }, ['iban'], { minProperties: 2 }), need({ card: T }, ['card'])] }]) {
+      const [composition, notes] = await rule(s);
+      expect(composition, JSON.stringify(s)).toBeUndefined();
+      expect((notes as string[]).some(n => n.startsWith('approximated!'))).toBe(true);
+    }
+  });
+  test('lists in alternatives of alternatives', async () => {
+    const list = (items: object, more: object = {}) => ({ type: 'array', items, ...more });
+    expect(await field({ anyOf: [list({ type: 'string' }, { minItems: 2 }), { oneOf: [list({ type: 'string' }, { minItems: 1, maxItems: 3 }), list({ type: 'string' })] }] })).toMatchObject({ type: { items: 'string' }, notes: ['approximated! anyOf', 'approximated! oneOf'] });
+  });
   test('more than 20 without a common field are refused', async () => { expect((await field({ oneOf: Array.from({ length: 21 }, (_, i) => obj({ [`f${i}`]: {} })) })).notes).toEqual(['blocking too-many-alternatives']); });
   test('fields that all of allOf describe have all limits', async () => {
     const { conversion: c } = await read({ $schema: NOW, allOf: [{ $ref: '#/$defs/Base' }, obj({ a: { maxLength: 3 }, b: {} }, { required: ['b'] })], $defs: { Base: obj({ a: { type: 'string', minLength: 1 } }, { required: ['a'] }) } }, { chosen: [''] });
@@ -144,6 +173,13 @@ describe('drafts', () => {
     const c = await read(schema, { version: '7' });
     expect([c.versions?.length, codes(c.conversion)]).toEqual([5, []]);
     // A name of a field is no keyword.
+    // An address without a version says nothing about it either.
+    for (const $schema of ['http://json-schema.org/schema#', 'https://json-schema.org/schema']) {
+      expect(codes((await read({ $schema, ...obj({ a: { const: 1 } }) })).conversion)).toEqual(['blocking no-version']);
+      expect((await read({ $schema, ...obj({ a: { const: 1 } }) }, { version: '7' })).conversion.result).toHaveLength(2);
+      expect((await read({ $schema, ...obj({ a: { type: 'string' } }) })).versions).toBeUndefined();
+    }
+    expect(codes((await read({ $schema: 'http://json-schema.org/draft-03/schema#', ...obj({ a: {} }) })).conversion)).toEqual(['blocking draft']);
     expect((await read(obj({ const: { type: 'string' }, if: { type: 'string' }, $ref: { type: 'string' } }))).versions).toBeUndefined();
   });
   test('another file without a draft is read like the main one, and this is said', async () => {
