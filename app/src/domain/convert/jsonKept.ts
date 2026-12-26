@@ -26,6 +26,15 @@ export interface Kept { /** How many facts were compared. */ facts: number; lost
 export function kept(before: Map<string, unknown>, after: Map<string, unknown>, { moved, gone, named, taken, names }: Intent): Kept {
   const out: Kept = { facts: 0, lost: [] };
   const renamed = (a: unknown, b: unknown): boolean => typeof a === 'string' && typeof b === 'string' ? a === b || Boolean(names.get(a)?.has(b)) : Array.isArray(a) && Array.isArray(b) ? a.length === b.length && a.every((x, i) => renamed(x, b[i])) : plain(a) === plain(b);
+  // Definitions can also stand in a group that has a name itself, such as "definitions/fields/id". The group is no schema, so
+  // what a reference leads to is compared like any other schema, and everything else in the group as it is.
+  const targets = new Map([...before].map(([file, v]) => [file, new Set(references(v).flatMap(r => { try { return r.reference.startsWith('#/') ? [decodeURIComponent(r.reference.slice(1))] : []; } catch { return []; } }))]));
+  const within = (at: At) => [...targets.get(at.file) ?? []].some(t => t === at.pointer || t.startsWith(`${at.pointer}/`));
+  function other(x: unknown, y: unknown, at: At, lose: () => void) {
+    if (targets.get(at.file)?.has(at.pointer) && isObject(x)) walk(x, y, at);
+    else if (isObject(x) && isObject(y) && within(at)) for (const n of Object.keys(x)) other(x[n], y[n], { file: at.file, pointer: at.pointer + step(n) }, lose);
+    else { out.facts++; if (plain(x) !== plain(y)) lose(); }
+  }
   function walk(v: unknown, w: unknown, at: At) {
     if (gone(at)) return;
     const lose = (key: string) => { if (!taken(at, key)) out.lost.push({ at, key }); };
@@ -53,7 +62,7 @@ export function kept(before: Map<string, unknown>, after: Map<string, unknown>, 
         m.forEach(({ o, i }, j) => { if (n[j] === undefined) lose(k); else walk(o, n[j], { file: at.file, pointer: `${inner.pointer}/${i}` }); });
       } else if (ONE.includes(k)) { out.facts++; if (y !== undefined && taken(at, k)) continue; if (y === undefined) { if (!gone(inner)) lose(k); } else walk(x, y, inner); } else if (k === 'dependentRequired' && isObject(x)) {
         for (const [n, value] of Object.entries(x)) { out.facts++; const found = [...names.get(n) ?? [], n].find(z => isObject(y) && own(y, z) && renamed(value, y[z])); if (found === undefined) lose(k); }
-      } else if (k === 'format' || k === 'contentEncoding' || k === 'title') { out.facts++; if (!renamed(x, y)) lose(k); } else if (!SAID.has(k)) { out.facts++; if (plain(x) !== plain(y)) lose(k); }
+      } else if (k === 'format' || k === 'contentEncoding' || k === 'title') { out.facts++; if (!renamed(x, y)) lose(k); } else if (!SAID.has(k)) other(x, y, inner, () => lose(k));
     }
   }
   for (const [file, v] of before) walk(v, after.get(file), { file, pointer: '' });

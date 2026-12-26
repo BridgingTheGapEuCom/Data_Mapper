@@ -2,6 +2,7 @@ import type { Definition, Element, ObjectType, Type, Union } from '../formats';
 import { Origins } from './adapter';
 import { fileName } from '../project';
 import { READING } from './jsonRead';
+import { boundOf, nextWhole, nothingBetween, tighter } from './limits';
 import { step } from './read';
 import { Blocked, LIMITS, Look, Report, type Alternatives, type Place } from './report';
 import type { Component, File, Schema } from './xsd';
@@ -150,15 +151,20 @@ export class XsdReader {
       if (c.kind === 'type') return this.typeOf(c, w);
       const { node: n, file: f } = c;
       this.element(n, f, w);
-      if (this.words(n)) this.say(n, f, w, 'lost', 'type-description', 'UDM has no description of a definition', false);
+      this.describe(n, f, w);
       if (top && n.attrs.nillable && valueOf(n.attrs.nillable, 'boolean')?.value) this.say(n, f, w, 'lost', 'type-null', 'It can be null. UDM can only say this about a field that uses it.');
       for (const k of ['default', 'fixed']) if (top && n.attrs[k] !== undefined) this.say(n, f, w, 'lost', 'type-default', `UDM has "${k}" only for a field`, k === 'fixed');
       return this.contentOf(n, f, w, true);
     }, c.local);
   }
+  private describe(n: Node, f: File, w: Where) {
+    const text = this.words(n);
+    if (text === undefined) return;
+    if (this.reading > 4) this.byId.get(w.holder)!.description = text; else this.say(n, f, w, 'lost', 'type-description', 'UDM has no description of a definition', false);
+  }
   private typeOf(c: Component, w: Where): Type {
     const { node: n, file: f } = c;
-    if (this.words(n)) this.say(n, f, w, 'lost', 'type-description', 'UDM has no description of a definition', false);
+    this.describe(n, f, w);
     if (isXs(n, 'simpleType')) return this.whole(this.simple(n, f, w), w);
     return this.complex(n, f, w, c);
   }
@@ -320,7 +326,7 @@ export class XsdReader {
     const own = n.nodes.filter(x => isXs(x, ...kept)), { builtin, list } = base, limits: Limits = new Map(base.limits), number = ['integer', 'decimal', 'float'].includes(builtin);
     // With nothing of its own, it is its base.
     if (!own.length) return base;
-    const stricter = (k: string, v: number) => { const now = limits.get(k) as number | undefined; limits.set(k, now === undefined ? v : k.startsWith('min') ? Math.max(now, v) : Math.min(now, v)); };
+    const stricter = (k: string, v: number) => { const now = limits.get(k) as number | undefined; limits.set(k, now === undefined ? v : tighter(k, now, v)!); };
     const lost = (x: Node, text: string, significant = true) => this.say(x, f, w, 'lost', `no-${x.local}`, text, significant), read = (x: Node, type = builtin) => {
       const v = valueOf(x.attrs.value ?? '', type);
       if (v?.inexact) this.say(x, f, w, 'approximated', 'number', `${x.attrs.value} is too long for an exact number here`);
@@ -348,14 +354,22 @@ export class XsdReader {
         const v = read(x) as number | undefined, low = k.startsWith('min'), to = low ? 'minimum' : 'maximum';
         if (v === undefined) continue;
         if (k.endsWith('Inclusive')) stricter(to, v);
-        else if (builtin === 'integer') stricter(to, v + (low ? 1 : -1));
+        else if (builtin === 'integer') { const n = nextWhole(v, low); if (n === undefined) this.say(x, f, w, 'approximated', 'number', `The whole number after ${v} is too long for an exact number here`); stricter(to, n ?? v); }
+        else if (this.reading > 4) stricter(low ? 'exclusiveMinimum' : 'exclusiveMaximum', v);
         else { stricter(to, v); if (limits.get(to) === v) this.say(x, f, w, 'approximated', 'exclusive', `It has to be ${low ? 'more' : 'less'} than ${v}. UDM also allows ${v}.`); }
       } else if (k === 'whiteSpace') lost(x, 'UDM does not say what happens to spaces', false);
-      else if (k === 'totalDigits' || k === 'fractionDigits') lost(x, `UDM cannot say how many digits a number has ("${k}")`);
+      else if (this.reading > 4 && (k === 'totalDigits' || k === 'fractionDigits')) {
+        if (builtin !== 'integer' && builtin !== 'decimal') { lost(x, `UDM has "${k}" only for exact numbers`); continue; }
+        const v = read(x, 'integer') as number | undefined;
+        if (v === undefined) continue;
+        if (v < (k === 'totalDigits' ? 1 : 0)) lost(x, `The value "${v}" of "${k}" is not possible`);
+        // A whole number never has digits after the point.
+        else if (builtin === 'decimal' || k === 'totalDigits') stricter(k, v);
+      } else if (k === 'totalDigits' || k === 'fractionDigits') lost(x, `UDM cannot say how many digits a number has ("${k}")`);
       else if (k === 'explicitTimezone' || k === 'assertion') lost(x, `UDM cannot say "${k}"`);
     }
     const [low, high] = [limits.get('minimum') as number | undefined, limits.get('maximum') as number | undefined], [short, long] = [limits.get('minLength') as number | undefined, limits.get('maxLength') as number | undefined];
-    if ((low ?? -Infinity) > (high ?? Infinity) || (short ?? 0) > (long ?? Infinity)) throw new Blocked('contradiction', 'Its limits contradict each other, so nothing is allowed');
+    if (nothingBetween(boundOf(limits, true), boundOf(limits, false)) || (low ?? -Infinity) > (high ?? Infinity) || (short ?? 0) > (long ?? Infinity)) throw new Blocked('contradiction', 'Its limits contradict each other, so nothing is allowed');
     return limits.size === base.limits.size && [...limits].every(([k, v]) => base.limits.get(k) === v) ? base : { builtin, limits, list };
   }
 

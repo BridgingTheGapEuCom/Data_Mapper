@@ -20,9 +20,9 @@ export interface NewDefinition { name: string; base: Base; list: boolean }
 const ORDER = {
   document: ['udmVersion', 'id', 'version', 'name', 'definitions'],
   object: ['elements', 'composition', 'entries'],
-  element: ['id', 'name', 'role', 'required', 'nullable', 'default', 'description', 'sensitive', 'type'],
-  definition: ['id', 'name', 'type', 'constraints'],
-  list: ['items', 'nullableItems', 'minItems', 'maxItems'],
+  element: ['id', 'name', 'role', 'required', 'nullable', 'default', 'description', 'examples', 'deprecated', 'access', 'sensitive', 'type'],
+  definition: ['id', 'name', 'description', 'type', 'constraints'],
+  list: ['items', 'nullableItems', 'minItems', 'maxItems', 'uniqueItems'],
 };
 /** JSON has fewer types than UDM, so an import calls a date "string". */
 const JSON_NAMES: Record<string, string> = { date: 'string', time: 'string', dateTime: 'string', binary: 'string', decimal: 'number', float: 'number' };
@@ -142,8 +142,12 @@ export class SchemaEditor {
     return links && 'edit' in c ? { edit: { ...c.edit, also: [links] } } : c;
   }
   /** Sets a property of a field. No value takes the property out of the file. */
-  setField(id: string, key: 'name' | 'description' | 'role' | 'required' | 'nullable' | 'sensitive' | 'default', value: unknown): Change {
+  setField(id: string, key: 'name' | 'description' | 'role' | 'required' | 'nullable' | 'sensitive' | 'default' | 'examples' | 'deprecated' | 'access', value: unknown): Change {
     return this.make(`change of the ${key} of ${elementName(this.element(id))}`, d => d.put(d.at(id), key, value, ORDER.element));
+  }
+  setDescription(definition: string, value: string | undefined): Change {
+    const d = this.model.doc.definitions.find(x => x.id === definition);
+    return this.make(`change of the description of ${d ? this.model.nameOf(d) : 'a definition'}`, x => x.put(x.at(definition), 'description', value, ORDER.definition));
   }
   /** Gives a definition another name. For an anonymous one, this is what makes it reusable. */
   setDefinitionName(id: string, name: string): Change {
@@ -274,8 +278,8 @@ export class SchemaEditor {
 
   // ---- limits ----
 
-  setItems(definition: string, key: 'minItems' | 'maxItems' | 'nullableItems', value: number | true | undefined): Change {
-    return this.make(key === 'nullableItems' ? 'change of whether items can be null' : `change of ${key}`, d => d.put([...d.at(definition), 'type', 'array'], key, value, ORDER.list));
+  setItems(definition: string, key: 'minItems' | 'maxItems' | 'nullableItems' | 'uniqueItems', value: number | true | undefined): Change {
+    return this.make(key === 'nullableItems' ? 'change of whether items can be null' : key === 'uniqueItems' ? 'change of whether an item can be there twice' : `change of ${key}`, d => d.put([...d.at(definition), 'type', 'array'], key, value, ORDER.list));
   }
   /** Limits belong to a definition. For a simple type without one, an anonymous definition is made. */
   setConstraint(on: { definition: string } | { slot: Slot; name: string }, kind: string, value: unknown): Change {

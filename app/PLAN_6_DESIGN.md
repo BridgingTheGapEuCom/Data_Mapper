@@ -659,3 +659,103 @@ What is still blocked: 11 definitions and 1 file that are missing, 3 files from 
 - A list with an object for each position is still blocked.
 - In the Schema Editor, a list that is written directly in a field, without a definition of its own, is still only changed in the file. An import never makes one.
 - A change in OpenAPI is not written into the original yet (phase D).
+
+## 14. What checkpoint 4 has
+
+The small facts of [section 4](#small-facts), through all layers, and the comparison of limits in a mapping.
+
+| Layer | What is there |
+| --- | --- |
+| **UDM** | The limits `format`, `fractionDigits`, `totalDigits`, `exclusiveMinimum` and `exclusiveMaximum`; `uniqueItems` of a list; `description` of a definition; `examples`, `deprecated` and `access` of a field. `udmVersion` is 0.2 only in a file that uses them |
+| **BMDL** | No new structure. `accepted` can name two more checks: `limits` and `access` |
+| **Checker** | The new facts have to be valid and possible. In a mapping, the limits of both sides are compared, see below |
+| **Schema Editor** | All of them in Properties |
+| **Mapping Editor** | They are in the notes of a field. Warnings are at the operation and can be accepted, as before |
+| **JSON Schema, OpenAPI, XSD** | Import and export, see below |
+| **Updated original** | Each fact is written into its own place, for JSON Schema |
+| **Versions** | Compared and described. Examples are never shown there, only that they are others |
+| **Examples** | Their values are shown only in the Properties of the Schema Editor. Everywhere else it only says that there are some |
+
+### When two rules are the same
+
+| Rule | Is the same as | Otherwise |
+| --- | --- | --- |
+| `multipleOf` 1, 0.1, 0.01 … of a decimal | `fractionDigits` 0, 1, 2 … | Another step, or any step of a `float`, stays a significant loss. The original keeps it |
+| `multipleOf` 1, 0.1 … of a whole number | Nothing. It is always true | |
+| "More than 3" of a whole number | "At least 4" | For all other numbers, both stay as they are |
+| `totalDigits` 5 of a whole number | From -99999 to 99999 | JSON Schema and OpenAPI cannot say it for other numbers. A significant loss |
+
+- The numbers are compared as they are written, digit by digit, so 19.99 has two digits. `0.010` and `1e-2` are the same step.
+- What JavaScript cannot hold exactly is never treated as exact. A step of 0.01000000000000000001 stays a loss. A limit or a default with too many digits is an approximation in the report, and such a number cannot be typed in Properties.
+- **Some validators calculate `multipleOf` in binary.** `ajv`, for example, refuses 19.99 for `multipleOf: 0.01`, with its normal settings. The exported rule is right, and it is the only one that JSON Schema has. Whoever uses such a validator has to set its precision.
+- XSD can have "more than" and "at least" for the same end only one at a time. The stricter one is written, and the report names the other.
+- XSD has no place for `format`, `uniqueItems`, `examples`, `deprecated` and `access`. The report names each.
+
+### Limits in a mapping
+
+| What is known | Result |
+| --- | --- |
+| No value of the source can fit, such as at least 50 characters into 35 | Error |
+| Some values of the source may not fit, such as up to 50 characters into 35 | Warning, `limits` |
+| The source says nothing about it, and the target has a limit | Information |
+| Patterns and formats that are not the same | Never judged. It is said that they are not compared |
+| The source is one of several kinds | At most a warning |
+| Copy, `concat`, `split`, `default`, `multiply`, a generated `uuid`, a whole number that becomes a text | The limits of the result are calculated |
+| Every other function, words, a lookup | Not known, so nothing is assumed |
+| A field that only responses have, used in a request | Warning, `access`. If the kind of the message is not known, nothing is said |
+
+### Old imports
+
+- A new import has reading 5. Older imports are still read in the way of their time, so they do not get a limit that they did not have.
+- The new facts cannot be written into their originals. The export says why. "Read the original again" is checkpoint 6.
+- With reading 5, UDM is the only place for these facts. They are not accepted in the list `changes`.
+
+### The effect on the same files
+
+| In the reports of all files | Before → now |
+| --- | --- |
+| Approximations | 508 → 496 |
+| Significant losses | 622 → 524 |
+| All losses, with remarks | 22,998 → 17,303 |
+| Files that need the confirmation | 102 → 99 of 153 |
+| Blocked definitions | 20 → 20 |
+
+| What was lost before | Before → now |
+| --- | --- |
+| Description of a definition | 2,765 → 0 |
+| `format` | 2,237 → 0 |
+| `uniqueItems` | 67 → 0 |
+| `readOnly`, `writeOnly` | 30 → 0 |
+| "More than", "less than" (approximated) | 12 → 0 |
+| Digits after the point | 1 → 0 |
+| Remarks, such as `examples` and `deprecated` | 7,602 → 7,029. The rest is mostly `title` |
+
+Most of the difference is descriptions and formats. They do not change which messages are valid. The limits are rare in these files.
+
+### How it was tested
+
+| Test | Result |
+| --- | --- |
+| Test suite | 1,352 tests |
+| In the browser | 196 tests, among them the way from an import through the Schema Editor into the original, and a warning that is accepted |
+| Export without changes, 69 JSON Schemas | Byte for byte the same |
+| 838 changes of the new facts in them | 590 are written. The others are refused with a reason, mostly because the place is shared or the draft does not have the word |
+| 1,326 changes of schemas imported with checkpoint 3, exported with both versions | Nothing is refused that was written before, and what is written has the same bytes. 27 more can be written now, see below |
+| Frozen imports of all four older versions | The same as those versions wrote |
+| Amounts from XSD to JSON Schema and back, with `xmllint` | The same answer for every amount. `totalDigits` of a decimal is lost on the way, and the report says so |
+| 1,000 more random schemas, with `xmllint` | No difference |
+
+### Errors of before that were found and corrected
+
+- A long description could not be changed or removed in an original. Only its checksum was known.
+- An object with "one of these fields" beside another kind was exported to JSON Schema in a way that refused the other kind.
+- Definitions in a group with a name, such as `definitions/fields/id`, could not be changed. The export stopped with a message about a defect.
+
+### What is left
+
+- **Facts without a place:** a description of an entry of a list or of a kind that has no definition of its own; a second description, where a field has one already; `title`; examples outside of a field; defaults of definitions and entries.
+- **In an original JSON Schema:** `totalDigits` cannot be written. Drafts before 2019-09 have no `deprecated`, before 7 no `readOnly`, and before 6 no `examples`.
+- **Objects as alternatives** lose which of their fields belong together (checkpoint 5).
+- **A list with an object for each position** is blocked, and so is a schema that allows nothing.
+- **Older imports** need "Read the original again" for the new facts (checkpoint 6).
+- **OpenAPI and XSD:** changes are not written into the originals (phases D and E).

@@ -59,7 +59,7 @@ export const originsOf = (message, call, parent, siblings) => {
 };
 
 /** The checks that an operation can accept with a reason. */
-export const codes = ['typeMismatch', 'notAList', 'optionalToRequired', 'comparison', 'noMatch', 'literalValue'];
+export const codes = ['typeMismatch', 'notAList', 'optionalToRequired', 'comparison', 'noMatch', 'literalValue', 'limits', 'access'];
 /** When "default" uses its fallback. */
 export const fallbackCases = ['missing', 'null', 'emptyString', 'emptyList'];
 /** What "generate" can make, with its type. */
@@ -113,14 +113,37 @@ export function objectOf(type) {
   }
   return virtual.get(union);
 }
+// A number as it is written: "n" without the point, and how many digits are after it. Calculating with 0.1 would not be exact.
+export function exact(v) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:e([+-]?\d+))?$/i.exec(String(v));
+  if (!m) return undefined;
+  let n = BigInt(`${m[1]}${m[2]}${m[3] ?? ''}`), scale = (m[3]?.length ?? 0) - Number(m[4] ?? 0);
+  if (scale < 0) { n *= 10n ** BigInt(-scale); scale = 0; }
+  while (scale > 0 && n % 10n === 0n) { n /= 10n; scale--; }
+  return { n, scale };
+}
+// How many digits a number needs, in the way of XSD: 1.50 has one after the point, and 0.001 has three in all.
+export function digitsOf(v) {
+  const x = exact(v);
+  return x && { fraction: x.scale, total: Math.max(String(x.n < 0n ? -x.n : x.n).length, x.scale) };
+}
+// Limits of numbers that only UDM 0.2 has, and the remark about the form of a text.
+const NEW_LIMITS = ['exclusiveMinimum', 'exclusiveMaximum', 'fractionDigits', 'totalDigits', 'format'];
+// Of two limits of the same kind, the one that counts if both have to hold.
+export const stricter = (kind, a, b) => kind === 'enum' ? a.filter(x => b.includes(x)) : ['minLength', 'minimum', 'exclusiveMinimum'].includes(kind) ? Math.max(a, b) : ['maxLength', 'maximum', 'exclusiveMaximum', 'fractionDigits', 'totalDigits'].includes(kind) ? Math.min(a, b) : a;
+
 // What version 0.1 of UDM does not have. Only a file that uses it says 0.2, so that other tools can still read all others.
 export function newerThan01(definitions) {
   const found = new Set(), see = t => {
-    if (t?.array) { if (t.array.nullableItems !== undefined) found.add('entries of a list that can be null ("nullableItems")'); see(t.array.items); }
+    if (t?.array) { if (t.array.nullableItems !== undefined) found.add('entries of a list that can be null ("nullableItems")'); if (t.array.uniqueItems !== undefined) found.add('lists without the same entry twice ("uniqueItems")'); see(t.array.items); }
     if (t?.union) { found.add('values of several kinds ("union")'); if (Array.isArray(t.union.options)) t.union.options.forEach(o => see(o?.type)); }
-    if (t?.object) { if (t.object.entries) { found.add('dynamic entries ("entries")'); see(t.object.entries.key?.type); see(t.object.entries.value?.type); } t.object.elements?.forEach(e => see(e?.type)); }
+    if (t?.object) { if (t.object.entries) { found.add('dynamic entries ("entries")'); see(t.object.entries.key?.type); see(t.object.entries.value?.type); } t.object.elements?.forEach(e => { for (const k of ['examples', 'deprecated', 'access']) if (e?.[k] !== undefined) found.add(`"${k}" of a field`); see(e?.type); }); }
   };
-  definitions.forEach(d => see(d?.type));
+  for (const d of definitions) {
+    if (d?.description !== undefined) found.add('a description of a definition');
+    if (Array.isArray(d?.constraints)) for (const c of d.constraints) if (NEW_LIMITS.includes(c?.kind)) found.add(`the limit "${c.kind}"`);
+    see(d?.type);
+  }
   return [...found];
 }
 
@@ -205,8 +228,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     seen.add(owner.key);
   };
   const usable = new Set(); // the valid oneOf rules
-  const FORMATS = { udm: ['0.1', '0.2'], links: ['0.1', '0.2'] }, READING = 4; // the versions of the formats, and of the way to read an original
-  const limitKinds = ['enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum'];
+  const FORMATS = { udm: ['0.1', '0.2'], links: ['0.1', '0.2'] }, READING = 5; // the versions of the formats, and of the way to read an original
+  const limitKinds = ['enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum', ...NEW_LIMITS];
   const builtins = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
   // A name that is used twice. XML can use one name for an attribute and for an element of the same object.
   const twice = (all, same) => all.filter((x, i) => x.name && all.slice(0, i).some(y => y.name === x.name && same(x, y)));
@@ -249,15 +272,20 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     }
     for (const d of doc.definitions) {
       unique(d.id, { key, id: doc.id }); defs.set(d.id, { ...d, doc: doc.id });
-      strange(d, ['id', 'name', 'type', 'constraints'], d.id);
+      strange(d, ['id', 'name', 'description', 'type', 'constraints'], d.id);
+      if (d.description !== undefined && typeof d.description !== 'string') report('error', 'syntax', 'description is not text', d.id);
       if (d.type.object?.elements.filter(e => e.role === 'text').length > 1) report('error', 'syntax', 'has more than one element with the role "text"', d.id);
       d.type.object?.elements.forEach(e => {
-        strange(e, ['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive'], e.id);
+        strange(e, ['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive', 'examples', 'deprecated', 'access'], e.id);
         if (!e.role) report('error', 'syntax', 'has no "role"', e.id);
         else if (!['property', 'element', 'attribute', 'text'].includes(e.role)) report('info', 'syntax', `role "${e.role}" is not supported`, e.id);
         unique(e.id, { key, id: doc.id });
         for (const k of ['required', 'nullable']) if (typeof e[k] !== 'boolean') report('error', 'syntax', `"${k}" must be true or false`, e.id);
-        if (e.sensitive !== undefined && typeof e.sensitive !== 'boolean') report('error', 'syntax', '"sensitive" must be true or false', e.id);
+        for (const k of ['sensitive', 'deprecated']) if (e[k] !== undefined && typeof e[k] !== 'boolean') report('error', 'syntax', `"${k}" must be true or false`, e.id);
+        if (e.access !== undefined && !['readOnly', 'writeOnly'].includes(e.access)) report('error', 'syntax', '"access" must be "readOnly" or "writeOnly"', e.id);
+        // They are only examples: whether they fit the type and its limits is not checked.
+        if (e.examples !== undefined && !Array.isArray(e.examples)) report('error', 'syntax', '"examples" must be a list of values', e.id);
+        else if (e.examples?.length && e.sensitive === true) report('info', 'syntax', 'is sensitive and has examples. Real data must not be among them', e.id);
         if (e.description !== undefined && typeof e.description !== 'string') report('error', 'syntax', 'description is not text', e.id);
       });
       const free = d.type.object?.entries;
@@ -310,10 +338,10 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     // What a type says, down to the next element or definition, which is reported by itself.
     const checkType = (t, id, own = false) => {
       strange(t, [['array', 'ref', 'builtin', 'object', 'union'].find(k => t?.[k] !== undefined)], id, 'type: ');
-      strange(t?.array, ['items', 'minItems', 'maxItems', 'nullableItems'], id, 'list: '); strange(t?.ref, ['definition'], id, 'reference: '); strange(t?.object, ['elements', 'composition', 'entries'], id, 'object: ');
+      strange(t?.array, ['items', 'minItems', 'maxItems', 'nullableItems', 'uniqueItems'], id, 'list: '); strange(t?.ref, ['definition'], id, 'reference: '); strange(t?.object, ['elements', 'composition', 'entries'], id, 'object: ');
       if (t?.array) {
         if (above(t.array.minItems, t.array.maxItems)) report('error', 'syntax', `needs at least ${t.array.minItems} items but allows at most ${t.array.maxItems}`, id);
-        if (t.array.nullableItems !== undefined && typeof t.array.nullableItems !== 'boolean') report('error', 'syntax', '"nullableItems" must be true or false', id);
+        for (const k of ['nullableItems', 'uniqueItems']) if (t.array[k] !== undefined && typeof t.array[k] !== 'boolean') report('error', 'syntax', `"${k}" must be true or false`, id);
         checkType(t.array.items, id);
       } else if (t?.ref) {
         if (!defs.has(t.ref.definition)) report('error', 'reference', `its type ${t.ref.definition} does not exist in this schema`, id);
@@ -339,6 +367,13 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       }
       for (const c of d.constraints ?? []) { if (!limitKinds.includes(c?.kind)) report('info', 'syntax', `the limit "${c?.kind}" is not known here, so it is not checked`, d.id); else strange(c, ['kind', 'value'], d.id, `${c.kind}: `); }
       for (const [low, high] of [['minLength', 'maxLength'], ['minimum', 'maximum']]) if (above(limit(low), limit(high))) report('error', 'syntax', `${low} ${limit(low)} is more than ${high} ${limit(high)}`, d.id);
+      for (const [low, high] of [['exclusiveMinimum', 'maximum'], ['minimum', 'exclusiveMaximum'], ['exclusiveMinimum', 'exclusiveMaximum']]) if (typeof limit(low) === 'number' && limit(low) >= limit(high)) report('error', 'syntax', `${low} ${limit(low)} and ${high} ${limit(high)} allow nothing`, d.id);
+      if (above(limit('fractionDigits'), limit('totalDigits'))) report('warning', 'syntax', `fractionDigits ${limit('fractionDigits')} is more than totalDigits ${limit('totalDigits')}`, d.id);
+      for (const c of d.constraints ?? []) if (NEW_LIMITS.includes(c?.kind)) {
+        const digits = c.kind.endsWith('Digits'), ok = c.kind === 'format' ? typeof c.value === 'string' && c.value.trim() : digits ? Number.isInteger(c.value) && c.value >= (c.kind === 'totalDigits' ? 1 : 0) : typeof c.value === 'number', t = last(d.type);
+        if (!ok) report('error', 'syntax', `${c.kind} must be ${c.kind === 'format' ? 'a text' : digits ? `a whole number, ${c.kind === 'totalDigits' ? 1 : 0} or more` : 'a number'}`, d.id);
+        else if (c.kind !== 'format' && t && !t.ref && !(digits ? ['integer', 'decimal'] : ['integer', 'decimal', 'float']).includes(t.builtin)) report('warning', 'syntax', `the limit "${c.kind}" has no effect on this type`, d.id);
+      }
       for (const e of elements) {
         if (typeof e.name !== 'string' || !e.name.trim()) report('error', 'syntax', 'has no name', e.id);
         checkType(e.type, e.id);
@@ -492,15 +527,18 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     const differs = a === 'object' && (Boolean(p) !== Boolean(q) || from.ref?.definition !== to.ref?.definition);
     if (differs || (a !== b && !(a === 'integer' && b === 'decimal'))) warn('typeMismatch', `${where}: ${a} does not fit ${b}`);
   };
+  /** The type and the limits. */
+  const suits = (from, to, where) => { fits(from, to, where); within(from, to, where); };
   const STR = { builtin: 'string' };
+  // "known" are limits that no definition has: a fixed value has only itself, and some functions say what they can give.
   const literalType = v => v === null || typeof v === 'object' ? null
-    : { builtin: typeof v === 'number' ? (Number.isInteger(v) ? 'integer' : 'decimal') : typeof v };
+    : { builtin: typeof v === 'number' ? (Number.isInteger(v) ? 'integer' : 'decimal') : typeof v, known: [{ kind: 'enum', value: [v] }] };
 
   // Does a literal fit what the schema says about the field? Patterns are not checked: their rules differ per schema language.
   const dateOk = v => /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString().startsWith(v);
   const timeOk = v => /^([01]\d|2[0-3]):[0-5]\d(:[0-5]\d(\.\d+)?)?(Z|[+-]([01]\d|2[0-3]):[0-5]\d)?$/.test(v);
   const temporal = { date: dateOk, time: timeOk, dateTime: v => v[10] === 'T' && dateOk(v.slice(0, 10)) && timeOk(v.slice(11)) };
-  const limits = t => { const all = []; while (t?.ref) { const d = def(t.ref.definition); all.push(...d.constraints ?? []); t = d.type; } return all; };
+  const limits = t => { const all = []; while (t?.ref) { const d = def(t.ref.definition); all.push(...d.constraints ?? []); t = d.type; } return t?.known ? [...all, ...t.known] : all; };
   const problem = (v, t) => {
     const k = kind(t), limit = kind => limits(t).find(c => c.kind === kind)?.value;
     if (typeof v === 'string' && temporal[k] && !temporal[k](v)) return `is not a valid ${k}`;
@@ -510,7 +548,98 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     if (typeof v === 'string' && length > limit('maxLength')) return `is longer than ${limit('maxLength')} characters`;
     if (typeof v === 'number' && v < limit('minimum')) return `is less than ${limit('minimum')}`;
     if (typeof v === 'number' && v > limit('maximum')) return `is more than ${limit('maximum')}`;
+    if (typeof v === 'number' && v <= limit('exclusiveMinimum')) return `is not more than ${limit('exclusiveMinimum')}`;
+    if (typeof v === 'number' && v >= limit('exclusiveMaximum')) return `is not less than ${limit('exclusiveMaximum')}`;
+    const has = typeof v === 'number' && k !== 'float' ? digitsOf(v) : undefined;
+    if (has?.fraction > limit('fractionDigits')) return `has more than ${count(limit('fractionDigits'), 'digit')} after the point`;
+    if (has?.total > limit('totalDigits')) return `has more than ${count(limit('totalDigits'), 'digit')}`;
   };
+  const count = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+
+  // ---- do the limits of the source fit those of the target? ----
+  // Everything that is said about a simple value, over all of its definitions. What is missing is not known, not unlimited.
+  function facts(t) {
+    const f = { kind: kind(t), patterns: [], formats: [] };
+    for (const { kind: k, value: v } of limits(t)) if (k === 'pattern') f.patterns.push(v); else if (k === 'format') f.formats.push(v); else if (k === 'enum' ? Array.isArray(v) : typeof v === 'number') f[k] = f[k] === undefined ? v : stricter(k, f[k], v);
+    const values = f.enum ?? [], put = (k, v) => { f[k] = f[k] === undefined ? v : stricter(k, f[k], v); }, number = ['integer', 'decimal', 'float'].includes(f.kind);
+    // A list of values also says how long and how large they can be.
+    if (values.length && values.every(v => typeof v === 'string')) { const n = values.map(v => [...v].length); put('minLength', Math.min(...n)); put('maxLength', Math.max(...n)); }
+    if (values.length && values.every(v => typeof v === 'number')) { put('minimum', Math.min(...values)); put('maximum', Math.max(...values)); if (f.kind === 'decimal') put('fractionDigits', Math.max(...values.map(v => digitsOf(v)?.fraction ?? 0))); }
+    if (!number) return f;
+    if (f.kind === 'integer') f.fractionDigits = 0;
+    // For whole numbers, "more than 0" and "at least 1" are the same.
+    const whole = (v, by) => f.kind === 'integer' && Number.isSafeInteger(v) ? { v: v + by } : { v, open: true };
+    const low = [...f.minimum === undefined ? [] : [{ v: f.minimum }], ...f.exclusiveMinimum === undefined ? [] : [whole(f.exclusiveMinimum, 1)]], high = [...f.maximum === undefined ? [] : [{ v: f.maximum }], ...f.exclusiveMaximum === undefined ? [] : [whole(f.exclusiveMaximum, -1)]];
+    if (f.totalDigits !== undefined && f.kind !== 'float') { low.push(whole(-(10 ** f.totalDigits), 1)); high.push(whole(10 ** f.totalDigits, -1)); }
+    f.low = low.reduce((a, b) => !a || b.v > a.v || (b.v === a.v && b.open) ? b : a, undefined); f.high = high.reduce((a, b) => !a || b.v < a.v || (b.v === a.v && b.open) ? b : a, undefined);
+    // Numbers between two limits, with so many digits after the point, have no more digits than this.
+    if (f.totalDigits === undefined && f.low && f.high && f.fractionDigits !== undefined) { const most = Math.max(Math.abs(f.low.v), Math.abs(f.high.v)), x = exact(most); if (x) f.mostDigits = String(x.n / 10n ** BigInt(x.scale)).length + f.fractionDigits; }
+    return f;
+  }
+  const shown = all => `${all.slice(0, 5).map(v => JSON.stringify(v)).join(', ')}${all.length > 5 ? ` and ${all.length - 5} more` : ''}`;
+  /** "never": no value of the source fits. "may": the source allows something that the target does not. "unknown": the source does not say. */
+  function against(from, to) {
+    const out = { never: [], may: [], unknown: [] }, a = facts(from), b = facts(to), decide = (never, may, unknown, text, ask) => { if (never) out.never.push(text); else if (unknown) out.unknown.push(ask); else if (may) out.may.push(text); };
+    if (a.kind === 'boolean' && b.enum) a.enum ??= [true, false];
+    for (const p of b.patterns) if (!a.patterns.includes(p)) out.unknown.push(`if it fits the pattern ${p}`);
+    for (const f of b.formats) if (!a.formats.includes(f)) out.unknown.push(`if it has the format "${f}"${a.formats.length ? `, because the source says "${a.formats[0]}"` : ''}. A format is only a remark`);
+    if (a.enum) {
+      const all = a.enum.filter(v => !problem(v, from)), bad = all.filter(v => problem(v, to));
+      if (bad.length) decide(bad.length === all.length, true, false, `${all.length === 1 ? 'it is always' : 'it can be'} ${shown(bad)}, which ${bad.length > 1 ? 'the target does not allow' : problem(bad[0], to)}`);
+      return out;
+    }
+    if (b.enum) decide(b.enum.length > 0 && b.enum.every(v => problem(v, from)), false, true, `none of the values that the target allows is possible in the source: ${shown(b.enum)}`, `which values it can have. The target allows only ${shown(b.enum)}`);
+    if (b.kind === 'string' && !b.enum) {
+      const n = v => count(v, 'character');
+      if (b.maxLength !== undefined) decide(a.minLength > b.maxLength, a.maxLength > b.maxLength, a.maxLength === undefined, `it can have up to ${n(a.maxLength > b.maxLength ? a.maxLength : a.minLength)}, and the target allows at most ${b.maxLength}`, `how long it can be. The target allows at most ${n(b.maxLength)}`);
+      if (b.minLength > 0) decide(a.maxLength < b.minLength, (a.minLength ?? 0) < b.minLength, a.minLength === undefined, `it can have only ${n(a.maxLength < b.minLength ? a.maxLength : a.minLength)}, and the target needs at least ${b.minLength}`, `if it has at least ${n(b.minLength)}`);
+    }
+    if (!b.low && !b.high && b.fractionDigits === undefined) return out;
+    if (b.enum) return out;
+    const [aLow, aHigh, bLow, bHigh] = [a.low, a.high, b.low, b.high], under = (x, y) => x && y && (x.v < y.v || (x.v === y.v && (x.open || y.open))), needs = (x, low) => x.open ? `has to be ${low ? 'more' : 'less'} than ${x.v}` : `allows at ${low ? 'least' : 'most'} ${x.v}`;
+    if (bHigh) decide(under(bHigh, aLow), aHigh && (aHigh.v > bHigh.v || (aHigh.v === bHigh.v && bHigh.open && !aHigh.open)), !aHigh, `it can be ${aHigh ? `${aHigh.open ? 'almost' : 'up to'} ${aHigh.v}` : `${aLow?.v} or more`}, and the target ${needs(bHigh, false)}`, `how large it can be. The target ${needs(bHigh, false)}`);
+    if (bLow) decide(under(aHigh, bLow), aLow && (aLow.v < bLow.v || (aLow.v === bLow.v && bLow.open && !aLow.open)), !aLow, `it can be ${aLow ? `${aLow.open ? 'almost' : 'as small as'} ${aLow.v}` : `${aHigh?.v} or less`}, and the target ${needs(bLow, true)}`, `how small it can be. The target ${needs(bLow, true)}`);
+    if (b.kind !== 'integer' && b.kind !== 'float' && b.fractionDigits !== undefined) decide(false, a.fractionDigits > b.fractionDigits, a.fractionDigits === undefined, `it can have ${count(a.fractionDigits, 'digit')} after the point, and the target allows ${b.fractionDigits}`, `how many digits it has after the point. The target allows ${b.fractionDigits}`);
+    const most = a.totalDigits ?? a.mostDigits;
+    if (b.totalDigits !== undefined && b.kind === 'decimal') decide(false, most > b.totalDigits, most === undefined, `it can have ${count(most, 'digit')} in all, and the target allows ${b.totalDigits}`, `how many digits it has in all. The target allows ${b.totalDigits}`);
+    return out;
+  }
+  /** How many entries a list has. */
+  function counted(x, y) {
+    const out = { never: [], may: [], unknown: [] }, put = (n, m, u, text, ask) => { if (n) out.never.push(text); else if (u) out.unknown.push(ask); else if (m) out.may.push(text); }, n = v => v === 1 ? '1 entry' : `${v} entries`;
+    if (y.maxItems !== undefined) put(x.minItems > y.maxItems, x.maxItems > y.maxItems, x.maxItems === undefined, `the list can have ${n(x.minItems > y.maxItems ? x.minItems : x.maxItems)}, and the target allows at most ${y.maxItems}`, `how many entries the list has. The target allows at most ${y.maxItems}`);
+    if (y.minItems > 0) put(x.maxItems < y.minItems, (x.minItems ?? 0) < y.minItems, x.minItems === undefined, `the list can have only ${n(x.maxItems < y.minItems ? x.maxItems : x.minItems)}, and the target needs at least ${y.minItems}`, `if the list has at least ${n(y.minItems)}`);
+    if (y.uniqueItems === true && x.uniqueItems !== true && !(x.maxItems < 2)) out.unknown.push('if an entry can be in the list twice. The target does not allow this');
+    return out;
+  }
+  function limitsOf(from, to, seen = []) {
+    const none = { never: [], may: [], unknown: [] }, [a, b] = [kind(from), kind(to)], [x, y] = [resolve(from), resolve(to)];
+    // The same definition has the same limits.
+    if (!a || !b || (from.ref && from.ref.definition === to.ref?.definition) || seen.some(([p, q]) => p === x && q === y)) return none;
+    seen = [...seen, [x, y]];
+    // Inside of something that can be empty or of another kind, nothing is certain.
+    const maybe = (r, sure, what) => ({ never: sure ? r.never.map(t => what + t) : [], may: [...sure ? [] : r.never, ...r.may].map(t => what + t), unknown: r.unknown.map(t => what + t) });
+    const both = (r, s) => ({ never: [...r.never, ...s.never], may: [...r.may, ...s.may], unknown: [...r.unknown, ...s.unknown] });
+    if (x.union || y.union) {
+      const sources = options(from) ?? [{ type: from }], targets = options(to) ?? [{ type: to }], same = (p, q) => p === q || (p === 'integer' && q === 'decimal');
+      return sources.reduce((r, o) => {
+        const fit = targets.filter(t => kind(o.type) && same(kind(o.type), kind(t.type))), all = fit.map(t => limitsOf(o.type, t.type, seen)), name = o.name ? `as ${o.name}, ` : '';
+        // It is enough if one of them takes everything.
+        if (!all.length || all.some(r => !r.never.length && !r.may.length && !r.unknown.length)) return r;
+        return both(r, all.length === 1 ? maybe(all[0], false, name) : { never: [], may: [], unknown: [`${name}which kind of the target it fits`] });
+      }, none);
+    }
+    if (a === 'list' && b === 'list') return both(counted(x.array, y.array), maybe(limitsOf(x.array.items, y.array.items, seen), x.array.minItems > 0 && x.array.nullableItems !== true, 'in the list, '));
+    if (x.object?.pair !== undefined && y.object?.pair !== undefined) return x.object.elements.reduce((r, e, i) => both(r, maybe(limitsOf(e.type, y.object.elements[i].type, seen), !e.nullable, `${e.name}: `)), none);
+    return a === 'object' || !(a === b || (a === 'integer' && b === 'decimal')) ? none : against(from, to);
+  }
+  const tell = ({ never, may, unknown }, where) => {
+    // Every value would be wrong, so this is an error. What only some values can do is a warning, which can be accepted.
+    if (never.length) report('error', 'compatibility', `${where}: can never fit: ${never.join('; ')}`);
+    if (may.length) warn('limits', `${where}: may not fit: ${may.join('; ')}`);
+    if (unknown.length) report('info', 'compatibility', `${where}: the source does not say ${unknown.join('; it does not say ')}`);
+  };
+  const within = (from, to, where) => { if (from && to) tell(limitsOf(from, to), where); };
   const literalFits = (v, to, where, nullable = true) => {
     if (v === null) return nullable ? undefined : warn('literalValue', `${where}: null is not allowed`);
     const k = kind(to), type = literalType(v);
@@ -537,10 +666,39 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   const checked = c => c.exists ? [key(c.exists)] : (c.and ?? []).flatMap(checked);
   const failed = c => c.notExists ? [key(c.notExists)] : (c.or ?? []).flatMap(failed); // present when the condition is false
   const assume = (scope, keys) => ({ ...scope, [PRESENT]: new Set([...(scope[PRESENT] ?? []), ...keys]) });
+  // What some functions give is known for certain. Everything else says nothing, and then it is not known if it fits.
+  const wordsOf = t => {
+    const f = facts(t), size = v => String(exact(v)?.n ?? '').length;
+    if (f.kind === 'string') return [f.minLength ?? 0, f.maxLength];
+    if (f.kind !== 'integer') return [0, undefined];
+    return [f.low?.v > 0 ? size(f.low.v) : f.high?.v < 0 ? size(f.high.v) : 1, f.low && f.high && !f.low.open && !f.high.open ? Math.max(size(f.low.v), size(f.high.v)) : undefined];
+  };
+  const joined = (types, sure) => {
+    const all = types.map(t => t ? wordsOf(t) : [0, undefined]), low = all.reduce((n, [x], i) => n + (sure[i] ? x : 0), 0);
+    return { ...STR, known: [{ kind: 'minLength', value: low }, ...all.every(([, x]) => x !== undefined) ? [{ kind: 'maxLength', value: all.reduce((n, [, x]) => n + x, 0) }] : []] };
+  };
+  const product = types => {
+    const all = types.map(facts), builtin = all.every(f => f.kind === 'integer') ? 'integer' : 'decimal', known = [], times = (x, y) => ({ n: x.n * y.n, scale: x.scale + y.scale }), number = ({ n, scale }) => Number(`${n}e-${scale}`), sum = k => all.reduce((n, f) => n + (f[k] ?? NaN), 0);
+    if (all.some(f => f.kind === 'float')) return { builtin };
+    const ends = all.map(f => f.low && f.high ? [exact(f.low.v), exact(f.high.v)] : undefined);
+    if (ends.every(e => e?.[0] && e[1])) { const each = ends.reduce((a, e) => a.flatMap(x => e.map(y => times(x, y))), [{ n: 1n, scale: 0 }]).map(number); if (each.every(Number.isFinite)) known.push({ kind: 'minimum', value: Math.min(...each) }, { kind: 'maximum', value: Math.max(...each) }); }
+    if (builtin === 'decimal' && sum('fractionDigits') >= 0) known.push({ kind: 'fractionDigits', value: sum('fractionDigits') });
+    return { builtin, known };
+  };
+  /** One of two values: only what is said about both. */
+  const either = (x, y) => {
+    if (!x || resolve(x)?.builtin === undefined || resolve(x).builtin === 'any') return x;
+    const [a, b] = [x, y].map(t => t ? facts(t) : { patterns: [], formats: [] }), known = [], builtin = kind(x), loose = (k, by) => { if (a[k] !== undefined && b[k] !== undefined) known.push({ kind: k, value: by(a[k], b[k]) }); };
+    loose('enum', (p, q) => [...new Set([...p, ...q])]); for (const k of ['minLength', 'minimum', 'exclusiveMinimum']) loose(k, Math.min); for (const k of ['maxLength', 'maximum', 'exclusiveMaximum', 'fractionDigits', 'totalDigits']) loose(k, Math.max);
+    for (const [k, l] of [['pattern', 'patterns'], ['format', 'formats']]) for (const v of a[l]) if (b[l].includes(v)) known.push({ kind: k, value: v });
+    return { builtin, known };
+  };
   const operand = (o, scope) => {
     if (o && 'literal' in o) return literalType(o.literal);
     need(o, ['from'], 'value');
-    return at(scopeType(o, scope), o.path);
+    const type = scopeType(o, scope);
+    if (o.path?.length) usesOf(steps(type, o.path), 'source', o.from);
+    return at(type, o.path);
   };
   const define = (scope, name, type) => name.includes('.') ? stop('syntax', `the name "${name}" contains a dot`) : Object.hasOwn(scope, name) ? stop('syntax', `the name "${name}" is already used here`) : { ...scope, [name]: type };
   const compare = new Set(['equals', 'notEquals', 'greaterThan', 'greaterThanOrEqual', 'lessThan', 'lessThanOrEqual']);
@@ -576,30 +734,38 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       for (const [k, { type }] of Object.entries(wanted)) if (type) expect(k, { builtin: type });
     }
     switch (f.function) {
-      case 'concat': case 'lookup': case 'toString': return STR;
-      case 'split': return { array: { items: STR } };
+      case 'concat': { const all = [f.inputs.values].flat(); return joined(inputs.values, all.map(o => 'literal' in o || !((p = presence(o.from, o.path ?? [], scope)) => p.absent || p.optional)())); }
+      case 'lookup': return STR;
+      case 'toString': {
+        const [x] = inputs.value, k = kind(x), values = k === 'integer' ? facts(x).enum : undefined;
+        return k === 'string' ? { ...STR, known: limits(x) } : values ? { ...STR, known: [{ kind: 'enum', value: values.map(String) }] } : k === 'integer' ? joined([x], [true]) : STR;
+      }
+      case 'split': { const [, most] = kind(inputs.value[0]) === 'string' ? wordsOf(inputs.value[0]) : []; return { array: { items: most === undefined ? STR : { ...STR, known: [{ kind: 'maxLength', value: most }] } } }; }
       case 'itemAt': return itemType(inputs.items[0], 'itemAt input');
       case 'default': {
         const unknown = [f.when ?? []].flat().find(w => !fallbackCases.includes(w));
         if (unknown !== undefined) stop('syntax', `default has unknown case "${unknown}"`);
         if (!f.when?.length) report('info', 'syntax', `${where}: fallback cases not specified`);
         const fallback = [f.inputs.fallback].flat()[0];
-        if ('literal' in fallback) literalFits(fallback.literal, inputs.value[0], `${where} (default)`); else fits(inputs.fallback[0], inputs.value[0], `${where} (default)`);
+        if ('literal' in fallback) literalFits(fallback.literal, inputs.value[0], `${where} (default)`); else { fits(inputs.fallback[0], inputs.value[0], `${where} (default)`); return either(inputs.value[0], inputs.fallback[0]); }
         return inputs.value[0];
       }
-      case 'multiply': return inputs.values.some(x => !kind(x)) ? null : { builtin: inputs.values.every(x => kind(x) === 'integer') ? 'integer' : 'decimal' };
+      case 'multiply': return inputs.values.some(x => !kind(x)) ? null : product(inputs.values);
       case 'formatDate': if (!['dateTime', 'time'].includes(kind(inputs.value[0]))) expect('value', { builtin: 'date' }); return STR;
       case 'generate': {
         if (f.inputs) stop('syntax', 'generate has no "inputs"');
         const builtin = generated[f.what];
         if (!builtin) report('info', 'syntax', `${where}: custom generated value "${f.what}"`);
-        return builtin ? { builtin } : null;
+        return builtin ? { builtin, ...f.what === 'uuid' && { known: [{ kind: 'minLength', value: 36 }, { kind: 'maxLength', value: 36 }, { kind: 'format', value: 'uuid' }] } } : null;
       }
       case 'toInteger': return { builtin: 'integer' };
       case 'find': case 'filter': {
         const item = itemType(inputs.items[0], `${f.function} input`);
         condition(f.where, define(scope, f.as, item));
-        return f.function === 'find' ? item : inputs.items[0];
+        if (f.function === 'find') return item;
+        // There can be fewer entries than before.
+        const list = resolve(inputs.items[0])?.array;
+        return list?.minItems > 0 ? { array: { ...list, minItems: undefined } } : inputs.items[0];
       }
       case 'flatten': {
         const row = {};
@@ -623,7 +789,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
           if (b.name === 'items' || Object.hasOwn(row, b.name)) stop('syntax', `group cannot use the name "${b.name}" ${b.name === 'items' ? 'for a key' : 'twice'}`);
           row[b.name] = operand(b.value, inner);
         }
-        return { array: { items: { row: { ...row, items: { array: { items: item } } } } } };
+        const { minItems, maxItems } = resolve(inputs.items[0])?.array ?? {};
+        return { array: { items: { row: { ...row, items: { array: { items: item, ...minItems > 0 && { minItems: 1 }, ...maxItems !== undefined && { maxItems } } } } }, ...minItems > 0 && { minItems: 1 }, ...maxItems !== undefined && { maxItems } } };
       }
       default: report('info', 'syntax', `custom function "${f.function}"`); return null;
     }
@@ -643,6 +810,24 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   // A lookup that does not say what happens when nothing matches.
   const unanswered = f => ['find', 'lookup'].includes(f.function) && f.onNoMatch === undefined;
   const warnNoMatch = (name, where) => warn('noMatch', `the lookup "${name}" may find nothing, but ${where} is required`);
+
+  // ---- requests and responses ----
+  // "flow" says in which kind of message the mapping being checked is used, if all uses in the integration are the same. Without
+  // that, nothing is assumed. "in" are its inputs.
+  let flow = {};
+  const other = { readOnly: 'request', writeOnly: 'response' };
+  /** The called system sets this field, or only wants it in a request. So it has no place in this message. */
+  const unexpected = e => e.access !== undefined && other[e.access] === flow.out;
+  function usesOf(along, side, name) {
+    const message = side === 'target' ? flow.out : flow.in?.get(name.split('.')[0]) ?? (new Set(flow.in?.values()).size === 1 && !flow.in.has(undefined) ? [...flow.in.values()][0] : undefined);
+    for (const [i, e] of along.entries()) {
+      const what = side === 'target' ? show(along.slice(0, i + 1).map(x => x.id)) : `reads ${[name, ...along.slice(0, i + 1).map(x => x.id)].join('/')}, which`;
+      if (e.deprecated === true) report('info', 'compatibility', `${what}${side === 'target' ? ':' : ''} is deprecated`);
+      if (!other[e.access]) continue;
+      const only = `is only for ${e.access === 'readOnly' ? 'responses ("readOnly")' : 'requests ("writeOnly")'}`;
+      if (message === other[e.access]) warn('access', side === 'target' ? `${what}: ${only}, and this is a ${message}` : `${what} ${only}, and "${name}" is from a ${message}`);
+    }
+  }
 
   // Can this value be absent, and what has to be there for it?
   const presence = (from, whole, scope) => {
@@ -671,7 +856,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   const covers = (list, p) => list.some(q => q.every((x, i) => x === p[i]));
   const full = (type, prefix, sure) => elements(type).every(e => {
     const p = [...prefix, e.id];
-    return !e.required || covers(sure, p) || (inner(e.type) && full(e.type, p, sure));
+    return !e.required || unexpected(e) || covers(sure, p) || (inner(e.type) && full(e.type, p, sure));
   }) && choices(type).every(c => !c.required || c.options.some(o => used(type, prefix, o, sure)));
   // Is this option of a oneOf completely filled? "maybe": targets copied from a source that can be absent.
   const used = (type, prefix, option, sure, maybe = []) => {
@@ -712,11 +897,11 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     };
     // An object or a list whose content nobody can check, because the value is described in words or its type is unknown.
     const verify = (from, to, p) => {
-      if (kind(from) || !['object', 'list', 'one of several kinds'].includes(kind(to))) return fits(from, to, show(p));
+      if (kind(from) || !['object', 'list', 'one of several kinds'].includes(kind(to))) return suits(from, to, show(p));
       described.push(p);
       report('info', 'completeness', `${show(p)}: described, not verifiable`, current?.id, { target: [...base, ...p] });
     };
-    const write = (p, from) => add({ all: [p], sure: [p], waiting: from?.waiting, gates: [{ path: p, on: from?.gates ?? [] }], maybe: from?.maybe ? [p] : [], tagged: (from?.tags ?? []).map(t => ({ ...t, path: p })) });
+    const write = (p, from) => { usesOf(steps(target, p), 'target'); add({ all: [p], sure: [p], waiting: from?.waiting, gates: [{ path: p, on: from?.gates ?? [] }], maybe: from?.maybe ? [p] : [], tagged: (from?.tags ?? []).map(t => ({ ...t, path: p })) }); };
     for (const op of ops) guard(() => {
       const outer = current;
       const copy = Boolean(op.map?.fields);
@@ -769,6 +954,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         const assign = (source, sourcePath, targetPath) => {
           const p = [...path, ...targetPath], sources = steps(source, sourcePath ?? []), targets = steps(target, p);
           verify(sources.length ? sources.at(-1).type : source, targets.length ? targets.at(-1).type : target, p);
+          if (o.fields) usesOf(sources, 'source', o.source.from);
           const whole = [...(o.source.path ?? []), ...(o.fields ? sourcePath : [])], { base, along, absent, optional, gates, tags } = presence(o.source.from, whole, scope);
           if (base?.unanswered && targets.at(-1)?.required) warnNoMatch(o.source.from, show(p));
           if (absent && base.absent === 'null' && !p.length && !whole.length && target && !target.absent) warn('optionalToRequired', `${show(p)}: the entry can be null in the source, but not in the target`);
@@ -820,7 +1006,9 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         const outer = base;
         try {
           base = [...base, ...path];
-          complete(o, define(scope, o.as, itemType(operand(o.source, scope), 'forEach source')), itemType(to, where), stack);
+          const source = operand(o.source, scope), [x, y] = [source, to].map(t => resolve(t)?.array);
+          if (x && y) tell(counted({ ...x, uniqueItems: undefined }, y), where);
+          complete(o, define(scope, o.as, itemType(source, 'forEach source')), itemType(to, where), stack);
         } finally { base = outer; }
         part = ofKinds([o.source], scope);
         if (part?.maybe && steps(target, path).at(-1)?.required && !steps(target, path).slice(0, -1).some(e => e.role === 'option')) warn('optionalToRequired', `${where}: optional source, required target`);
@@ -835,8 +1023,8 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
           if (mine && mine !== s.version) stop('reference', `${m.id} uses ${s.document} ${s.version}, but its caller uses ${mine}`);
         }
         need(o.inputs, m.inputs.map(i => i.name), `use of ${m.id}`);
-        m.inputs.forEach(i => fits(operand(o.inputs[i.name], scope), named(i.type), `${m.id} input ${i.name}`));
-        fits(named(m.output), to, where);
+        m.inputs.forEach(i => suits(operand(o.inputs[i.name], scope), named(i.type), `${m.id} input ${i.name}`));
+        suits(named(m.output), to, where);
         mapping(m, stack);
       }
       write(path, part);
@@ -927,6 +1115,10 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         tally.some += all.filter(q => q.length > p.length && overlaps(p, q) && !covers(loops, q)).length;
         return;
       }
+      if (e.required && unexpected(e) && !inside && !covers(all, p)) {
+        open.push(p);
+        return report('info', 'completeness', `${show(p)} is required, but only for ${e.access === 'readOnly' ? 'responses' : 'requests'}, so it is not expected here`, current?.id, { target: [...base, ...p] });
+      }
       if (object && (inside || (e.required && !covers(all, p)))) walk(e.type, p);
       else if (e.required) {
         if (!covers(all, p)) tally.missing++;
@@ -948,6 +1140,20 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     }
     return open;
   }
+  /** For each mapping of the integration: what kind of message it fills, and from which kind each input is. Undefined if it is not always the same. */
+  function messagesOf(doc) {
+    const kinds = new Map(), calls = new Map(), found = new Map(), list = x => Array.isArray(x) ? x : [], name = k => ({ request: 'request', response: 'response', error: 'response' })[k];
+    for (const s of list(doc?.systems)) for (const i of list(s?.interfaces)) for (const m of list(i?.messages)) for (const p of list(m?.parts)) kinds.set(`${i.id} ${p?.id}`, name(m.kind));
+    const each = (all, see) => { for (const c of list(all)) if (c) { see(c); each(c.calls, see); } };
+    each(doc?.flow?.calls, c => calls.set(c.id, c));
+    each(doc?.flow?.calls, c => {
+      for (const f of list(c.fills)) if (f?.mapping !== undefined) {
+        const now = { out: kinds.get(`${c.interface} ${f.part}`), in: new Map(Object.entries(f.inputs ?? {}).map(([k, s]) => [k, kinds.get(`${calls.get(s?.call)?.interface} ${s?.part}`)])) }, was = found.get(f.mapping);
+        if (was) { if (was.out !== now.out) was.out = undefined; for (const k of new Set([...was.in.keys(), ...now.in.keys()])) if (was.in.get(k) !== now.in.get(k)) was.in.set(k, undefined); } else found.set(f.mapping, now);
+      }
+    });
+    return found;
+  }
   const unfilled = new Map(); // mapping ID -> targets it leaves empty
   // The fields a mapping reads directly from one of its inputs.
   function reads(m, input) {
@@ -962,37 +1168,43 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   }
   function mapping(m, stack = []) {
     need(m, ['schemas', 'inputs', 'output', 'operations'], `mapping ${m.id}`);
-    const outer = [view, current, tally, base];
+    const outer = [view, current, tally, base, flow];
     try {
       current = { id: m.id, at: { mapping: m.id }, accepted: [], used: new Set() };
       view = schemas(m, home.get(m).dir);
       tally = zero(); base = [];
+      // One that is used by another one gets its values from there, so only the direction of its result is the same.
+      flow = stack.length ? { out: flow.out, in: new Map(m.inputs.map(i => [i.name, new Set(flow.in?.values()).size === 1 ? [...flow.in.values()][0] : undefined])) } : messages.get(m.id) ?? {};
       const open = complete(m, Object.fromEntries(m.inputs.map(i => [i.name, named(i.type)])), named(m.output), [...stack, m.id]);
       if (!stack.length) { unfilled.set(m.id, open); progress.set(m.id, tally); }
-    } finally { [view, current, tally, base] = outer; }
+    } finally { [view, current, tally, base, flow] = outer; }
   }
+  const messages = messagesOf(integration);
   bmdl.mappings.forEach(m => guard(() => mapping(m)));
 
   // What keeps a structure from being passed on as it is. The two schemas have different IDs, so fields are compared by name.
   const alike = (t, c) => c.options.map(o => o.map(id => elements(t).find(e => e.id === id).name).sort().join(' + ')).sort().join(', ');
-  function differences(from, to, where = [], seen = new Set()) {
+  function differences(from, to, where = [], seen = new Set(), limited = true) {
     const pair = `${from.ref?.definition} ${to.ref?.definition}`;
     if (from.ref && to.ref) { if (seen.has(pair)) return []; seen = new Set([...seen, pair]); }
     const [a, b] = [kind(from), kind(to)], here = where.join('/') || 'the whole part';
     if (!a || !b) return [];
     // Every kind of the source has to be one of the target, by its name or by what it is.
     if (options(from) || options(to)) {
-      const [x, y] = [from, to].map(t => options(t) ?? [{ type: t }]), same = (p, q) => !differences(p.type, q.type, where, seen).length;
+      const [x, y] = [from, to].map(t => options(t) ?? [{ type: t }]), same = (p, q) => !differences(p.type, q.type, where, seen, false).length;
       const strict = options(from) && options(to) && resolve(from).union.kind === 'anyOf' && resolve(to).union.kind !== 'anyOf' && x.some((_, i) => x.some((_, j) => i < j && joint(choices(from)[0], i, j)));
       return [
         ...x.filter(p => !y.some(q => same(p, q))).flatMap(p => { const q = p.name && y.find(q => q.name === p.name); return q ? differences(p.type, q.type, [...where, `(as ${p.name})`], seen) : [`${here} can be ${p.name ? `"${p.name}"` : kind(p.type)} in the source, and the target has no such kind`]; }),
+        // Which kind of the target takes which one of the source is only certain by its name.
+        ...limited ? x.flatMap(p => { const q = y.find(q => q.name === p.name && same(p, q)); return q ? differences(p.type, q.type, [...where, `(as ${p.name})`], seen) : []; }) : [],
         ...strict ? [`several kinds of ${here} can be there together in the source, but only one in the target`] : [],
       ];
     }
-    if (a === 'list' && b === 'list' && nullItems(from, to)) return [`an entry of ${here} can be null in the source but not in the target`, ...differences(resolve(from).array.items, resolve(to).array.items, where, seen)];
+    if (a === 'list' && b === 'list' && nullItems(from, to)) return [`an entry of ${here} can be null in the source but not in the target`, ...differences(resolve(from).array.items, resolve(to).array.items, where, seen, limited)];
     if (a !== b && !(a === 'integer' && b === 'decimal')) return [`${here} is ${a} in the source and ${b} in the target`];
-    if (a === 'list') return differences(resolve(from).array.items, resolve(to).array.items, where, seen);
-    if (a !== 'object') return [];
+    const conflict = ({ never, may }) => [...never.map(t => `${here} can never fit: ${t}`), ...may.map(t => `${here} may not fit: ${t}`)];
+    if (a === 'list') return [...limited ? conflict(counted(resolve(from).array, resolve(to).array)) : [], ...differences(resolve(from).array.items, resolve(to).array.items, where, seen, limited)];
+    if (a !== 'object') return limited ? conflict(against(from, to)) : [];
     const [x, y] = [elements(from), elements(to)], p = e => [...where, e.name].join('/');
     return [
       ...x.filter(e => !y.some(t => t.name === e.name)).map(e => `${p(e)} is not in the target`),
@@ -1002,7 +1214,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         return [
           ...!e.required && t.required ? [`${p(t)} is optional in the source and required in the target${unusedDefault(e)}`] : [],
           ...e.nullable && !t.nullable ? [`${p(t)} can be null in the source but not in the target`] : [],
-          ...differences(e.type, t.type, [...where, t.name], seen),
+          ...differences(e.type, t.type, [...where, t.name], seen, limited),
         ];
       }),
       ...choices(to).filter(c => !choices(from).some(d => alike(from, d) === alike(to, c) && (d.required || !c.required)))

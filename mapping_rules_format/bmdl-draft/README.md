@@ -355,6 +355,27 @@ A UDM element can have two optional notes:
 
 The `order-to-invoice` example uses both.
 
+## Limits and other small facts
+
+These need `udmVersion` 0.2:
+
+| Fact | Where | Meaning |
+| --- | --- | --- |
+| `format` | Limit of a definition | A remark such as `uuid`. Nobody checks it. Dates and times are types |
+| `fractionDigits` | Limit of a `decimal` | The most digits after the point |
+| `totalDigits` | Limit of a `decimal` or an `integer` | The most digits in all |
+| `exclusiveMinimum`, `exclusiveMaximum` | Limit of a number | More than, less than. `minimum` and `maximum` include the number |
+| `uniqueItems` | List, beside `items` | `true`: no item is there twice |
+| `description` | Definition | Text for the developer |
+| `examples` | Field | A list of values. They are no rule, and they can contain personal data |
+| `deprecated` | Field | `true`: it should not be used any more |
+| `access` | Field | `readOnly`: only in responses. `writeOnly`: only in requests |
+
+```json
+{ "id": "def_amount", "description": "In EUR", "type": { "builtin": "decimal" },
+  "constraints": [{ "kind": "exclusiveMinimum", "value": 0 }, { "kind": "fractionDigits", "value": 2 }] }
+```
+
 ## Dynamic entries
 
 An object can have fields whose names nobody knows before, such as one label for each language. UDM 0.2 describes them with `entries`, beside the fields in `elements`.
@@ -376,7 +397,7 @@ An object can have fields whose names nobody knows before, such as one label for
 - A field in `elements` is never one of the entries.
 - An object without `entries` does not forbid other fields. It says nothing about them.
 - The entry, its name and its value each have an ID, which stays the same like the ID of a field.
-- `udmVersion` is 0.2 in a file that uses `entries`, `union` or `nullableItems`, and stays 0.1 in all others.
+- `udmVersion` is 0.2 in a file that uses `entries`, `union`, `nullableItems` or one of the [small facts](#limits-and-other-small-facts), and stays 0.1 in all others.
 
 A mapping uses the operations that BMDL already has. The path to the entries is like the path to a list, and each entry has a name and a value:
 
@@ -512,7 +533,7 @@ An architect can accept a compatibility warning. The reason is mandatory and is 
   ```
 
 - If the warning no longer occurs, for example after a schema change, the tool says the entry is no longer needed.
-- Draft check names: `typeMismatch`, `notAList`, `optionalToRequired`, `comparison`, `noMatch`, `literalValue`.
+- Draft check names: `typeMismatch`, `notAList`, `optionalToRequired`, `comparison`, `noMatch`, `literalValue`, `limits`, `access`.
 
 The example has no warnings, so `mapping.bmdl.json` does not use it. Completeness findings use `notMapped` instead; a required target filled only in some cases cannot be accepted yet.
 
@@ -679,7 +700,7 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 | 1. Syntax | Error | The file must be valid BMDL. A function outside the catalogue is information ("custom function"), not a mistake. |
 | 2. References | Error | Documents, definitions, elements, names and mappings must exist and be reachable. The tool may suggest a repair but never applies one by itself. |
 | 3. Conflicts | Error | A target is filled by one operation only. Branches of one `if` / `elseIf` / `else` can fill the same target, because only one of them applies. Separate `if` operations with the same target are a conflict, even if their conditions seem to exclude each other. |
-| 4. Compatibility | Warning | Types, lists, optional to required, literal values, comparisons, and lookups that may find nothing. Unknown types are shown as "not checked". A warning can be accepted with a reason, stored on the operation. |
+| 4. Compatibility | Warning | Types, lists, optional to required, literal values, comparisons, limits, fields that only requests or responses have, and lookups that may find nothing. If no value can fit the limits of the target, it is an error. If the source has no limit, it is information. Unknown types are shown as "not checked". A warning can be accepted with a reason, stored on the operation. |
 | 5. Completeness | Warning | Required targets should be mapped or marked `notMapped`. The editor shows this as [progress](#progress). A whole object described in words is "not verifiable". Unmapped optional targets and unused source fields are information. |
 
 - Errors never prevent saving; they mark the mapping "incomplete". Warnings do not.
@@ -707,6 +728,6 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 
 ## Limits of the checker
 
-It does not yet check patterns, whether the limits of a source field fit those of its target, or source fields that nothing uses, except inside a copy. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`. The warning about reading an empty field covers fields outside lists, read directly from an input, and not through a part marked `unchanged`. Checking a folder without an integration file expects one version of each mapping file. The checker does not conclude that one option of a source `oneOf` is present because an `if` found the other absent, so "if the IBAN exists copy the bank details, else copy the card" gives a warning; copying each option without the `if` does not.
+It does not check patterns and formats of a source field against those of its target, or source fields that nothing uses, except inside a copy. Limits are followed through a copy, `concat`, `split`, `default`, `multiply`, a generated `uuid` and a whole number that becomes a text. For other functions, words and lookups, they are not known. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`. The warning about reading an empty field covers fields outside lists, read directly from an input, and not through a part marked `unchanged`. Checking a folder without an integration file expects one version of each mapping file. The checker does not conclude that one option of a source `oneOf` is present because an `if` found the other absent, so "if the IBAN exists copy the bank details, else copy the card" gives a warning; copying each option without the `if` does not.
 
 **For later:** marking a file as draft or published, so that changes to a published version can be detected, and marking an input that may be missing, such as when CRM answers with an error.

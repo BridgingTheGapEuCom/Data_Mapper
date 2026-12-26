@@ -39,12 +39,9 @@ test('a schema is imported, saved with its originals byte by byte, and can be op
   await expect(go(page)).toHaveCount(0);
   await page.getByLabel('Main file').selectOption('schemas/orders.json');
   const report = page.getByRole('region', { name: 'Report' });
-  await expect(report.getByRole('heading')).toContainText(/facts preserved · 2 lost/);
+  await expect(report.getByRole('heading')).toContainText(/facts preserved · 1 lost/);
   await expect(go(page)).toBeEnabled();
   await expect(seen(page)).toHaveCount(0);
-  // A note leads to its field.
-  await report.getByRole('button', { name: 'Order', exact: true }).click();
-  await expect(page.getByRole('tree', { name: 'Result' }).getByRole('treeitem', { name: /^order, .*lost/ })).toBeFocused();
   await page.getByLabel('Name', { exact: true }).fill('Shop orders');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await go(page).click();
@@ -142,8 +139,11 @@ test('what the original keeps is shown, and needs no confirmation', async ({ pag
   await expect(report).not.toContainText('changes the meaning');
   await expect(seen(page)).toHaveCount(0);
   await expect(go(page)).toBeEnabled();
+  // A note leads to its field.
+  await report.getByRole('button', { name: 'A / a', exact: true }).click();
+  await expect(page.getByRole('tree', { name: 'Result' }).getByRole('treeitem', { name: /^a, .*lost/ })).toBeFocused();
   // Something that an architect has to know is still confirmed, and only that is counted.
-  await choose(page, 'Other files', file({ l: { type: 'array', items: { type: 'string' }, uniqueItems: true } }));
+  await choose(page, 'Other files', file({ l: { type: 'array', items: { type: 'string' }, contains: { const: 'x' } } }));
   await expect(page.getByLabel('I have seen the difference that changes the meaning')).not.toBeChecked();
   await expect(go(page)).toBeDisabled();
 });

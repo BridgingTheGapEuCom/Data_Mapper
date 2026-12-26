@@ -1,6 +1,7 @@
 import type { Definition, Element, Entries, ObjectType, Type, UdmDocument, Union } from '../formats';
 import { elementName, SchemaModel } from '../schema';
 import { languageOf, toJson } from './pattern';
+import { boundOf, mostWith, stepOfDigits } from './limits';
 import { step } from './read';
 import { Blocked, LIMITS, type Look, type Place, type Report } from './report';
 
@@ -11,7 +12,9 @@ const TYPES: Record<string, Record<string, unknown>> = {
   string: { type: 'string' }, integer: { type: 'integer' }, decimal: { type: 'number' }, float: { type: 'number' }, boolean: { type: 'boolean' }, any: {}, binary: { type: 'string', contentEncoding: 'base64' },
   date: { type: 'string', format: 'date' }, time: { type: 'string', format: 'time' }, dateTime: { type: 'string', format: 'date-time' },
 };
-const LENGTHS = ['minLength', 'maxLength'], AMOUNTS = ['minimum', 'maximum'], NOT_NULL = ['string', 'number', 'boolean', 'object', 'array'];
+const LENGTHS = ['minLength', 'maxLength'], AMOUNTS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'], NOT_NULL = ['string', 'number', 'boolean', 'object', 'array'];
+/** Formats that the import takes as a type. */
+const AS_TYPE: Record<string, string> = { date: 'date', time: 'time', 'date-time': 'dateTime' };
 type Schema = Record<string, unknown>;
 
 /** What is different between a file that is only a schema, and one that has schemas in it. */
@@ -25,7 +28,7 @@ export const OPENAPI: Kind = {
 /** This name fits these limits for certain. */
 function fits(name: string, limits: Schema): boolean {
   const n = [...name].length;
-  return Object.entries(limits).every(([k, v]) => k === 'minLength' ? n >= (v as number) : k === 'maxLength' ? n <= (v as number) : k === 'enum' ? (v as unknown[]).includes(name) : k === 'pattern' && new RegExp(v as string, 'u').test(name));
+  return Object.entries(limits).every(([k, v]) => k === 'minLength' ? n >= (v as number) : k === 'maxLength' ? n <= (v as number) : k === 'enum' ? (v as unknown[]).includes(name) : k === 'format' || k === 'description' ? true : k === 'pattern' && new RegExp(v as string, 'u').test(name));
 }
 
 export const writer = (kind: Kind) => (doc: UdmDocument, start: string | undefined, report: Report) => write(kind, doc, start, report);
@@ -69,11 +72,11 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
     if (inside.length > LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`);
     if ('object' in t) return object(t.object, look, inside);
     if ('array' in t) {
-      const { minItems, maxItems, nullableItems } = t.array, l = report.look(t.array as unknown as Schema, look.place);
-      l.skip('items'); l.take('minItems', 'maxItems', 'nullableItems');
+      const { minItems, maxItems, nullableItems, uniqueItems } = t.array, l = report.look(t.array as unknown as Schema, look.place);
+      l.skip('items'); l.take('minItems', 'maxItems', 'nullableItems', 'uniqueItems');
       if (inside.length + 1 > LIMITS.depth) throw new Blocked('too-deep', `Types are inside each other more than ${LIMITS.depth} levels deep`);
       const items = type(t.array.items, look, [...inside, '']);
-      return { type: 'array', items: nullableItems === true ? inValue(items, t.array.items, true) : items, ...minItems !== undefined && { minItems }, ...maxItems !== undefined && { maxItems } };
+      return { type: 'array', items: nullableItems === true ? inValue(items, t.array.items, true) : items, ...minItems !== undefined && { minItems }, ...maxItems !== undefined && { maxItems }, ...uniqueItems === true && { uniqueItems } };
     }
     if ('union' in t) return union(t.union, look, inside);
     if (!Object.hasOwn(TYPES, t.builtin)) throw new Blocked('unknown-type', `The type "${t.builtin}" is not known`);
@@ -102,7 +105,9 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
     const titled = () => made.map(s => { const n = named.find(([x]) => x === s); return n && !('$ref' in s) ? { title: n[1], ...s } : s; }), unnamed = (all: typeof named) => { for (const [, name, place] of all) report.note({ outcome: 'lost', code: 'kind-name', text: `${label} has no place for the name "${name}" of this kind`, significant: false, ...place }); };
     if (u.kind !== 'types') { unnamed(named.filter(([s]) => '$ref' in s)); return { [key]: titled() }; }
     const words = made.flatMap(s => Object.keys(s).filter(k => k !== 'type' && k !== 'enum')), limited = made.filter(s => 'enum' in s).length;
-    if (made.length === u.options.length && made.every(s => typeof s.type === 'string') && new Set(made.map(s => s.type)).size === made.length && new Set(words).size === words.length && (!limited || limited === made.length)) {
+    // A rule for the fields of the object would also be asked about every other kind, and refuse it.
+    const rule = made.some(s => ['allOf', 'anyOf', 'oneOf', 'not'].some(k => k in s));
+    if (!rule && made.length === u.options.length && made.every(s => typeof s.type === 'string' && s.description === undefined && (s.type === 'string' || !('format' in s))) && new Set(made.map(s => s.type)).size === made.length && new Set(words).size === words.length && (!limited || limited === made.length)) {
       unnamed(named);
       return { ...Object.assign({}, ...made) as Schema, type: made.map(s => s.type), ...limited && { enum: made.flatMap(s => s.enum as unknown[]) } };
     }
@@ -113,14 +118,30 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
 
   function definition(d: Definition, pointer: string, inside: string[]): Schema {
     const place: Place = { at: model.nameOf(d), external: { pointer }, udm: { definition: d.id } }, look = report.look(d as unknown as Schema, place);
-    look.skip('id', 'constraints'); look.take('type', 'name');
-    const out = type(d.type, look, inside), base = behind(d.type);
+    look.skip('id', 'constraints'); look.take('type', 'name', 'description');
+    const out = type(d.type, look, inside), base = behind(d.type), exactly = base === 'integer' || base === 'decimal';
+    let total: { l: Look; v: number } | undefined;
     for (const c of d.constraints ?? []) {
       const l = report.look(c as unknown as Schema, place), v = c.value, lost = (code: string, text: string) => { l.skip('kind'); l.note('value', 'lost', code, text, true); };
-      const fits = LENGTHS.includes(c.kind) ? ['string', 'binary', 'date', 'time', 'dateTime'].includes(base!) && Number.isInteger(v) && (v as number) >= 0 : AMOUNTS.includes(c.kind) ? ['integer', 'decimal', 'float'].includes(base!) && typeof v === 'number' : c.kind === 'enum' ? Array.isArray(v) && v.length > 0 : c.kind === 'pattern' ? ['string', 'binary', 'date', 'time', 'dateTime'].includes(base!) && typeof v === 'string' : undefined;
+      const fits = LENGTHS.includes(c.kind) ? ['string', 'binary', 'date', 'time', 'dateTime'].includes(base!) && Number.isInteger(v) && (v as number) >= 0 : AMOUNTS.includes(c.kind) ? ['integer', 'decimal', 'float'].includes(base!) && typeof v === 'number' : c.kind === 'fractionDigits' ? exactly && Number.isInteger(v) && (v as number) >= 0 : c.kind === 'totalDigits' ? exactly && Number.isInteger(v) && (v as number) > 0 : c.kind === 'format' ? typeof v === 'string' && base !== 'object' && base !== 'array' && base !== 'union' && base !== 'boolean' : c.kind === 'enum' ? Array.isArray(v) && v.length > 0 : c.kind === 'pattern' ? ['string', 'binary', 'date', 'time', 'dateTime'].includes(base!) && typeof v === 'string' : undefined;
       if (fits === undefined) lost('unknown-limit', `The limit "${c.kind}" is not known`);
       else if (!fits) lost('bad-limit', `The limit "${c.kind}" does not fit the type`);
-      else if (c.kind in out) lost('second-limit', `The limit "${c.kind}" is there twice`);
+      else if (c.kind === 'fractionDigits') {
+        // A whole number has no digits after the point, whatever the limit says.
+        const step = stepOfDigits(v as number);
+        l.skip('kind'); if (step !== undefined || base !== 'decimal') l.take('value');
+        if (base === 'decimal' && step === undefined) l.note('value', 'lost', 'too-many-digits', `A step for ${v as number} digits after the point is too small for a number here`, true);
+        else if (base === 'decimal') out.multipleOf = Math.max(step!, (out.multipleOf as number) ?? step);
+      } else if (c.kind === 'totalDigits') { l.skip('kind'); if (!total || total.v > (v as number)) total = { l, v: v as number }; else l.take('value'); }
+      else if (c.kind === 'format') {
+        l.skip('kind');
+        if (out.format === v) l.take('value');
+        else if (out.format !== undefined) l.note('value', 'lost', 'second-format', `${label} has only one format for a value, and here it is already "${out.format as string}"`, false);
+        else {
+          out.format = v;
+          if (base === 'string' && Object.hasOwn(AS_TYPE, v as string)) l.note('value', 'approximated', 'format-type', `An import of the result shows the format "${v as string}" as a type`, false); else l.take('value');
+        }
+      } else if (c.kind in out) lost('second-limit', `The limit "${c.kind}" is there twice`);
       else if (c.kind === 'pattern') {
         const p = toJson(v as string, language);
         if (!p) { lost('pattern', `It is not certain what this pattern means in ${label}, so it is left out`); continue; }
@@ -128,6 +149,18 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
         if (p.differs) l.note('value', 'approximated', 'pattern-signs', `The pattern has signs such as "\\d", "\\s" or "." that can stand for other characters in ${label}`, true); else l.take('value');
       } else { out[c.kind] = v; l.skip('kind'); l.take('value'); }
     }
+    if (total) {
+      // Without digits after the point, "at most three digits" is the same as "from -999 to 999". Otherwise 12.34 and 1234 are both possible, and 1234.56 is not.
+      const most = base === 'integer' || out.multipleOf === 1 ? mostWith(total.v) : undefined;
+      if (most === undefined) total.l.note('value', 'lost', 'total-digits', `${label} cannot say how many digits a number has in all`, true);
+      else {
+        total.l.take('value');
+        const [low, high] = [boundOf(out, true), boundOf(out, false)];
+        if (!low || low.v < -most) { delete out.exclusiveMinimum; out.minimum = -most; }
+        if (!high || high.v > most) { delete out.exclusiveMaximum; out.maximum = most; }
+      }
+    }
+    if (d.description !== undefined) out.description = d.description;
     return out;
   }
 
@@ -147,7 +180,9 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
       const place: Place = { at: `${model.nameOf(owner)} / ${elementName(e)}`, external: { pointer: `${base}/properties${step(e.name)}` }, udm: { definition: id, element: e.id } };
       report.attempt(place, () => {
         const l = report.look(e as unknown as Schema, place);
-        l.skip('id'); l.take('name', 'type', 'required', 'nullable', 'description', 'default');
+        l.skip('id'); l.take('name', 'type', 'required', 'nullable', 'description', 'default', 'examples', 'deprecated');
+        const access = e.access === 'readOnly' || e.access === 'writeOnly' ? e.access : undefined;
+        if (access) l.take('access'); else l.note('access', 'lost', 'access', `"${e.access}" is not known`, true);
         if (e.role === 'property') l.take('role');
         else if (e.role === 'element') l.note('role', 'approximated', 'role-element', 'An XML element becomes a property', false);
         else if (e.role === 'attribute') l.note('role', 'approximated', 'role-attribute', 'An XML attribute becomes a property', true);
@@ -157,7 +192,7 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
         if (names.has(e.name)) throw new Blocked('same-name', `Two fields of this object are called "${e.name}". JSON allows only one.`);
         names.add(e.name);
         const out = inValue(type(e.type, l, inside), e.type, e.nullable);
-        properties.push([e.name, { ...out, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default } }]);
+        properties.push([e.name, { ...out, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...e.examples?.length && { examples: e.examples }, ...e.deprecated === true && { deprecated: true }, ...access && { [access]: true } }]);
       });
     }
     const groups = (o.composition ?? []).flatMap(c => {
@@ -181,10 +216,10 @@ function write({ label, at, not, float, file }: Kind, doc: UdmDocument, start: s
       l.skip('id'); l.take('type');
       sensitive(l, key);
       if (behind(key.type) !== 'string') throw new Blocked('name-type', 'The name of a field is a text, so its type has to be a "string"');
-      const { type: _, ...limits } = type(key.type, l, inside), kinds = Object.keys(limits);
-      if (kinds.length === 1 && kinds[0] === 'pattern' && key.description === undefined) { pattern = limits.pattern as string; return; }
+      const { type: _, ...limits } = type(key.type, l, inside), kinds = Object.keys(limits).filter(k => k !== 'format' && k !== 'description'), only = Object.keys(limits).length === kinds.length;
+      if (only && kinds.length === 1 && kinds[0] === 'pattern' && key.description === undefined) { pattern = limits.pattern as string; return; }
       l.take('description');
-      if (!kinds.length && key.description === undefined) return;
+      if (!kinds.length && only && key.description === undefined) return;
       // The fields with a name are allowed too, whatever the others are called.
       const own = { ...limits, ...key.description !== undefined && { description: key.description } }, fixed = elements.map(e => e.name).filter(n => !fits(n, limits));
       out.propertyNames = kinds.length && fixed.length ? { anyOf: [{ enum: fixed }, own] } : own;

@@ -111,7 +111,7 @@ describe('reading files', () => {
     const a = await run(orders());
     const at = (t: string) => a.conversion.notes.find(n => n.text.includes(t))?.external;
     expect(at('$comment')).toEqual({ file: 'schemas/orders.json', pointer: '', line: 1 });
-    const b = await run([file('a.yaml', 'type: object\nproperties:\n  a:\n    type: string\n  b:\n    type: string\n    readOnly: true\n$schema: https://json-schema.org/draft/2020-12/schema')]);
+    const b = await run([file('a.yaml', 'type: object\nproperties:\n  a:\n    type: string\n  b:\n    type: string\n    contentMediaType: a/b\n$schema: https://json-schema.org/draft/2020-12/schema')]);
     expect(b.conversion.notes[0].external).toEqual({ file: 'a.yaml', pointer: '/properties/b', line: 6 });
   });
   test.each([[{ openapi: '3.2.0' }, 'OpenAPI 3.2.0'], [{ openapi: 3 }, 'OpenAPI 3.'], [{ swagger: '1.2' }, 'OpenAPI 1.2'], [{ hello: 1 }, 'known format'], [[1], 'known format'], ['<xs:schema/>', 'not valid XML'], ['<a/>', 'not an XSD']])('%j is refused with a reason', async (v, text) => {
@@ -214,7 +214,7 @@ describe('JSON Schema and the shared parts', () => {
         customer: { role: 'property', required: false, nullable: false, description: undefined, type: { fields: { name: { role: 'property', required: true, nullable: false, description: undefined, type: { builtin: 'string' } }, address: { role: 'property', required: false, nullable: false, description: undefined, type: { uses: 'Address' } } } } } } },
       Refund: expect.anything(), Address: expect.anything(),
     });
-    expect(codes(a.conversion)).toEqual(['lost remark', 'lost type-description']);
+    expect(codes(a.conversion)).toEqual(['lost remark']);
     expect(a.conversion.result!.flatMap(d => d.constraints ?? [])).toEqual([{ kind: 'maxLength', value: 20 }, { kind: 'enum', value: ['PL', 'DE', 'NO'] }]);
     expect(a.choices.map(c => c.label)).toEqual(['Order', 'Refund']);
   });

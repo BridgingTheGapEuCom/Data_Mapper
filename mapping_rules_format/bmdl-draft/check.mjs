@@ -36,12 +36,15 @@ if (testing) {
     if (severity !== 'error') assert(!got.some(f => f.severity === 'error'), `${pattern}: unexpected ${JSON.stringify(got)}`);
     console.log(`ok  ${severity} ${rule}: ${pattern.source}`);
   };
-  const clean = (what, edit) => { assert.deepEqual(run(edit), []); console.log(`ok  nothing reported: ${what}`); };
+  // The status of the source is any text, and the target allows four. Such findings are true, so the examples have them, too.
+  const unsaid = f => f.severity === 'info' && /: the source does not say /.test(f.message);
+  const clean = (what, edit) => { assert.deepEqual(run(edit).filter(f => !unsaid(f)), []); console.log(`ok  nothing reported: ${what}`); };
   const weight = { from: 'item', path: ['el_s_weight'] }, currency = ['el_t_currency'];
   const when = (v, literal) => ({ if: { equals: [weight, { literal: v }] }, then: [{ transform: { literal, target: currency } }] });
   const customer = m => m.operations[2].forEach.operations;
 
   clean('the draft itself', () => {});
+  assert.deepEqual(run(() => {}).map(f => f.message.split(':')[0]), ['op_order_status']);
   clean('renamed source field', d => { elem(d, 'el_s_first_name').name = 'givenName'; });
   clean('comparison with an empty string', (d, i, m) => { customer(m)[6].forEach.operations[4].if.notEquals[1].literal = ''; });
   // A new eShop version without paymentDue.
@@ -80,8 +83,8 @@ if (testing) {
   expect('warning', 'reference', /cannot be used: the path must be relative and use "\/": \/a\.source\.json/, linked(links, '/a.source.json'));
   expect('warning', 'reference', /links\.source\.json is not a file with links/, linked([]));
   expect('warning', 'reference', /has the version 0\.3, which is not known here/, linked({ ...links, sourceVersion: '0.3' }));
-  clean('links of an import with a known reading', linked({ ...links, sourceVersion: '0.2', import: { reading: 3 } }));
-  for (const reading of [undefined, 0, 5, '3']) expect('warning', 'reference', /was made by another version of the import, which is not known here/, linked({ ...links, sourceVersion: '0.2', import: { reading } }));
+  clean('links of an import with a known reading', linked({ ...links, sourceVersion: '0.2', import: { reading: 5 } }));
+  for (const reading of [undefined, 0, 6, '3']) expect('warning', 'reference', /was made by another version of the import, which is not known here/, linked({ ...links, sourceVersion: '0.2', import: { reading } }));
   expect('warning', 'reference', /is for udm_other 0\.1, not for udm_eshop_batch 0\.1/, linked({ ...links, document: 'udm_other' }));
   expect('warning', 'reference', /links\.source\.json is not complete/, linked({ ...links, imported: undefined }));
   expect('warning', 'reference', /is about other files than the originals/, linked({ ...links, files: [] }));
@@ -144,7 +147,7 @@ if (testing) {
   const carrier = m => customer(m)[6].forEach.operations[5].forEach.operations[1];
   const accept = (check, reason) => (d, i, m) => { elem(d, 'el_s_carrier').required = false; carrier(m).accepted = [{ check, reason }]; };
   expect('accepted', 'compatibility', /optional source.*: eShop always sends it/, accept('optionalToRequired', 'eShop always sends it'));
-  assert.equal(run(accept('optionalToRequired', 'x')).length, 1); console.log('ok  an accepted warning is not also reported as a warning');
+  assert.equal(run(accept('optionalToRequired', 'x')).filter(f => !unsaid(f)).length, 1); console.log('ok  an accepted warning is not also reported as a warning');
   expect('warning', 'compatibility', /optional source, required target/, accept('typeMismatch', 'wrong check'));
   expect('warning', 'compatibility', /optional source, required target/, (d, i, m) => { elem(d, 'el_s_carrier').required = false; customer(m)[6].accepted = [{ check: 'optionalToRequired', reason: 'on the enclosing forEach' }]; });
   expect('info', 'compatibility', /no longer applies/, (d, i, m) => { carrier(m).accepted = [{ check: 'optionalToRequired', reason: 'x' }]; });
@@ -187,7 +190,8 @@ if (testing) {
 
   // XML example. Here m is the manifest mapping.
   folder = '../complex_example';
-  const shape = run(() => {}).map(f => `${f.severity} ${f.message.split(':')[0]}`).sort();
+  const shaped = test => run(() => {}).filter(test).map(f => `${f.severity} ${f.message.split(':')[0]}`).sort(), shape = shaped(f => !unsaid(f));
+  assert.deepEqual(shaped(unsaid), ['pick_lines', 'pick_quantity_kit', 'service_level', 'shipments', 'warehouses'].map(x => `info op_${x}`));
   assert.deepEqual(shape, ['carrier_scac', 'declared_value', 'handling_flags', 'manifest_id', 'shipment_id'].map(x => `info op_${x}`));
   console.log('ok  complex example reports only the values described in words');
   const manifest = d => d.bmdl.mappings[0], [picks, shipments] = [0, 1].map(n => d => manifest(d).let[n]);
@@ -196,9 +200,9 @@ if (testing) {
   // What the checker does not know is said, never left out in silence.
   const customerOf = d => every(d).flatMap(u => u.definitions).find(x => x.type.object);
   expect('info', 'syntax', /object: "additional" is not known here/, d => { customerOf(d).type.object.additional = {}; });
-  expect('info', 'syntax', /"deprecated" is not known here/, d => { customerOf(d).type.object.elements[0].deprecated = true; });
+  expect('info', 'syntax', /"since" is not known here/, d => { customerOf(d).type.object.elements[0].since = true; });
   expect('info', 'syntax', /the limit "multipleOf" is not known here/, d => { customerOf(d).constraints = [{ kind: 'multipleOf', value: 2 }]; });
-  expect('info', 'syntax', /list: "uniqueItems" is not known here/, d => { every(d).flatMap(u => u.definitions).find(x => x.type.array).type.array.uniqueItems = true; });
+  expect('info', 'syntax', /list: "contains" is not known here/, d => { every(d).flatMap(u => u.definitions).find(x => x.type.array).type.array.contains = true; });
   expect('warning', 'syntax', /version 0.3 of UDM, and only 0.1 and 0.2 are known/, d => { every(d)[0].udmVersion = '0.3'; });
   // Dynamic entries: the fields of an object whose names nobody knows before.
   const entries = (name, value = { builtin: 'string' }, key = { builtin: 'string' }) => ({ id: `el_${name}`, key: { id: `el_${name}_key`, type: key }, value: { id: `el_${name}_value`, type: value, nullable: false } });
@@ -393,7 +397,7 @@ if (testing) {
       elements: [el(`${p}_kind`, true), el(`${p}_card`, true), el(`${p}_iban`, true), el(`${p}_bic`, true), el(`${p}_note`, false)],
       composition: [{ kind: 'oneOf', required: true, options: [[`${p}_card`], [`${p}_iban`, `${p}_bic`]] }],
     } } });
-    const doc = { id: 'udm_small', version: '0.1', definitions: [object('def_a', 'a'), object('def_b', 'b')] };
+    const doc = { udmVersion: '0.2', id: 'udm_small', version: '0.1', definitions: [object('def_a', 'a'), object('def_b', 'b')] };
     const type = d => ({ document: 'udm_small', definition: d });
     const copy = n => ({ id: `op_${n}`, map: { source: { from: 'in', path: [`a_${n}`] }, target: [`b_${n}`] } });
     const text = n => ({ id: `op_${n}`, transform: { literal: 'x', target: [`b_${n}`] } });
@@ -497,8 +501,8 @@ if (testing) {
   gives('null into a field that allows it', ({ b, copy, text }) => { b.elements[0].nullable = true; return [{ id: 'op_kind', transform: { literal: null, target: ['b_kind'] } }, copy('note'), text('card')]; });
   gives('an accepted literal', ({ copy, text }) => [{ id: 'op_kind', accepted: [{ check: 'literalValue', reason: 'Billing allows it' }], transform: { literal: null, target: ['b_kind'] } }, copy('note'), text('card')], /^accepted: .*null is not allowed.*: Billing allows it/);
   const fallback = literal => ({ b, copy, text }) => { b.elements[0].type = { builtin: 'string' }; b.limits = [{ kind: 'enum', value: ['A'] }]; return [{ id: 'op_kind', transform: { function: 'default', inputs: { value: { from: 'in', path: ['a_note'] }, fallback: { literal } }, when: ['missing'], target: ['b_kind'] } }, copy('note'), text('card')]; };
-  gives('a fallback outside the allowed values of the target', fallback('B'), bad('"B" is not one of A'));
-  gives('a fallback inside them', fallback('A'));
+  gives('a fallback outside the allowed values of the target', fallback('B'), bad('"B" is not one of A'), /^info: .*does not say which values/);
+  gives('a fallback inside them', fallback('A'), /^info: .*does not say which values/);
   const compared = (test, literal, type, constraints) => ({ a, copy, text }) => {
     a.elements[0].type = { builtin: type }; a.limits = constraints;
     return [text('kind'), copy('note'), { id: 'op_if', if: { [test]: [{ from: 'in', path: ['a_kind'] }, { literal }] }, then: [text('card')], else: [text('iban'), text('bic')] }];
@@ -508,6 +512,109 @@ if (testing) {
   gives('comparison with an allowed value', compared('equals', 'BILLING', 'string', addressTypes));
   gives('comparison with a date', compared('lessThan', '2026-12-24', 'dateTime'), /comparison with "2026-12-24", which is not a valid dateTime/);
   gives('comparison with a valid dateTime', compared('lessThan', '2026-12-24T00:00:00Z', 'dateTime'));
+
+  folder = '.';
+  // The small facts of UDM 0.2: they are read, and wrong ones are reported.
+  const facts = (d, more = {}, constraints) => { const u = every(d)[0]; u.udmVersion = '0.2'; Object.assign(elem(d, 'el_s_first_name'), more); if (constraints) u.definitions.push({ id: 'def_t_fact', name: 'Fact', type: { builtin: 'decimal' }, constraints }); return u; };
+  clean('examples and "deprecated" of a field', d => { facts(d, { examples: ['Ann', 5, null], deprecated: false }).definitions[0].description = 'A batch'; });
+  clean('"readOnly", if nobody knows in which message the mapping is used', d => { facts(d, { access: 'readOnly' }); });
+  clean('exact limits of a number', d => { facts(d, {}, [{ kind: 'exclusiveMinimum', value: 0 }, { kind: 'exclusiveMaximum', value: 1000 }, { kind: 'fractionDigits', value: 2 }, { kind: 'totalDigits', value: 5 }]); });
+  clean('a format of any name', d => { facts(d, {}, [{ kind: 'format', value: 'x-acme-number' }]); });
+  for (const [what, edit] of [['"examples" of a field', d => facts(d, { examples: [] })], ['the limit "format"', d => facts(d, {}, [{ kind: 'format', value: 'uuid' }])], ['a description of a definition', d => { const u = facts(d); u.definitions[0].description = 'x'; return u; }]]) expect('warning', 'syntax', new RegExp(`has ${what}, so "udmVersion" has to be 0\\.2`), d => { edit(d).udmVersion = '0.1'; });
+  expect('error', 'syntax', /"deprecated" must be true or false/, d => { facts(d, { deprecated: 'yes' }); });
+  expect('error', 'syntax', /"access" must be "readOnly" or "writeOnly"/, d => { facts(d, { access: 'both' }); });
+  expect('error', 'syntax', /"examples" must be a list of values/, d => { facts(d, { examples: 'Ann' }); });
+  expect('info', 'syntax', /is sensitive and has examples/, d => { facts(d, { sensitive: true, examples: ['Ann'] }); });
+  expect('error', 'syntax', /description is not text/, d => { facts(d).definitions[0].description = 5; });
+  for (const c of [[{ kind: 'exclusiveMinimum', value: 5 }, { kind: 'maximum', value: 5 }], [{ kind: 'minimum', value: 5 }, { kind: 'exclusiveMaximum', value: 5 }], [{ kind: 'exclusiveMinimum', value: 5 }, { kind: 'exclusiveMaximum', value: 4 }]]) expect('error', 'syntax', /allow nothing/, d => { facts(d, {}, c); });
+  expect('error', 'syntax', /fractionDigits must be a whole number, 0 or more/, d => { facts(d, {}, [{ kind: 'fractionDigits', value: 1.5 }]); });
+  expect('error', 'syntax', /totalDigits must be a whole number, 1 or more/, d => { facts(d, {}, [{ kind: 'totalDigits', value: 0 }]); });
+  expect('error', 'syntax', /format must be a text/, d => { facts(d, {}, [{ kind: 'format', value: 5 }]); });
+  expect('warning', 'syntax', /"totalDigits" has no effect on this type/, d => { facts(d, {}, [{ kind: 'totalDigits', value: 3 }]).definitions.at(-1).type = { builtin: 'string' }; });
+
+  // Literals and the exact limits. 0.1 + 0.2 and 19.99 / 0.01 are not exact in a computer, so the digits are counted as they are written.
+  limited(5, 'decimal', [{ kind: 'exclusiveMaximum', value: 5 }], bad('5 is not less than 5'));
+  limited(4.999, 'decimal', [{ kind: 'exclusiveMaximum', value: 5 }]);
+  limited(0, 'decimal', [{ kind: 'exclusiveMinimum', value: 0 }], bad('0 is not more than 0'));
+  for (const v of [19.99, 0.07, 1.1, 1e-2, 1e21, -5.35]) limited(v, 'decimal', [{ kind: 'fractionDigits', value: 2 }]);
+  for (const v of [0.001, 1e-7, 19.999]) limited(v, 'decimal', [{ kind: 'fractionDigits', value: 2 }], bad('has more than 2 digits after the point'));
+  limited(12345.6, 'decimal', [{ kind: 'totalDigits', value: 6 }, { kind: 'fractionDigits', value: 2 }]);
+  limited(1234567, 'decimal', [{ kind: 'totalDigits', value: 6 }], bad('has more than 6 digits'));
+
+  // ---- the limits of the source and of the target ----
+  // "kind" gets a type and limits on both sides. "how" is what is done with it.
+  const between = (what, [st, sc], [tt, tc], patterns, how, more) => gives(`limits: ${what}`, ({ a, b, m, copy, text, ...x }) => {
+    a.elements[0].type = typeof st === 'string' ? { builtin: st } : st; b.elements[0].type = typeof tt === 'string' ? { builtin: tt } : tt;
+    const list = o => Object.entries(o ?? {}).map(([kind, value]) => ({ kind, value }));
+    a.limits = list(sc); b.limits = list(tc); more?.({ a, b, m, ...x });
+    return [{ id: 'op_kind', ...how ? { transform: { ...how, target: ['b_kind'] } } : { map: { source: { from: 'in', path: ['a_kind'] }, target: ['b_kind'] } } }, copy('note'), text('card')];
+  }, ...patterns);
+  const may = text => new RegExp(`^warning: op_kind: b_kind: may not fit: .*${text}.* \\[limits\\]$`), never = text => new RegExp(`^error: op_kind: b_kind: can never fit: .*${text}`), asked = text => new RegExp(`^info: op_kind: b_kind: the source does not say .*${text}`);
+  const S = 'string', D = 'decimal', N = 'integer', value = { from: 'in', path: ['a_kind'] };
+  between('50 characters into 35', [S, { maxLength: 50 }], [S, { maxLength: 35 }], [may('up to 50 characters, and the target allows at most 35')]);
+  between('35 characters into 50', [S, { maxLength: 35 }], [S, { maxLength: 50 }], []);
+  between('no limit into 35', [S], [S, { maxLength: 35 }], [asked('how long it can be')]);
+  between('always too long', [S, { minLength: 40 }], [S, { maxLength: 35 }], [never('40 characters')]);
+  between('always too short', [S, { maxLength: 2 }], [S, { minLength: 3 }], [never('only 2 characters')]);
+  between('some values are not allowed', [S, { enum: ['A', 'B', 'C'] }], [S, { enum: ['A', 'B'] }], [may('it can be "C"')]);
+  between('all values are allowed', [S, { enum: ['A'] }], [S, { enum: ['A', 'B'] }], []);
+  between('no value is allowed', [S, { enum: ['X', 'Y'] }], [S, { enum: ['A', 'B'] }], [never('it can be "X", "Y"')]);
+  between('values that are longer', [S, { enum: ['A', 'LONG'] }], [S, { maxLength: 2 }], [may('"LONG", which is longer than 2')]);
+  between('a value that the source cannot have is not counted', [S, { enum: ['A', 'LONG'], maxLength: 2 }], [S, { maxLength: 2 }], []);
+  between('any text into a list of values', [S], [S, { enum: ['A', 'B'] }], [asked('which values')]);
+  between('no value of the target is possible', [S, { maxLength: 1 }], [S, { enum: ['AB', 'CD'] }], [never('none of the values')]);
+  between('inclusive into exclusive', [D, { minimum: 0 }], [D, { exclusiveMinimum: 0 }], [may('as small as 0, and the target has to be more than 0')]);
+  between('exclusive into inclusive', [D, { exclusiveMinimum: 0 }], [D, { minimum: 0 }], []);
+  between('more than 0 and at least 1 are the same for whole numbers', [N, { exclusiveMinimum: 0 }], [N, { minimum: 1 }], []);
+  between('they are not the same for other numbers', [D, { exclusiveMinimum: 0 }], [D, { minimum: 1 }], [may('almost 0')]);
+  between('ranges that do not meet', [D, { minimum: 10 }], [D, { exclusiveMaximum: 10 }], [never('has to be less than 10')]);
+  between('three digits into two', [D, { fractionDigits: 3 }], [D, { fractionDigits: 2 }], [may('3 digits after the point, and the target allows 2')]);
+  between('a whole number has no digits after the point', [N], [D, { fractionDigits: 2 }], []);
+  between('unknown digits', [D], [D, { fractionDigits: 2 }], [asked('how many digits it has after the point')]);
+  between('totalDigits is not a range', [D, { totalDigits: 8, fractionDigits: 2 }], [D, { totalDigits: 6, fractionDigits: 2 }], [may('8 digits in all, and the target allows 6')]);
+  between('a range and digits after the point give all digits', [D, { minimum: 0, maximum: 999.99, fractionDigits: 2 }], [D, { totalDigits: 5 }], []);
+  between('totalDigits also limits the size', [D, { totalDigits: 3 }], [D, { exclusiveMaximum: 1000 }], []);
+  between('the same pattern', [S, { pattern: '[A-Z]+' }], [S, { pattern: '[A-Z]+' }], []);
+  between('another pattern is not judged', [S, { pattern: '[A-B]+' }], [S, { pattern: '[A-Z]+' }], [asked('if it fits the pattern')]);
+  between('another format is not judged', [S, { format: 'uri' }], [S, { format: 'uuid' }], [asked('has the format "uuid", because the source says "uri"')]);
+  between('two entries into a list with one', [{ array: { items: { builtin: S }, minItems: 2 } }, {}], [{ array: { items: { builtin: S }, maxItems: 1 } }, {}], [never('2 entries')]);
+  between('the same entry twice', [{ array: { items: { builtin: S } } }, {}], [{ array: { items: { builtin: S }, uniqueItems: true } }, {}], [asked('in the list twice')]);
+  between('a list with entries that are too long', [{ array: { items: { ref: { definition: 'def_x1' } } } }, {}], [{ array: { items: { ref: { definition: 'def_x2' } } } }, {}], [may('in the list, it can have')], undefined, ({ doc }) => { doc.definitions.push(...[[1, 40], [2, 30]].map(([n, v]) => ({ id: `def_x${n}`, name: `X${n}`, type: { builtin: S }, constraints: [{ kind: 'minLength', value: v }, ...n === 2 ? [{ kind: 'maxLength', value: v }] : []] }))); });
+  // What a transformation gives is only assumed if it is certain.
+  between('text put together', [S, { maxLength: 30 }], [S, { maxLength: 35 }], [may('up to 36 characters')], { function: 'concat', inputs: { values: [value, { literal: '-SUFF' }, { literal: '!' }] } });
+  between('text put together that fits', [S, { maxLength: 30 }], [S, { maxLength: 35 }], [], { function: 'concat', inputs: { values: [value, { literal: '-SUF' }] } });
+  between('text put together from something without a limit', [S], [S, { maxLength: 35 }], [asked('how long')], { function: 'concat', inputs: { values: [value, { literal: '-SUFFIX' }] } });
+  between('a whole number as text', [N, { minimum: 0, maximum: 99999 }], [S, { maxLength: 4 }], [may('up to 5 characters')], { function: 'toString', inputs: { value } });
+  between('a product', [D, { minimum: 0, maximum: 1.1, fractionDigits: 1 }], [D, { maximum: 0.11, fractionDigits: 2 }], [], { function: 'multiply', inputs: { values: [value, { literal: 0.1 }] } });
+  between('a product with too many digits', [D, { fractionDigits: 2 }], [D, { fractionDigits: 2 }], [may('4 digits after the point')], { function: 'multiply', inputs: { values: [value, { literal: 0.19 }] } });
+  // Calculated with the digits as they are written, also below zero and at the ends.
+  between('below zero, the same end', [D, { exclusiveMinimum: -5.1 }], [D, { minimum: -5.1 }], []);
+  between('below zero, one end is not allowed', [D, { minimum: -5.1 }], [D, { exclusiveMinimum: -5.1 }], [may('')]);
+  between('zero is below "more than 0"', [D, { minimum: 0, maximum: 0 }], [D, { exclusiveMinimum: 0 }], [never('')]);
+  between('large numbers', [D, { maximum: 1e21 }], [D, { maximum: 999999999999999 }], [may('')]);
+  between('a lookup is not known', [S, { maxLength: 50 }], [S, { maxLength: 35 }], [/custom function "acme"/, /not checked, type unknown/], { function: 'acme', inputs: { value } });
+  between('words are not known', [S, { maxLength: 50 }], [S, { maxLength: 35 }], [/not checked, type unknown/], { instruction: 'Cut it.', inputs: { value } });
+  gives('limits: an accepted warning', ({ a, b, copy, text }) => { a.limits = [{ kind: 'maxLength', value: 50 }]; b.limits = [{ kind: 'maxLength', value: 35 }]; return [{ ...copy('kind'), accepted: [{ check: 'limits', reason: 'Codes have 8 characters' }] }, copy('note'), text('card')]; }, /^accepted: .*up to 50 characters.*: Codes have 8 characters/);
+
+  // "readOnly" and "writeOnly" depend on the message. Without an integration, nobody knows which one it is.
+  const needed = (id, access) => d => { Object.assign(elem(d, id), { access }); every(d).find(u => u.definitions.some(x => x.type.object?.elements.some(e => e.id === id))).udmVersion = '0.2'; };
+  clean('"readOnly" in the target, without an integration', needed('el_t_currency', 'readOnly'));
+  expect('info', 'compatibility', /^op_currency: el_t_currency: is deprecated/, d => { facts(d); elem(d, 'el_t_currency').deprecated = true; every(d)[1].udmVersion = '0.2'; });
+  // The billing request is filled from the customer of another request.
+  folder = 'customer-integration';
+  const street = 'el_billing_street', read = 'el_s_customer_addresses_street', requests = d => d.integration.systems.flatMap(s => s.interfaces ?? []);
+  const kindOf = (d, id, kind) => { requests(d).find(i => i.id === id).messages[0].kind = kind; };
+  expect('warning', 'compatibility', /^op_street: el_billing_street: is only for responses \("readOnly"\), and this is a request \[access\]/, needed(street, 'readOnly'));
+  expect('warning', 'compatibility', /^op_street: reads billingAddress\/el_s_customer_addresses_street, which is only for responses \("readOnly"\), and "billingAddress" is from a request \[access\]/, needed(read, 'readOnly'));
+  for (const [what, id, access] of [['"writeOnly" in a request', street, 'writeOnly'], ['"writeOnly" from a request', read, 'writeOnly']]) { assert(!run(needed(id, access)).some(f => /writeOnly/.test(f.message)), what); console.log(`ok  nothing reported: ${what}`); }
+  assert(run(d => { needed(street, 'writeOnly')(d); kindOf(d, 'if_billing', 'response'); }).some(f => /is only for requests \("writeOnly"\), and this is a response \[access\]/.test(f.message)));
+  assert(!run(d => { needed(street, 'readOnly')(d); requests(d).find(i => i.id === 'if_billing').messages[0].kind = 'other'; }).some(f => /readOnly/.test(f.message)));
+  console.log('ok  the same field in a response, and in a message of an unknown kind');
+  // A required field that only responses have is not expected in a request.
+  const missing = run(needed('el_billing_firstname', 'readOnly')).filter(f => f.message.includes('el_billing_firstname'));
+  assert.deepEqual(missing.map(f => `${f.severity} ${f.message.split(': ')[1]}`), ['info el_billing_firstname is required, but only for responses, so it is not expected here']);
+  console.log('ok  a required field that only responses have is not missing in a request');
+  folder = '.';
 
   // Values described in words that fill an object, and the progress counts.
   const customerObject = how => ({ b, doc, copy, text }) => {

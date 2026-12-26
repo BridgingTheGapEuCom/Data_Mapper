@@ -1,4 +1,4 @@
-import { inexactly } from './read';
+import { inexactly } from './limits';
 
 // The types that XSD brings along, and what they are in UDM.
 

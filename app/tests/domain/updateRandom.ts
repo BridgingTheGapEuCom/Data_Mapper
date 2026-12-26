@@ -17,7 +17,7 @@ const has = (m: unknown, name: string): boolean => Array.isArray(m) ? m.some(x =
 /** One change in UDM, or nothing if this schema has no place for it. */
 function change(u: Udm, r: Random): Made | undefined {
   const objects = u.all.filter(d => 'object' in d.type), all = objects.flatMap(d => u.object(d).elements.map(e => ({ d, e }))), anonymous = (e: Element) => 'ref' in e.type ? u.all.find(d => d.id === (e.type as { ref: { definition: string } }).ref.definition && !d.name) : undefined;
-  const named = u.all.filter(d => d.name), k = r.below(12);
+  const named = u.all.filter(d => d.name), k = r.below(17);
   // Fields with any name: a message says nothing about them if it only has names that are known.
   const withFree = objects.filter(d => u.free(d));
   if (r.chance(withFree.length ? 0.3 : 0.08)) {
@@ -65,6 +65,11 @@ function change(u: Udm, r: Random): Made | undefined {
     case 8: if (u.object(d).elements.some(x => x.name === 'zz')) return undefined; u.object(d).elements.splice(r.below(all.length), 0, { id: 'el_zz', name: 'zz', role: 'property', required: r.chance(0.3), nullable: r.chance(0.3), type: r.one<Type>([{ builtin: 'string' }, { ref: { definition: r.one(named).id } }]) }); return { what: 'add zz', apart: m => !u.object(d).elements.find(x => x.id === 'el_zz')?.required && !has(m, 'zz') };
     case 9: { const x = r.one(named), old = x.name; if (u.all.some(y => y.name === 'New name')) return undefined; x.name = 'New name'; return { what: `definition ${old}`, apart: () => true }; }
     case 10: { const x = anonymous(e), c = x?.constraints?.[0]; if (!x || !c) return undefined; u.limit2(e, c.kind, undefined); return { what: `no ${c.kind} ${name}`, apart }; }
+    case 11: { const kind = r.one(['exclusiveMinimum', 'exclusiveMaximum']); if (base !== 'decimal') return undefined; const other = kind.replace('exclusiveM', 'm'); if (r.chance(0.5)) u.limit2(e, other, undefined); u.limit2(e, kind, r.one([0, 1, 2.5])); return { what: `${kind} ${name}`, apart }; }
+    case 12: if (base !== 'decimal') return undefined; u.limit2(e, 'fractionDigits', r.one([undefined, 0, 1, 3])); return { what: `digits ${name}`, apart };
+    case 13: { const t = 'array' in e.type ? e.type : anonymous(e)?.type; if (!t || !('array' in t)) return undefined; if (t.array.uniqueItems) delete t.array.uniqueItems; else t.array.uniqueItems = true; return { what: `unique ${name}`, apart }; }
+    case 14: if (base !== 'string') return undefined; u.limit2(e, 'format', r.one([undefined, 'ulid'])); return { what: `format ${name}`, apart: () => true };
+    case 15: { const w = r.below(3); if (w === 0) e.examples = ['one', 2]; else if (w === 1) e.deprecated = !e.deprecated || undefined; else e.access = r.one([undefined, 'readOnly', 'writeOnly']); return { what: `remark ${name}`, apart: () => true }; }
     default: { const x = anonymous(e); if (!x || !('object' in x.type) || u.all.some(y => y.name === 'Moved')) return undefined; x.name = 'Moved'; return { what: `name ${name}`, apart: () => true }; }
   }
 }

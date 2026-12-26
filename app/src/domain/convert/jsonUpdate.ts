@@ -1,9 +1,10 @@
 import type { Definition, Element, Entries, Union } from '../formats';
 import { allParts } from '../project';
 import { leftOf, type Rule } from './versions';
-import { ABOUT, ADDRESS, LISTS, NAMES, RULES, visit, type Draft } from './jsonDrafts';
+import { ABOUT, ADDRESS, LISTS, means, NAMES, RULES, visit, type Draft } from './jsonDrafts';
 import { Clash, type Text, type Written } from './jsonText';
 import { isNull, matches, Reach, shapeOf, spotKey, type Shape, type Spot } from './jsonReach';
+import { digitsOfStep, stepOfDigits } from './limits';
 import { toJson } from './pattern';
 import { isObject, step, steps, valueAt } from './read';
 import type { Owners } from './adapter';
@@ -29,13 +30,17 @@ const TYPES: Record<string, Record<string, unknown>> = {
 const NOT_NULL = ['string', 'number', 'boolean', 'object', 'array'];
 /** The keywords behind a limit of UDM, and those that go with one form of a type. */
 const EXCLUSIVE: Record<string, string> = { minimum: 'exclusiveMinimum', maximum: 'exclusiveMaximum' }, SIZES = ['minLength', 'maxLength', 'minimum', 'maximum', 'minItems', 'maxItems'], LIMIT_KEYS = [...SIZES, ...Object.values(EXCLUSIVE), 'pattern', 'enum', 'const'];
+/** What UDM could not say before reading 5. */
+const NEW_LIMITS = ['exclusiveMinimum', 'exclusiveMaximum', 'fractionDigits', 'totalDigits', 'format'], DIGITS = ['fractionDigits', 'totalDigits'];
+/** Formats that are types in UDM. */
+const AS_TYPE: Record<string, string> = { date: 'date', time: 'time', 'date-time': 'dateTime' };
 const KIND: Record<string, string> = { string: 'string', date: 'string', time: 'string', dateTime: 'string', binary: 'string', integer: 'decimal', decimal: 'decimal', float: 'decimal', boolean: 'boolean' };
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const list = (x: unknown): unknown[] => Array.isArray(x) ? x : [], own = (o: unknown, k: string) => isObject(o) && Object.hasOwn(o, k);
 const BESIDE = 'The limit stands beside the reference. If the result is imported again, the field gets a type of its own with all of the limits.';
 const SEVERAL = 'The original has several different rules for fields with any name, and UDM only knows what they have in common';
 /** Everything about the name or the value of an entry. */
-const said = (all: Map<string, Definition>, { type, ...e }: { type: Definition['type']; nullable?: boolean; description?: string }) => { const s = shapeOf(all, type); return JSON.stringify([e.nullable, e.description, s.form, s.builtin, s.ref, s.object?.id, s.items, [...s.limits].sort()]); };
+const said = (all: Map<string, Definition>, { type, ...e }: { type: Definition['type']; nullable?: boolean; description?: string }) => { const s = shapeOf(all, type); return JSON.stringify([e.nullable, e.description, s.form, s.builtin, s.ref, s.object?.id, s.items, [...s.limits].sort(), s.unique, s.words?.text]); };
 /** The rules for fields that have no name of their own. */
 const ANY_NAME = ['additionalProperties', 'unevaluatedProperties', 'patternProperties'];
 const short = (v: unknown) => { const t = JSON.stringify(v) ?? ''; return t.length > 60 ? `${t.slice(0, 60)}…` : t; };
@@ -75,6 +80,7 @@ export function nearest(touched: { at: At; ids: string[] }[], { file, pointer }:
 export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[] }
 interface Input { sources: Sources; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** How the original was read. */ reading: number; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
 
+const AMOUNTS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'], TOTAL = 'JSON Schema cannot say how many digits a number has in all', TOO_SMALL = 'A step for so many digits after the point is too small for a number here';
 export class Planner {
   private readonly reasons = new Map<string, Reason[]>();
   private readonly notes = new Map<string, Set<string>>();
@@ -147,12 +153,15 @@ export class Planner {
       if (this.reach.value({ file: at.file, pointer: there }) !== undefined && !this.input.now.some(d => d !== now && this.input.links[d.id]?.some(l => l.file === at.file && l.pointer === there) && d.name !== this.before.get(d.id)?.name)) conflict(`The original has another definition called "${now.name}"`, { file: at.file, pointer: there });
       this.renamed.push({ ...at, name: now.name! });
     });
+    if (was.description !== now.description) this.attempt(now.id, () => { this.since('descriptions of definitions'); this.remark(now.id, 'description', now.description); });
     this.value(now.id, shapeOf(this.before, undefined, was), shapeOf(this.after, undefined, now), now.id);
   }
+  /** A schema is always read in the way that made it. So what that way does not know would not come back. */
+  private since(what: string) { if (this.input.reading < 5) unsupported(`This schema was imported before ${what} were known, so its original is still read in the old way. They cannot be written into it`); }
   private add(d: Definition) {
     const { main } = this.input.sources, root = this.reach.value({ file: main, pointer: '' });
     for (const k of LISTS) if (isObject(root) && own(root[k], d.name!)) conflict(`The original has another definition called "${d.name}", which was not imported`, { file: main, pointer: `/${k}${step(d.name!)}` });
-    this.fresh.push({ definition: d, value: this.make(shapeOf(this.after, undefined, d), { file: main, pointer: this.list() }, false) });
+    this.fresh.push({ definition: d, value: { ...this.make(shapeOf(this.after, undefined, d), { file: main, pointer: this.list() }, false), ...d.description !== undefined && (this.since('descriptions of definitions'), { description: d.description }) } });
   }
   /** Where the main file has its definitions. */
   private list() { const root = this.reach.value({ file: this.input.sources.main, pointer: '' }); return `/${LISTS.find(k => isObject(root) && isObject(root[k])) ?? (this.reach.draft({ file: this.input.sources.main, pointer: '' }) >= 2019 ? '$defs' : 'definitions')}`; }
@@ -191,8 +200,19 @@ export class Planner {
       const kept = was.form === now.form && was.builtin === now.builtin && was.ref === now.ref;
       if (!kept) this.type(value, was, now, id, isNow);
       // A limit for this use stands beside the reference. The definition does not change.
-      if (kept && now.form === 'ref') { const its = new Set(this.reach.of(now.ref!).filter(s => this.input.owners.get(now.ref!)?.some(o => spotKey(o) === spotKey(s))).map(spotKey)); this.limits(value, was.limits, now.limits, id, now, isNow, this.decided(value).filter(s => '$ref' in this.reach.rules(s) || !its.has(spotKey(s)))); if (now.limits.size) this.note(id, BESIDE); return; }
-      if (kept || (was.form === 'builtin' && now.form === 'builtin')) this.limits(value, was.limits, now.limits, id, now, isNow);
+      if (kept && now.form === 'ref') { const its = new Set(this.reach.of(now.ref!).filter(s => this.input.owners.get(now.ref!)?.some(o => spotKey(o) === spotKey(s))).map(spotKey)); this.limits(value, was.limits, now.limits, id, now, isNow, was, this.decided(value).filter(s => '$ref' in this.reach.rules(s) || !its.has(spotKey(s)))); if (now.limits.size) this.note(id, BESIDE); return; }
+      if (kept || (was.form === 'builtin' && now.form === 'builtin')) this.limits(value, was.limits, now.limits, id, now, isNow, was);
+    });
+    if (was.form === 'list' && now.form === 'list' && was.unique !== now.unique) this.attempt(id, () => {
+      this.since('lists without the same entry twice');
+      const looks = this.decided(value);
+      if (now.unique) { const s = looks.find(s => 'items' in this.reach.rules(s)) ?? this.first(looks); this.put1(this.work(value, s, id), 'uniqueItems', true, ['type', 'items', 'minItems', 'maxItems']); this.taken.push({ at: s, key: 'uniqueItems' }); }
+      else for (const s of looks.filter(s => this.reach.rules(s).uniqueItems === true)) { this.work(value, s, id).drop('uniqueItems'); this.taken.push({ at: s, key: 'uniqueItems' }); }
+    });
+    if (was.words?.text !== now.words?.text && was.form === now.form) this.attempt(id, () => {
+      this.since('descriptions of definitions');
+      if (this.fieldsNow.has(value) && !this.reach.family.has(value)) unsupported('The type of this field has a description, but no name. The original has a place only for the description of the field');
+      this.remark(value, 'description', now.words?.text, this.input.links[(was.words ?? now.words)!.id]);
     });
     if (was.form === 'list' && now.form === 'list') this.value(`${value} item`, shapeOf(this.before, was.items), shapeOf(this.after, now.items), id, now.nulls, was.nulls);
     if (was.form === 'union' && now.form === 'union') this.kinds(value, was.union!, now.union!, id);
@@ -272,9 +292,9 @@ export class Planner {
     const left = types.filter(t => t !== word);
     w.set('type', left.length === 1 ? left[0] : left);
     for (const { key: k } of [...w.entries]) if (Object.hasOwn(ABOUT, k) && ABOUT[k] === KIND[was.builtin!]) {
-      if (was.limits.has(k) || (EXCLUSIVE[k.replace('exclusiveM', 'm')] === k && was.limits.has(k.replace('exclusiveM', 'm')))) { w.drop(k); this.taken.push({ at: spot, key: k }); } else this.takeOut(o.id, w, spot, k, `The original has the rule "${k}", which only makes sense for this kind`);
+      if (this.known(was, k, w.get(k)) || was.limits.has(k) || (EXCLUSIVE[k.replace('exclusiveM', 'm')] === k && was.limits.has(k.replace('exclusiveM', 'm')))) { w.drop(k); this.taken.push({ at: spot, key: k }); } else this.takeOut(o.id, w, spot, k, `The original has the rule "${k}", which only makes sense for this kind`);
     }
-    if (KIND[was.builtin!] === 'string') for (const k of ['format', 'contentEncoding']) if (w.has(k)) { if (TYPES[was.builtin!]?.[k] === w.get(k)) { w.drop(k); this.taken.push({ at: spot, key: k }); } else this.takeOut(o.id, w, spot, k, `The original has "${k}", which only makes sense for this kind`); }
+    if (KIND[was.builtin!] === 'string') for (const k of ['format', 'contentEncoding']) if (w.has(k)) { if (TYPES[was.builtin!]?.[k] === w.get(k) || (k === 'format' && was.limits.get(k) === w.get(k))) { w.drop(k); this.taken.push({ at: spot, key: k }); } else this.takeOut(o.id, w, spot, k, `The original has "${k}", which only makes sense for this kind`); }
   }
   private addKind(value: string, o: Union['options'][number], now: Union, { spot, key }: { spot: Spot; key: 'oneOf' | 'anyOf' | 'type' }) {
     const s = shapeOf(this.after, o.type), w = this.work(value, spot, o.id);
@@ -326,7 +346,7 @@ export class Planner {
     if (choice?.key === 'type' && was.union!.options.some(o => shapeOf(this.before, o.type).form !== 'builtin')) unsupported('The original describes all kinds in one part. Writing this into it is not possible yet', choice.spot);
     if (now.builtin === 'binary' && draft < 7) unsupported('This draft of JSON Schema has nothing for "binary"', looks[0]);
     // The Schema Editor keeps the limits when the type changes.
-    if (now.form === 'builtin') for (const k of now.limits.keys()) if (Object.hasOwn(ABOUT, k) && ABOUT[k] !== KIND[now.builtin!]) conflict(`The limit "${k}" in the schema does not fit the type "${now.builtin}". Take it out there`);
+    if (now.form === 'builtin') for (const k of now.limits.keys()) if (k === 'format' ? !['string', 'decimal'].includes(KIND[now.builtin!]) || TYPES[now.builtin!]?.format !== undefined : DIGITS.includes(k) ? now.builtin !== 'decimal' : Object.hasOwn(ABOUT, k) && ABOUT[k] !== KIND[now.builtin!]) conflict(`The limit "${k}" in the schema does not fit the type "${now.builtin}". Take it out there`);
     this.conditions(value, was.form === 'union');
     const says = looks.filter(s => { const r = this.reach.rules(s); return ['type', '$ref', 'enum', 'const', ...choice && choice.key !== 'type' ? [choice.key] : [], ...Object.keys(ABOUT)].some(k => k in r); });
     if (was.form === 'ref' && now.form === 'ref') {
@@ -349,14 +369,14 @@ export class Planner {
         w.set('type', types.map(t => t === before ? want.type : t));
         const format = w.get('format');
         if (format !== undefined && format === TYPES[was.builtin!]?.format && format !== want.format) { w.drop('format'); this.taken.push({ at: s, key: 'format' }); }
-        if (want.format) { if (w.has('format') && w.get('format') !== want.format) conflict(`The original says that it is a text in the format "${w.get('format')}"`, s); w.set('format', want.format, ['type']); }
-        if (KIND[was.builtin!] !== kind) for (const { key } of [...w.entries]) if (RULES.has(key) && Object.hasOwn(ABOUT, key) && ABOUT[key] === KIND[was.builtin!] && !LIMIT_KEYS.includes(key)) this.takeOut(id, w, s, key, `The original has the rule "${key}", which only makes sense for the old type`);
+        if (want.format) { if (w.has('format') && w.get('format') !== want.format && w.get('format') !== was.limits.get('format')) conflict(`The original says that it is a text in the format "${w.get('format')}"`, s); w.set('format', want.format, ['type']); }
+        if (KIND[was.builtin!] !== kind) for (const { key } of [...w.entries]) if (RULES.has(key) && Object.hasOwn(ABOUT, key) && ABOUT[key] === KIND[was.builtin!] && !this.known(was, key, w.get(key))) this.takeOut(id, w, s, key, `The original has the rule "${key}", which only makes sense for the old type`);
         typed = true;
         continue;
       }
       if (simple) {
         const format = w.get('format'), mapped = format !== undefined && format === TYPES[was.builtin!]?.format;
-        if (mapped) { if (want.format) w.set('format', want.format); else w.drop('format'); this.taken.push({ at: s, key: 'format' }); } else if (format !== undefined && (want.format || kind !== 'string')) this.takeOut(id, w, s, 'format', `The original says that it is a text in the format "${format}"`);
+        if (mapped) { if (want.format) w.set('format', want.format); else w.drop('format'); this.taken.push({ at: s, key: 'format' }); } else if (format !== undefined && format === was.limits.get('format')) { if (want.format) { w.set('format', want.format); this.taken.push({ at: s, key: 'format' }); } } else if (format !== undefined && (want.format || kind !== 'string')) this.takeOut(id, w, s, 'format', `The original says that it is a text in the format "${format}"`);
         if (w.get('contentEncoding') === 'base64' && was.builtin === 'binary' && !want.contentEncoding) { w.drop('contentEncoding'); this.taken.push({ at: s, key: 'contentEncoding' }); }
         if (types.length || !typed) this.setType(w, want.type as string | undefined, types, hasNull, isNow);
         // What said nothing about its type could also be null.
@@ -365,7 +385,7 @@ export class Planner {
         typed = true;
       } else {
         // Its parts go with the old type. What UDM does not know about them is said.
-        const dynamic = was.object && 'object' in was.object.type && was.object.type.object.entries, parts = choice && choice.key !== 'type' ? [choice.key] : was.form === 'ref' ? ['$ref'] : was.form === 'list' ? ['type', 'items', 'minItems', 'maxItems'] : was.form === 'object' ? ['type', 'properties', 'required', ...dynamic ? [...ANY_NAME, 'propertyNames'] : typeof w.get('additionalProperties') === 'boolean' ? ['additionalProperties'] : []] : ['type', ...LIMIT_KEYS, ...w.get('format') !== undefined && w.get('format') === TYPES[was.builtin!]?.format ? ['format'] : [], ...was.builtin === 'binary' ? ['contentEncoding'] : []];
+        const dynamic = was.object && 'object' in was.object.type && was.object.type.object.entries, parts = choice && choice.key !== 'type' ? [choice.key] : was.form === 'ref' ? ['$ref'] : was.form === 'list' ? ['type', 'items', 'minItems', 'maxItems', ...was.unique ? ['uniqueItems'] : []] : was.form === 'object' ? ['type', 'properties', 'required', ...dynamic ? [...ANY_NAME, 'propertyNames'] : typeof w.get('additionalProperties') === 'boolean' ? ['additionalProperties'] : []] : ['type', ...LIMIT_KEYS, ...['format', 'multipleOf'].filter(k => this.known(was, k, w.get(k))), ...w.get('format') !== undefined && w.get('format') === TYPES[was.builtin!]?.format ? ['format'] : [], ...was.builtin === 'binary' ? ['contentEncoding'] : []];
         if (choice && choice.key !== 'type') { const at = { file: s.file, pointer: `${s.pointer}/${choice.key}` }; this.free(at, id, true); this.emptied.push(at); this.note(id, 'All alternatives of the original go with it, and everything else that is said there'); }
         if (was.form === 'list' || was.form === 'object') { this.free({ file: s.file, pointer: `${s.pointer}/${was.form === 'list' ? 'items' : 'properties'}` }, id); for (const k of dynamic ? [...ANY_NAME, 'propertyNames'] : []) if (typeof w.get(k) === 'object') { this.free({ file: s.file, pointer: `${s.pointer}/${k}` }, id, true); this.emptied.push({ file: s.file, pointer: `${s.pointer}/${k}` }); } this.note(id, `Everything that the original says about ${was.form === 'list' ? 'its entries' : 'its fields'} goes with it`); }
         if (this.beside(now)) this.note(id, BESIDE);
@@ -375,10 +395,12 @@ export class Planner {
         this.emptied.push(...['items', 'properties'].filter(k => parts.includes(k)).map(k => ({ file: s.file, pointer: `${s.pointer}/${k}` })));
         if (at === 0) w.entries.unshift(...made.map(([key, v]) => ({ key, value: v }))); else made.reduce((last, [k, v]) => { w.set(k, v, last); return [k]; }, before);
       }
-      for (const { key } of [...w.entries]) if (RULES.has(key) && Object.hasOwn(ABOUT, key) && ABOUT[key] !== kind && kind !== undefined && !(simple && LIMIT_KEYS.includes(key))) this.takeOut(id, w, s, key, `The original has the rule "${key}", which only makes sense for ${{ string: 'a text', decimal: 'a number', object: 'an object', array: 'a list' }[ABOUT[key] as string]}`);
-      if (now.form === 'ref') for (const { key } of [...w.entries]) if (RULES.has(key) && !['$ref', 'anyOf'].includes(key) && !now.limits.has(key)) this.takeOut(id, w, s, key, `The original has the rule "${key}" here, and it would count beside the definition`);
+      for (const { key } of [...w.entries]) if (RULES.has(key) && Object.hasOwn(ABOUT, key) && ABOUT[key] !== kind && kind !== undefined && !(simple && this.known(was, key, w.get(key)))) this.takeOut(id, w, s, key, `The original has the rule "${key}", which only makes sense for ${{ string: 'a text', decimal: 'a number', object: 'an object', array: 'a list' }[ABOUT[key] as string]}`);
+      if (now.form === 'ref') for (const { key } of [...w.entries]) if (RULES.has(key) && !['$ref', 'anyOf'].includes(key) && !now.limits.has(key) && !(key === 'multipleOf' && now.limits.has('fractionDigits'))) this.takeOut(id, w, s, key, `The original has the rule "${key}" here, and it would count beside the definition`);
     }
   }
+  /** A limit of UDM says this keyword of the original, so it is no rule that only the original has. */
+  private known(was: Shape, key: string, v: unknown) { return LIMIT_KEYS.includes(key) || (key === 'multipleOf' && was.limits.has('fractionDigits') && digitsOfStep(v) !== undefined) || (key === 'format' && v !== undefined && was.limits.get('format') === v); }
   /** A rule that only the original has goes only if the architect has decided it. */
   private takeOut(id: string, w: Work, s: At, key: string, why: string) {
     if (this.input.decided?.(id, s, key) !== 'take-out') conflict(why, s, undefined, [{ choice: 'take-out', rule: key, place: { file: s.file, pointer: s.pointer } }]);
@@ -395,12 +417,19 @@ export class Planner {
     w.set('type', !hasNull ? type : others.length ? types.flatMap(t => t === 'null' ? [t] : t === others[0] ? [type] : []) : [type, 'null']);
   }
 
-  private limits(value: string, was: Map<string, unknown>, now: Map<string, unknown>, id: string, shape: Shape, isNow: boolean, places?: Spot[]) {
+  private limits(value: string, was: Map<string, unknown>, now: Map<string, unknown>, id: string, shape: Shape, isNow: boolean, before: Shape, places?: Spot[]) {
+    const base = this.baseOf(shape, this.after), exact = this.input.reading > 4 && base !== 'integer', turned = this.input.reading > 4 && base === 'decimal' && this.baseOf(before, this.before) === 'integer', done = new Set<boolean>();
     for (const kind of new Set([...was.keys(), ...now.keys()])) {
       const v = now.get(kind);
-      if (same(was.get(kind), v)) continue;
+      if (same(was.get(kind), v) && !(turned && AMOUNTS.includes(kind))) continue;
+      if (NEW_LIMITS.includes(kind)) this.since('limits of this kind');
       const looks = places ?? this.decided(value), keys = kind === 'enum' ? ['enum', 'const'] : [kind, ...EXCLUSIVE[kind] ? [EXCLUSIVE[kind]] : []], have = looks.filter(s => keys.some(k => k in this.reach.rules(s)));
-      if (SIZES.includes(kind)) this.size(value, kind, was.get(kind) as number | undefined, v, have, looks, id);
+      if (AMOUNTS.includes(kind) && (exact || (kind.startsWith('ex') && v === undefined))) { const low = /min/i.test(kind); if (!done.has(low)) { done.add(low); this.end(value, low, was, exact ? now : new Map(), looks, id, turned); } }
+      else if (kind.startsWith('ex')) conflict(this.whole(kind, v));
+      else if (kind === 'fractionDigits') this.digits(value, was.get(kind) as number | undefined, v, looks, id, base);
+      else if (kind === 'totalDigits') unsupported(TOTAL);
+      else if (kind === 'format') this.format(value, was.get(kind), v, looks, id, base);
+      else if (SIZES.includes(kind)) this.size(value, kind, was.get(kind) as number | undefined, v, have, looks, id);
       else if (kind === 'pattern') {
         if (have.length > 1) unsupported('The original has several patterns for it', have[0]);
         const s = have[0] ?? this.first(looks), w = this.work(value, s, id), p = v === undefined ? undefined : toJson(String(v), 'json');
@@ -418,6 +447,87 @@ export class Planner {
       } else unsupported(`The limit "${kind}" is not known`);
       for (const s of this.others(value)) if (s.how === 'condition' && keys.some(k => k in this.reach.rules(s))) this.note(id, `A condition in the original also has "${keys.find(k => k in this.reach.rules(s))}" for it. It was not changed.`);
     }
+  }
+  /** What a value is, also behind a reference. */
+  private baseOf(s: Shape, all: Map<string, Definition>) { for (let n = 0; s.form === 'ref' && n < 50; n++) s = shapeOf(all, undefined, all.get(s.ref!)); return s.builtin; }
+  private whole(kind: string, v: unknown) { const low = /min/i.test(kind); return `For a whole number, "${low ? 'more' : 'less'} than ${v as number}" and "at ${low ? 'least' : 'most'} ${low ? Math.floor(v as number) + 1 : Math.ceil(v as number) - 1}" are the same, and the import only knows the second. Use the limit "${low ? 'minimum' : 'maximum'}"`; }
+  /**
+   * One end of a range, for numbers that can have digits after the point. "More than 5" and "at least 5" are two limits
+   * here, as they are in UDM. Draft 4 has one number for both, and a word that says which of them it is.
+   */
+  private end(value: string, low: boolean, was: Map<string, unknown>, now: Map<string, unknown>, looks: Spot[], id: string, turned: boolean) {
+    const plain = low ? 'minimum' : 'maximum', open = EXCLUSIVE[plain], kinds = [plain, open], states = looks.map(s => {
+      const r = this.reach.rules(s), one = this.reach.draft(s) <= 4, get = (k: string) => { const v = !one ? r[k] : (r[open] === true) === (k === open) ? r[plain] : undefined; return typeof v === 'number' ? v : undefined; };
+      const is: Record<string, number | undefined> = { [plain]: get(plain), [open]: get(open) }, then = { ...is };
+      // The rules were read for a whole number. Now they have to say what was read.
+      if (turned) { const all = [is[plain] === undefined ? [] : low ? Math.ceil(is[plain]) : Math.floor(is[plain]), is[open] === undefined ? [] : low ? Math.floor(is[open]) + 1 : Math.ceil(is[open]) - 1].flat(); then[plain] = all.length ? low ? Math.max(...all) : Math.min(...all) : undefined; then[open] = undefined; }
+      return { s, one, is, then };
+    });
+    for (const k of kinds) {
+      const [a, v] = [was.get(k), now.get(k)], have = states.filter(x => x.then[k] !== undefined), other = k === plain ? open : plain;
+      if (same(a, v)) continue;
+      if (v !== undefined && (typeof v !== 'number' || !Number.isFinite(v))) unsupported(`The limit "${k}" is not a number`);
+      if (a !== undefined && !have.length) unsupported('The limit comes from another rule of the original', looks[0]);
+      if (v === undefined) { for (const x of have) x.then[k] = undefined; continue; }
+      if (a === undefined) { (states.find(x => x.is[other] !== undefined && now.get(other) === undefined) ?? states.find(x => x.s === this.first(looks)))!.then[k] = v as number; continue; }
+      // All that are stricter have to give way. If none is, the strictest one becomes stricter.
+      const at = (x: typeof have[number]) => x.then[k]!, stricter = have.filter(x => low ? at(x) > (v as number) : at(x) < (v as number)), exact = have.some(x => at(x) === v), strictest = have.toSorted((x, y) => low ? at(y) - at(x) : at(x) - at(y))[0];
+      for (const x of stricter.length ? stricter : exact ? [] : [strictest]) x.then[k] = v as number;
+    }
+    for (const { s, one, is, then } of states) {
+      if (same(is, then)) continue;
+      const w = this.work(value, s, id), gone = kinds.filter(k => is[k] !== undefined && then[k] === undefined), more = kinds.filter(k => then[k] !== undefined && then[k] !== is[k]), after = ['type', 'format', 'multipleOf', ...low ? [] : ['minimum', 'exclusiveMinimum']];
+      if (one) {
+        if (kinds.every(k => then[k] !== undefined)) unsupported(`This version of JSON Schema has only one number for "${plain}" and "${open}"`, s);
+        const v = then[plain] ?? then[open];
+        if (v === undefined) { w.drop(plain, open); continue; }
+        this.put1(w, plain, v, after);
+        if (then[open] !== undefined) this.put1(w, open, true, [plain]); else w.drop(open);
+      } else if (gone.length === 1 && more.length === 1 && gone[0] !== more[0]) w.rekey(gone[0], more[0], then[more[0]]);
+      else { w.drop(...gone); for (const k of more) this.put1(w, k, then[k], after); }
+    }
+  }
+  /** "Two digits after the point" is a step of 0.01 here, and nothing else is. */
+  private digits(value: string, was: number | undefined, v: unknown, looks: Spot[], id: string, base: string | undefined) {
+    const of = (s: Spot) => digitsOfStep(this.reach.rules(s).multipleOf), have = looks.filter(s => of(s) !== undefined), put = (s: Spot, w = this.work(value, s, id)) => { this.put1(w, 'multipleOf', stepOfDigits(v as number) ?? unsupported(TOO_SMALL), ['type', 'format']); this.taken.push({ at: s, key: 'multipleOf' }); };
+    if (was !== undefined && !have.length) unsupported('The limit comes from another rule of the original', looks[0]);
+    if (v === undefined) { for (const s of have) { this.work(value, s, id).drop('multipleOf'); this.taken.push({ at: s, key: 'multipleOf' }); } return; }
+    if (!Number.isInteger(v) || (v as number) < 0) unsupported('The limit "fractionDigits" is not a whole number');
+    if (base !== 'decimal') conflict('The limit "fractionDigits" has no effect on this type. Take it out there');
+    if (!have.length) { const s = this.first(looks), w = this.work(value, s, id); if (w.has('multipleOf')) this.takeOut(id, w, s, 'multipleOf', `The original has another step for this number: ${short(w.get('multipleOf'))}`); put(s, w); return; }
+    const stricter = have.filter(s => of(s)! < (v as number)), exact = have.some(s => of(s) === v), strictest = have.toSorted((a, b) => of(a)! - of(b)!)[0];
+    for (const s of stricter.length ? stricter : exact ? [] : [strictest]) put(s);
+  }
+  private format(value: string, was: unknown, v: unknown, looks: Spot[], id: string, base: string | undefined) {
+    const have = looks.filter(s => was !== undefined && this.reach.rules(s).format === was), note = (s: Spot) => this.taken.push({ at: s, key: 'format' });
+    if (was !== undefined && !have.length) unsupported('The format comes from another rule of the original', looks[0]);
+    this.goodFormat(v, base);
+    if (looks.some(s => this.reach.together(value, s)) && KIND[base!] !== 'string') unsupported('The original has a list of types here. A format beside it is for the text', looks[0]);
+    for (const s of have) { const w = this.work(value, s, id); if (w.get('format') !== was) continue; if (v === undefined) w.drop('format'); else w.set('format', v); note(s); }
+    if (have.length || v === undefined) return;
+    const s = this.first(looks), w = this.work(value, s, id);
+    if (w.has('format')) this.takeOut(id, w, s, 'format', `The original has another format here: ${short(w.get('format'))}`);
+    this.put1(w, 'format', v, ['type']); note(s);
+  }
+  private goodFormat(v: unknown, base: string | undefined) {
+    if (v === undefined) return;
+    if (typeof v !== 'string' || !v.trim()) unsupported('The format is not a text');
+    if (!['string', 'decimal'].includes(KIND[base!]) || TYPES[base!]?.format !== undefined) conflict(`A format has no place beside the type "${base}". Take the limit out there`);
+    if (KIND[base!] === 'string' && Object.hasOwn(AS_TYPE, v as string)) conflict(`The format "${v as string}" is a type in the schema. Use the type "${AS_TYPE[v as string]}"`);
+  }
+  /** A limit as keywords, for something new. */
+  private words1(k: string, v: unknown, base: string | undefined, draft: Draft, all: Map<string, unknown>): Record<string, unknown> {
+    if (!NEW_LIMITS.includes(k)) return k === 'pattern' ? { pattern: (toJson(String(v), 'json') ?? unsupported(`The pattern "${v}" is not valid`)).text } : { [k]: v };
+    this.since('limits of this kind');
+    if (k === 'totalDigits') return unsupported(TOTAL);
+    if (k === 'format') { this.goodFormat(v, base); return { format: v }; }
+    if (k === 'fractionDigits') { if (base !== 'decimal' || !Number.isInteger(v)) conflict('The limit "fractionDigits" has no effect on this type. Take it out there'); return { multipleOf: stepOfDigits(v as number) ?? unsupported(TOO_SMALL) }; }
+    if (base === 'integer') conflict(this.whole(k, v));
+    if (KIND[base!] !== 'decimal') unsupported(`The limit "${k}" does not fit the type`);
+    const plain = k.replace('exclusiveM', 'm');
+    if (draft > 4) return { [k]: v };
+    if (all.has(plain)) unsupported(`This version of JSON Schema has only one number for "${plain}" and "${k}"`);
+    return { [plain]: v, [k]: true };
   }
   /** In the older drafts, nothing beside a reference counts. So both stand in "allOf". */
   private put1(w: Work, key: string, v: unknown, after: string[]) {
@@ -481,7 +591,7 @@ export class Planner {
       const at = { file: s.file, pointer: `${s.pointer}/${key}/${i}` };
       this.free(at, id, true);
       this.emptied.push(at);
-      if (Object.keys(o as object).some(k => !['type', 'const', 'enum'].includes(k))) this.note(id, `The alternative for null goes, with everything that it says: ${short(o)}`);
+      if (Object.keys(o as object).some(k => !['type', 'const', 'enum'].includes(k))) this.note(id, `The alternative for null goes, with everything that it says: ${short(Object.fromEntries(Object.entries(o as object).filter(([k]) => !/^examples?$/.test(k))))}`);
     });
   }
 
@@ -513,6 +623,7 @@ export class Planner {
         if (s.form === 'builtin' && kind && is !== 'null' && (is !== kind || (s.builtin === 'integer' && !Number.isInteger(v)))) conflict(`The default ${JSON.stringify(v)} does not fit the type "${s.builtin}"`);
       });
       for (const key of ['description', 'default'] as const) if (!same(x[key], e[key])) this.attempt(e.id, () => this.remark(e.id, key, e[key]));
+      for (const key of ['examples', 'deprecated', 'access'] as const) if (!same(x[key] || undefined, e[key] || undefined)) this.attempt(e.id, () => this.fact(e.id, key, e));
     }
     this.dynamicEntries(value, a, b, spots);
   }
@@ -751,15 +862,31 @@ export class Planner {
     }
     const edit = w.map('properties'), previous = edit.add.findLast(x => before.some(p => p.name === x.key)), near = before.at(-1);
     if (this.beside(shapeOf(this.after, e.type))) this.note(e.id, BESIDE);
-    const made = this.make(shapeOf(this.after, e.type), { file: s.file, pointer: `${s.pointer}/properties/x` }, e.nullable, true) as Record<string, unknown>, content = { ...made, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default } };
+    const made = this.make(shapeOf(this.after, e.type), { file: s.file, pointer: `${s.pointer}/properties/x` }, e.nullable, true) as Record<string, unknown>, content = { ...made, ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...this.facts(e, this.reach.draft(s)) };
     if (isObject(this.reach.rules(s).properties)) edit.add.push({ key: e.name, value: content, after: previous && near?.name === previous.key ? previous.key : prior?.was });
     else w.set('properties', { ...w.get('properties') as object, [e.name]: content }, [...ADDRESS, 'title', 'description', 'type']);
     if (e.required) this.require2(w, e.name);
   }
   private require2(w: Work, name: string) { if (!list(w.get('required')).includes(name)) w.set('required', [...list(w.get('required')), name], ['type', 'properties']); }
 
-  private remark(value: string, key: 'description' | 'default', v: unknown) {
-    const places = this.input.links[value] ?? [], looks = this.looks(value), have = (key === 'default' ? looks : looks.filter(l => places.some(p => spotKey(p) === spotKey(l)))).filter(s => key in this.reach.rules(s));
+  /** Examples, and what else is said about a field, as keywords. */
+  private facts(e: Element, draft: Draft): Record<string, unknown> {
+    const out = { ...e.examples?.length && { examples: e.examples }, ...e.deprecated === true && { deprecated: true }, ...e.access !== undefined && { [e.access]: true } };
+    for (const k of Object.keys(out)) { this.since('examples and "deprecated"'); if (!['examples', 'deprecated', 'readOnly', 'writeOnly'].includes(k)) unsupported(`"${k}" is not known`); if (!means(k, draft)) unsupported(`This draft of JSON Schema has no "${k}"`); }
+    return out;
+  }
+  private fact(value: string, key: 'examples' | 'deprecated' | 'access', e: Element) {
+    const keys = key === 'access' ? ['readOnly', 'writeOnly'] : [key], places = this.input.links[value] ?? [], mine = this.looks(value).filter(l => places.some(p => spotKey(p) === spotKey(l))), have = mine.filter(s => keys.some(k => k in this.reach.rules(s))), s = have[0] ?? mine[0] ?? places[0] ?? unsupported('It is not known where the original describes it');
+    this.since('examples and "deprecated"');
+    const all = this.facts({ ...e, examples: undefined, deprecated: undefined, access: undefined, [key]: e[key] }, this.reach.draft(s));
+    for (const p of [s, ...have.slice(1)]) {
+      const w = this.work(value, p, value), [[k, v] = []] = p === s ? Object.entries(all) : [], old = keys.find(x => w.has(x));
+      if (k === undefined) w.drop(...keys); else if (old !== undefined && old !== k) w.rekey(old, k, v); else w.set(k, v, [...w.entries.map(e => e.key)]);
+      for (const key of keys) this.taken.push({ at: p, key });
+    }
+  }
+  private remark(value: string, key: 'description' | 'default', v: unknown, places = this.input.links[value] ?? []) {
+    const looks = this.looks(value), have = (key === 'default' ? looks : looks.filter(l => places.some(p => spotKey(p) === spotKey(l)))).filter(s => key in this.reach.rules(s));
     if (v === undefined) { for (const s of have) this.work(value, s, value).drop(key); return; }
     const s = have[0] ?? looks.find(l => places.some(p => spotKey(p) === spotKey(l))) ?? places[0] ?? unsupported('It is not known where the original describes it');
     this.work(value, s, value).set(key, v, key === 'description' ? ['title'] : []);
@@ -792,7 +919,7 @@ export class Planner {
     if (depth > 50) unsupported('It contains itself, and has no name');
     const draft: Draft = this.reach.draft(from), done = (o: Record<string, unknown>) => orNull ? { ...o, ...'type' in o && { type: [o.type, 'null'].flat() }, ...Array.isArray(o.enum) && !o.enum.includes(null) && { enum: [...o.enum, null] } } : o;
     if (s.form === 'ref') {
-      const $ref = this.address(from, s.ref!), all = Object.fromEntries([...s.limits].map(([k, v]) => [k, k === 'pattern' ? (toJson(String(v), 'json') ?? unsupported(`The pattern "${v}" is not valid`)).text : k === 'enum' && orNull ? [...list(v).filter(x => x !== null), null] : v]));
+      const $ref = this.address(from, s.ref!), all = Object.fromEntries([...s.limits].flatMap(([k, v]) => k === 'enum' && orNull ? [[k, [...list(v).filter(x => x !== null), null]]] : Object.entries(this.words1(k, v, this.baseOf(s, this.after), draft, s.limits))));
       return { ...orNull ? { anyOf: [{ $ref }, { type: 'null' }] } : s.limits.size && draft <= 7 ? { allOf: [{ $ref }, all] } : { $ref }, ...(orNull || draft > 7) && all };
     }
     if (s.form === 'none') unsupported('It has no type');
@@ -801,12 +928,12 @@ export class Planner {
     if (s.builtin === 'binary' && draft < 7) unsupported('This draft of JSON Schema has nothing for "binary"', from);
     const limits: Record<string, unknown> = {};
     for (const [k, v] of s.limits) {
-      const fits = k === 'enum' ? Array.isArray(v) && v.length > 0 : k === 'pattern' ? KIND[s.builtin ?? ''] === 'string' : ['minItems', 'maxItems'].includes(k) ? s.form === 'list' : SIZES.includes(k) && ABOUT[k] === KIND[s.builtin ?? ''];
+      const fits = k === 'enum' ? Array.isArray(v) && v.length > 0 : k === 'pattern' ? KIND[s.builtin ?? ''] === 'string' : ['minItems', 'maxItems'].includes(k) ? s.form === 'list' : NEW_LIMITS.includes(k) ? s.form === 'builtin' : SIZES.includes(k) && ABOUT[k] === KIND[s.builtin ?? ''];
       if (!fits) unsupported(`The limit "${k}" does not fit the type`);
-      limits[k] = k === 'pattern' ? (toJson(String(v), 'json') ?? unsupported(`The pattern "${v}" is not valid`)).text : v;
+      Object.assign(limits, this.words1(k, v, s.builtin, draft, s.limits));
     }
     if (s.form === 'builtin') { const t = TYPES[s.builtin!] ?? unsupported(`The type "${s.builtin}" is not known`); return done({ ...t, ...s.builtin === 'any' && field && !orNull && !('enum' in limits) && { type: NOT_NULL }, ...limits }); }
-    if (s.form === 'list') return done({ type: 'array', items: this.make(shapeOf(this.after, s.items), from, Boolean(s.nulls), false, depth + 1), ...limits });
+    if (s.form === 'list') { const inner = shapeOf(this.after, s.items); if (s.unique) this.since('lists without the same entry twice'); return done({ type: 'array', items: { ...this.make(inner, from, Boolean(s.nulls), false, depth + 1), ...this.described(inner) }, ...limits, ...s.unique && { uniqueItems: true } }); }
     const o = (s.object!.type as { object: { elements: Element[]; composition?: unknown[]; entries?: Entries } }).object, names = o.elements.map(e => e.name);
     if (o.composition?.length) unsupported('Fields of which only one can be there cannot be written into the original yet');
     if (new Set(names).size < names.length) unsupported('Two of its fields have the same name');
@@ -821,16 +948,17 @@ export class Planner {
     })();
     return done({ type: 'object', properties: Object.fromEntries(o.elements.map(e => {
       if (e.role !== 'property') unsupported(`JSON Schema has no ${e.role}`);
-      return [e.name, { ...this.make(shapeOf(this.after, e.type), from, e.nullable, true, depth + 1), ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default } }];
+      return [e.name, { ...this.make(shapeOf(this.after, e.type), from, e.nullable, true, depth + 1), ...e.description !== undefined && { description: e.description }, ...e.default !== undefined && { default: e.default }, ...this.facts(e, draft) }];
     })), ...o.elements.some(e => e.required) && { required: o.elements.filter(e => e.required).map(e => e.name) }, ...any });
   }
 
+  private described(s: Shape) { if (s.words) this.since('descriptions of definitions'); return s.words && { description: s.words.text }; }
   private makeUnion({ kind, options }: Union, from: At, orNull: boolean, depth: number): Record<string, unknown> {
-    const all = options.map(o => { const s = shapeOf(this.after, o.type), made = this.make(s, from, false, true, depth + 1), called = this.called(s, this.after); return { ...o.name !== called && { title: o.name }, ...made }; });
+    const all = options.map(o => { const s = shapeOf(this.after, o.type), made = this.make(s, from, false, true, depth + 1), called = this.called(s, this.after); return { ...o.name !== called && { title: o.name }, ...made, ...this.described(s) }; });
     if (kind === 'oneOf' || kind === 'anyOf') return { [kind]: [...all, ...orNull ? [{ type: 'null' }] : []] };
     if (kind !== 'types') unsupported(`The kind of choice "${kind}" is not known`);
     const keys = all.flatMap(s => Object.keys(s).filter(k => k !== 'type'));
-    if (all.some(s => typeof (s as Record<string, unknown>).type !== 'string' || 'enum' in s || 'title' in s) || new Set(keys).size < keys.length) unsupported('JSON Schema has one list of types for this, and not all of these kinds can be written into it. Use "exactly one" or "at least one"');
+    if (all.some(s => typeof (s as Record<string, unknown>).type !== 'string' || 'enum' in s || 'title' in s || 'description' in s || ('format' in s && (s as Record<string, unknown>).type !== 'string')) || new Set(keys).size < keys.length) unsupported('JSON Schema has one list of types for this, and not all of these kinds can be written into it. Use "exactly one" or "at least one"');
     return { ...Object.assign({}, ...all) as object, type: [...all.map(s => (s as Record<string, unknown>).type), ...orNull ? ['null'] : []] };
   }
 

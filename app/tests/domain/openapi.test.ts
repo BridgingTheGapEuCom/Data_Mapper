@@ -42,7 +42,7 @@ describe('a whole file, with another one', () => {
       ['GET /orders/{orderId}', 'request: pathParameters=GET /orders/{orderId} path', 'response 200: payload=Order', 'error 404: '],
       ['GET /orders/{orderId}/invoice', 'request: pathParameters=GET /orders/{orderId}/invoice path', 'response 200: '],
     ]);
-    expect(codes(a.conversion)).toEqual(['lost format', 'lost not-offered', 'lost not-offered', 'lost not-offered', 'lost style', 'lost style', 'lost! content']);
+    expect(codes(a.conversion)).toEqual(['lost not-offered', 'lost not-offered', 'lost not-offered', 'lost style', 'lost style', 'lost! content']);
     expect(a.conversion.result!.map(d => d.id)).toContain('def_get_orders_order_id_path');
   });
   test('only what is chosen, and what it uses', async () => {
@@ -76,11 +76,11 @@ describe('what the versions do not have in common', () => {
     ['null as a type', { type: ['string', 'null'] }, { '3.1': ['?: string', []] }],
     ['a limit without the number', { type: 'integer', minimum: 1, exclusiveMinimum: true }, { '3.0': [': integer minimum=2', []], '2.0': [': integer minimum=2', []] }], ['the same as a number', { type: 'integer', exclusiveMinimum: 1 }, { '3.1': [': integer minimum=2', []] }],
     ['float', { type: 'number', format: 'double' }, { '3.0': [': float', []], '2.0': [': float', []], '3.1': [': float', []] }], ['decimal', { type: 'number' }, { '3.0': [': decimal', []] }],
-    ['bytes', { type: 'string', format: 'byte' }, { '3.0': [': binary', []], '2.0': [': binary', []] }], ['date', { type: 'string', format: 'date-time' }, { '3.0': [': dateTime', []] }], ['long', { type: 'integer', format: 'int64' }, { '3.0': [': integer', ['lost format']] }],
+    ['bytes', { type: 'string', format: 'byte' }, { '3.0': [': binary', []], '2.0': [': binary', []] }], ['date', { type: 'string', format: 'date-time' }, { '3.0': [': dateTime', []] }], ['long', { type: 'integer', format: 'int64' }, { '3.0': [': integer format="int64"', []] }],
     ['const', { type: 'string', const: 'a' }, { '3.0': [': string', ['lost other-draft']], '3.1': [': string enum=["a"]', []] }],
     ['alternatives', { oneOf: [obj({ a: {} }), obj({ b: {} })] }, { '3.0': [': {a?: any, b?: any}', ['approximated! oneOf']], '2.0': ['?: any', ['lost other-draft']] }],
-    ['read only', { type: 'string', readOnly: true }, { '3.0': [': string', ['lost! no-readOnly']], '2.0': [': string', ['lost! no-readOnly']] }],
-    ['remarks', { type: 'string', example: 'x', xml: { attribute: true }, externalDocs: { url: 'x' }, 'x-a': 1 }, { '3.0': [': string', ['lost extension', 'lost remark', 'lost remark', 'lost remark']] }],
+    ['read only', { type: 'string', readOnly: true }, { '3.0': [': string', []], '2.0': [': string', []] }],
+    ['remarks', { type: 'string', example: 'x', xml: { attribute: true }, externalDocs: { url: 'x' }, 'x-a': 1 }, { '3.0': [': string', ['lost extension', 'lost remark', 'lost remark']] }],
     ['a rule beside a reference', { $ref: 'T', maxLength: 2 }, { '3.0': [': T', ['lost beside-ref']], '2.0': [': T', ['lost beside-ref']], '3.1': [': string maxLength=2', ['lost copied']] }],
   ])('%s', async (_, schema, want) => {
     for (const [v, [shape, notes]] of Object.entries(want) as [keyof typeof V, [string, string[]]][]) {

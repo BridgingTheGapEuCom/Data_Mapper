@@ -114,6 +114,23 @@ test('the first limit makes an anonymous definition, and taking it away keeps th
   expect(docOf(done(f.setConstraint({ definition: 'def_a' }, 'enum', undefined))).definitions.find(d => d.id === 'def_a')).toEqual({ id: 'def_a', type: { builtin: 'string' } });
 });
 
+test('small facts are written where they belong, need version 0.2, and leave nothing behind', () => {
+  let p = small();
+  const step = (c: (e: SchemaEditor) => Change) => { const e = done(c(editorOf(p, 'small.udm.json'))); p = next(p, e); return docOf(e); };
+  let doc = step(e => e.setField('el_a', 'examples', ['x']));
+  expect([doc.udmVersion, (doc.definitions[0].type as { object: { elements: unknown[] } }).object.elements[0]]).toEqual(['0.2', expect.objectContaining({ examples: ['x'] })]);
+  step(e => e.setField('el_a', 'deprecated', true)); step(e => e.setField('el_a', 'access', 'readOnly')); step(e => e.setDescription('def_c', 'A code'));
+  doc = step(e => e.setConstraint({ definition: 'def_c' }, 'format', 'code'));
+  expect(Object.keys(doc.definitions[2])).toEqual(['id', 'description', 'type', 'constraints']);
+  step(e => e.setList(itemOf(e, 'el_b'), true)); doc = step(e => e.setItems('def_b_list', 'uniqueItems', true));
+  expect(doc.definitions.find(d => d.id === 'def_b_list')!.type).toEqual({ array: { items: { ref: { definition: 'def_b' } }, uniqueItems: true } });
+  expect(checkSchema(p, 'small.udm.json').filter(f => f.severity === 'error')).toEqual([]);
+  // Without all of it, the file is what it was, also its version.
+  step(e => e.setList(itemOf(e, 'el_b'), false)); step(e => e.setConstraint({ definition: 'def_c' }, 'format', undefined)); step(e => e.setDescription('def_c', undefined));
+  for (const k of ['examples', 'deprecated', 'access'] as const) step(e => e.setField('el_a', k, undefined));
+  expect(originalOf('small.udm.json', p)).toBe(smallText);
+});
+
 test('promoting only adds a name', () => {
   const e = editorOf(examples, ORDERS), id = e.model.doc.definitions.find(d => !d.name)!.id, promoted = done(e.setDefinitionName(id, 'Metadata'));
   expect(difference(originalOf(ORDERS), promoted.text)).toEqual({ added: ['"name": "Metadata"'], gone: [] });

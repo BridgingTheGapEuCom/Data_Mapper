@@ -15,7 +15,7 @@ export interface Source {
 }
 
 /** A UDM type, the names inside a row or a group, or null when it is not known. */
-export type ValueType = { builtin: string } | { ref: { definition: string } } | { array: { items: ValueType; nullableItems?: boolean } } | { union: { kind: string; options: { id: string; name: string; type: ValueType }[] } } | { object: { elements: { id: string; type: ValueType }[] } } | { row: Record<string, ValueType> } | null;
+export type ValueType = { builtin: string; /** Limits of a value that a function or a rule makes. */ known?: Record<string, unknown> } | { ref: { definition: string } } | { array: { items: ValueType; nullableItems?: boolean; minItems?: number; maxItems?: number; uniqueItems?: boolean } } | { union: { kind: string; options: { id: string; name: string; type: ValueType }[] } } | { object: { elements: { id: string; type: ValueType }[] } } | { row: Record<string, ValueType> } | null;
 /** "scopes" is what each mapping and each loop can read, by its ID. */
 export type Findings = Finding[] & { progress: Map<string, Partial<Record<State, number>>>; scopes: Map<string, Record<string, ValueType>> };
 export interface FunctionInfo { inputs: Record<string, { type?: string; many?: boolean; optional?: boolean }>; needs?: string[]; options?: string[] }

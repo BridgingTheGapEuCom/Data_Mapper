@@ -213,7 +213,7 @@ describe('changes since the import', async () => {
 describe('what is wrong with the file with the links', async () => {
   const { project } = await add(SETS[0][1]()), p = project!, at = 'schemas/it.source.json', text = p.files.get(at)!.text!, warnings = (q: Project) => checkSchema(q, AT).filter(f => f.severity !== 'info');
   const damaged: [string, string | undefined, RegExp][] = [
-    ['missing', undefined, /missing/], ['no JSON', '{', /missing, or cannot be read/], ['a list', '[]', /missing, or cannot be read/], ['newer', text.replace('"sourceVersion": "0.2"', '"sourceVersion": "0.3"'), /version 0\.3/], ['read in a newer way', text.replace('"reading": 4', '"reading": 5'), /in a way/],
+    ['missing', undefined, /missing/], ['no JSON', '{', /missing, or cannot be read/], ['a list', '[]', /missing, or cannot be read/], ['newer', text.replace('"sourceVersion": "0.2"', '"sourceVersion": "0.3"'), /version 0\.3/], ['read in a newer way', text.replace('"reading": 5', '"reading": 6'), /in a way/],
     ['another schema', text.replace(/"document": "[^"]*"/, '"document": "udm_x"'), /another schema/], ['another file', text.replace('types.yaml', 'other.yaml'), /other files/],
   ];
   test.each(damaged)('%s: a warning and a reason, and the schema works', (_, content, problem) => {

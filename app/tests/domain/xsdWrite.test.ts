@@ -33,7 +33,7 @@ function outline(definitions: Definition[], start: Definition) {
       const d = by.get(x.ref.definition)!;
       if (open.includes(d.id)) return 'again';
       open = [...open, d.id];
-      for (const { kind, value: v } of d.constraints ?? []) { const now = limits[kind] as number; limits[kind] = now === undefined ? v : kind.startsWith('min') ? Math.max(now, v as number) : kind.startsWith('max') ? Math.min(now, v as number) : now; }
+      for (const { kind, value: v } of d.constraints ?? []) { const now = limits[kind] as number; limits[kind] = now === undefined ? v : /min/i.test(kind) ? Math.max(now, v as number) : /max|Digits/.test(kind) ? Math.min(now, v as number) : now; }
       x = d.type;
     }
     if ('array' in x) return { list: visit(at, x.array.items, open), min: x.array.minItems ?? 0, max: x.array.maxItems };
@@ -41,8 +41,10 @@ function outline(definitions: Definition[], start: Definition) {
     if (!('object' in x)) {
       const number = (k: string, round: (n: number) => number) => { if (k in limits && (x as { builtin: string }).builtin === 'integer') limits[k] = round(limits[k] as number); };
       number('minimum', Math.ceil); number('maximum', Math.floor);
+      // Of two limits for the same end, the stricter one counts.
+      for (const [a, b, low] of [['minimum', 'exclusiveMinimum', true], ['maximum', 'exclusiveMaximum', false]] as const) if (a in limits && b in limits) { const [v, w] = [limits[a] as number, limits[b] as number]; delete limits[(low ? w >= v : w <= v) ? a : b]; }
       // Limits say nothing more where the values are listed.
-      if (limits.enum) return { is: x.builtin, enum: (limits.enum as number[]).filter(v => ((x as { builtin: string }).builtin !== 'integer' || Number.isInteger(v)) && !(v < (limits.minimum as number)) && !(v > (limits.maximum as number)) && !(String(v).length < (limits.minLength as number)) && !(String(v).length > (limits.maxLength as number)) && new RegExp(`^(?:${(limits.pattern ?? '[^]*') as string})$`).test(String(v))) };
+      if (limits.enum) return { is: x.builtin, enum: (limits.enum as number[]).filter(v => ((x as { builtin: string }).builtin !== 'integer' || Number.isInteger(v)) && !(v < (limits.minimum as number)) && !(v > (limits.maximum as number)) && !(v <= (limits.exclusiveMinimum as number)) && !(v >= (limits.exclusiveMaximum as number)) && !((String(v).split('.')[1] ?? '').length > (limits.fractionDigits as number)) && !(String(v).replace(/^-?0*|\./g, '').length > (limits.totalDigits as number)) && !(String(v).length < (limits.minLength as number)) && !(String(v).length > (limits.maxLength as number)) && new RegExp(`^(?:${(limits.pattern ?? '[^]*') as string})$`).test(String(v))) };
       return { is: x.builtin, ...Object.fromEntries(Object.entries(limits).filter(([k, v]) => k !== 'minLength' || v)), ...typeof limits.pattern === 'string' && { pattern: toXsd(limits.pattern, undefined)?.text } };
     }
     const { elements, composition = [] } = x.object, name = (id: string) => elements.find(e => e.id === id)!.name, alone = new Set(composition.flatMap(c => c.options.filter(o => o.length === 1).flat()));
@@ -104,6 +106,9 @@ describe('every line of the table', () => {
     ['whole numbers', 'integer', [{ kind: 'minimum', value: 0.5 }, { kind: 'maximum', value: -0 }], 'minInclusive=1', ['approximated rounded', 'lost! contradiction']],
     ['yes or no', 'boolean', [{ kind: 'enum', value: [true] }], 'pattern=true|1', []], ['a date', 'date', [{ kind: 'enum', value: ['2026-02-28', '2026-02-30'] }], 'enumeration=2026-02-28', ['approximated values']],
     ['the length of a date', 'date', [{ kind: 'maxLength', value: 10 }], '', ['lost! length']], ['a limit that does not fit', 'string', [{ kind: 'minimum', value: 1 }, { kind: 'enum', value: [] }, { kind: 'step', value: 1 }], '', ['lost! bad-limit', 'lost! bad-limit', 'lost! unknown-limit']],
+    ['digits and exclusive limits', 'decimal', [{ kind: 'exclusiveMinimum', value: 0 }, { kind: 'exclusiveMaximum', value: 99.5 }, { kind: 'fractionDigits', value: 2 }, { kind: 'totalDigits', value: 4 }], 'minExclusive=0 maxExclusive=99.5 fractionDigits=2 totalDigits=4', []],
+    ['two limits for one end', 'decimal', [{ kind: 'minimum', value: 1 }, { kind: 'exclusiveMinimum', value: 1 }, { kind: 'exclusiveMaximum', value: 9 }, { kind: 'maximum', value: 5 }], 'minExclusive=1 maxInclusive=5', ['lost looser-limit', 'lost looser-limit']],
+    ['more than, for whole numbers', 'integer', [{ kind: 'exclusiveMinimum', value: 0.5 }], 'minExclusive=0', ['approximated rounded']], ['a format', 'string', [{ kind: 'format', value: 'uuid' }], '', ['lost format']],
     ['one that is there twice', 'string', [{ kind: 'maxLength', value: 1 }, { kind: 'maxLength', value: 2 }], 'maxLength=1', ['lost! second-limit']],
   ])('limits: %s', (_, builtin, constraints, facets, notes) => {
     const c = valid(write([{ id: 'v', name: 'V', type: { builtin }, constraints }]));

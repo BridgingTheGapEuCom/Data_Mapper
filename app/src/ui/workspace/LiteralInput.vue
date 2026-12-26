@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // A fixed value of a certain type. What does not fit the type is kept as it was typed; the checker then warns.
 import { ref } from 'vue';
+import { inexactly } from '../../domain/convert/limits';
 
 const { id, builtin, values, nullable } = defineProps<{ id: string; builtin?: string; /** The only values that are allowed. */ values?: unknown[]; nullable?: boolean; label?: string }>();
 const model = defineModel<unknown>({ required: true });
@@ -12,7 +13,7 @@ const all = choices && model.value !== undefined && model.value !== null && !cho
 const hint: Record<string, string> = { date: '2026-12-24', time: '10:30:00', dateTime: '2026-12-24T10:30:00Z' };
 function type(v: string) {
   text.value = v;
-  model.value = !numeric ? v : !v.trim() ? undefined : Number.isFinite(Number(v)) ? Number(v) : v;
+  model.value = !numeric ? v : !v.trim() ? undefined : Number.isFinite(Number(v)) && !inexactly(v.trim(), Number(v)) ? Number(v) : v;
 }
 </script>
 <template>

@@ -16,16 +16,16 @@ export interface Spot { file: string; pointer: string; how: How }
 export const spotKey = (s: { file: string; pointer: string }) => `${s.file}#${s.pointer}`;
 
 /** A type without the definitions that have no name: they are only a way to write it. */
-export interface Shape { form: 'builtin' | 'ref' | 'list' | 'object' | 'union' | 'none'; builtin?: string; ref?: string; items?: Type; /** An entry of the list can be null. */ nulls?: boolean; object?: Definition; union?: Union; limits: Map<string, unknown>; /** The definitions without a name on the way. */ made: string[] }
+export interface Shape { form: 'builtin' | 'ref' | 'list' | 'object' | 'union' | 'none'; builtin?: string; ref?: string; items?: Type; /** An entry of the list can be null. */ nulls?: boolean; /** No entry is there twice. */ unique?: boolean; /** The description of a definition without a name on the way. */ words?: { id: string; text: string }; object?: Definition; union?: Union; limits: Map<string, unknown>; /** The definitions without a name on the way. */ made: string[] }
 export function shapeOf(all: Map<string, Definition>, t: Type | undefined, self?: Definition): Shape {
   const s: Shape = { form: 'none', limits: new Map(), made: [] };
   let d = self, type = self ? self.type : t;
   for (;;) {
     for (const c of d?.constraints ?? []) if (!s.limits.has(c.kind)) s.limits.set(c.kind, c.value);
-    if (d && d !== self) s.made.push(d.id);
+    if (d && d !== self) { s.made.push(d.id); if (d.description !== undefined && !s.words) s.words = { id: d.id, text: d.description }; }
     if (!type) return s;
     if ('builtin' in type) return { ...s, form: 'builtin', builtin: type.builtin };
-    if ('array' in type) { for (const k of ['minItems', 'maxItems'] as const) if (type.array[k] !== undefined) s.limits.set(k, type.array[k]); return { ...s, form: 'list', items: type.array.items, nulls: type.array.nullableItems === true }; }
+    if ('array' in type) { for (const k of ['minItems', 'maxItems'] as const) if (type.array[k] !== undefined) s.limits.set(k, type.array[k]); return { ...s, form: 'list', items: type.array.items, nulls: type.array.nullableItems === true, unique: type.array.uniqueItems === true }; }
     if ('object' in type) return { ...s, form: 'object', object: d };
     if ('union' in type) return { ...s, form: 'union', union: type.union };
     const next = all.get(type.ref.definition);
@@ -45,7 +45,8 @@ export class Reach {
   /** From a value to the one that it is a part of. */
   private readonly around = new Map<string, string>();
   /** From one of several kinds to the value that has them. */
-  private readonly family = new Map<string, string>();
+  /** From a kind to the value that it is one of. */
+  readonly family = new Map<string, string>();
   /** The places that are only for some of the kinds. */
   private readonly kinds = new Map<string, string[]>();
   private root(value: string): string { let v = value; for (let n = 0; this.family.has(v) && n < 50; n++) v = this.family.get(v)!; return v; }

@@ -9,7 +9,7 @@ const S = 'https://json-schema.org/draft/2020-12/schema', T = { type: 'string' }
 type Json = Record<string, any>;
 const start = (): Json => ({ $schema: S, title: 'Call', type: 'object', properties: {
   id: { type: ['string', 'integer', 'null'], maxLength: 9, 'x-kept': 1 },
-  code: { type: ['string', 'integer'], pattern: '^[A-Z]+$', format: 'email' },
+  code: { type: ['string', 'integer'], pattern: '^[A-Z]+$', format: 'email', contentEncoding: 'quoted-printable' },
   params: { oneOf: [{ $ref: '#/$defs/Param', 'x-a': 1 }, { type: 'array', items: { $ref: '#/$defs/Param' }, uniqueItems: true }, { type: 'boolean', 'x-b': 1 }] },
   contact: { anyOf: [{ type: 'string', title: 'Text' }, { type: 'object', properties: { mail: T }, 'x-c': 1 }, { type: 'number' }, { type: 'null' }] },
   either: { anyOf: [{ $ref: '#/$defs/Mail' }, { $ref: '#/$defs/Phone' }] },
@@ -68,7 +68,7 @@ describe('not written, with a reason', () => {
     ['a list of types becomes a choice', u => { union(u, 'id').kind = 'oneOf'; }, /has a list of types here/],
     ['an object in a list of types', u => add(u, 'id', 'Param', u.ref('Param')), /needs more than a type/],
     ['a type that is there already', u => add(u, 'id', 'number', { builtin: 'decimal' }), /has this type already/],
-    ['a rule that only the original has', u => { add(u, 'code', 'boolean', { builtin: 'boolean' }); drop(u, 'code', 'string'); }, /"format", which only makes sense for this kind/],
+    ['a rule that only the original has', u => { add(u, 'code', 'boolean', { builtin: 'boolean' }); drop(u, 'code', 'string'); }, /"contentEncoding", which only makes sense for this kind/],
     ['a second object where exactly one has to fit', u => add(u, 'params', 'Mail', u.ref('Mail')), /A message could fit this one and "Param"/],
   ])('%s', async (_, change, reason) => {
     const a = await run(change);

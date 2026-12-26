@@ -13,8 +13,8 @@ import { compareVersions, others, withIds } from './versions';
 
 /** A long text is only a checksum here. It has to be compared, not shown. */
 type Words = string | { sha256: string };
-type WasField = Omit<Element, 'id' | 'required' | 'nullable' | 'description'> & { required?: true; nullable?: true; description?: Words };
-interface WasDefinition { name?: string; type: 'object' | Type; composition?: { kind: string; required: boolean; options: string[][] }[]; constraints?: Definition['constraints'] }
+type WasField = Omit<Element, 'id' | 'required' | 'nullable' | 'description' | 'examples'> & { required?: true; nullable?: true; description?: Words; /** Long ones are only a checksum here, too. */ examples?: unknown[] | { sha256: string } };
+interface WasDefinition { name?: string; description?: Words; type: 'object' | Type; composition?: { kind: string; required: boolean; options: string[][] }[]; constraints?: Definition['constraints'] }
 interface WasPart { id: string; at: string[]; was: { type: Type; nullable?: true; description?: Words } }
 /** "at" are places in the originals: the number of the file, "#" and a pointer. */
 interface ImportedDefinition { at: string[]; was: WasDefinition; fields?: Record<string, { at: string[]; was: WasField }>; entries?: { id: string; at: string[]; key: WasPart; value: WasPart }; /** The places of the kinds, by their ID. What they are is in the type. */ options?: Record<string, string[]> }
@@ -36,6 +36,9 @@ const VERSIONS = { plain: '0.1', reading: '0.2' };
 const LONG = 200;
 const checksum = (text: string) => sha256(new TextEncoder().encode(text));
 const short = (text: string): Words => text.length > LONG ? { sha256: checksum(text) } : text;
+const few = (all: unknown[]) => { const text = JSON.stringify(all); return text.length > LONG ? { sha256: checksum(text) } : all; };
+/** What stands for a text or for examples that are not known any more. */
+export const UNKNOWN = '…';
 
 /** What was decided for an import, and what it gave. */
 export type Imported = Pick<ImportAnswer, 'links'> & { definitions: Definition[]; import: Companion['import'] };
@@ -47,8 +50,8 @@ export function companionOf(doc: { id: string; version: string }, files: Compani
     const object = 'object' in d.type ? d.type.object : undefined;
     return [d.id, {
       at: places.get(d.id) ?? [],
-      was: { ...d.name !== undefined && { name: d.name }, type: object ? 'object' : d.type, ...object?.composition && { composition: object.composition }, ...d.constraints && { constraints: d.constraints } },
-      ...object && { fields: Object.fromEntries(object.elements.map(({ id, required, nullable, description, ...e }) => [id, { at: places.get(id) ?? [], was: { ...e, ...required && { required }, ...nullable && { nullable }, ...description !== undefined && { description: short(description) } } }])) },
+      was: { ...d.name !== undefined && { name: d.name }, ...d.description !== undefined && { description: short(d.description) }, type: object ? 'object' : d.type, ...object?.composition && { composition: object.composition }, ...d.constraints && { constraints: d.constraints } },
+      ...object && { fields: Object.fromEntries(object.elements.map(({ id, required, nullable, description, examples, ...e }) => [id, { at: places.get(id) ?? [], was: { ...e, ...required && { required }, ...nullable && { nullable }, ...description !== undefined && { description: short(description) }, ...examples && { examples: few(examples) } } }])) },
       ...object?.entries && { entries: { id: object.entries.id, at: places.get(object.entries.id) ?? [], key: part(object.entries.key), value: part(object.entries.value) } },
       ...'union' in d.type && { options: Object.fromEntries(d.type.union.options.map(o => [o.id, places.get(o.id) ?? []])) },
     }];
@@ -68,9 +71,9 @@ const isMap = (x: unknown, ok: (v: Record<string, unknown>) => boolean) => isObj
 const isWords = (x: unknown) => x === undefined || isText(x) || (isObject(x) && isText(x.sha256));
 const isWas = (d: Record<string, unknown>) => {
   const w = d.was as Record<string, unknown>;
-  return (w.name === undefined || isText(w.name)) && (w.type === 'object' || isType(w.type)) && (w.constraints === undefined || isList(w.constraints, c => isObject(c) && isText(c.kind)))
+  return (w.name === undefined || isText(w.name)) && isWords(w.description) && (w.type === 'object' || isType(w.type)) && (w.constraints === undefined || isList(w.constraints, c => isObject(c) && isText(c.kind)))
     && (w.composition === undefined || isList(w.composition, c => isObject(c) && isText(c.kind) && isList(c.options, o => isList(o, isText))))
-    && (d.fields === undefined || isMap(d.fields, f => { const x = f.was as Record<string, unknown>; return isText(x.name) && isText(x.role) && isType(x.type) && isWords(x.description); }))
+    && (d.fields === undefined || isMap(d.fields, f => { const x = f.was as Record<string, unknown>; return isText(x.name) && isText(x.role) && isType(x.type) && isWords(x.description) && (Array.isArray(x.examples) || isWords(x.examples)); }))
     && (d.entries === undefined || (isObject(d.entries) && isText(d.entries.id) && isList(d.entries.at, isText) && [d.entries.key, d.entries.value].every(x => isObject(x) && isText(x.id) && isList(x.at, isText) && isObject(x.was) && isType(x.was.type) && isWords(x.was.description))))
     && (d.options === undefined || (isObject(d.options) && Object.values(d.options).every(o => isList(o, isText))));
 };
@@ -89,12 +92,14 @@ export function readCompanion(value: unknown, doc: UdmDocument): Companion | { p
 }
 
 /** What the import gave, as it was. Texts that are only a checksum are taken from the schema, if they are the same. */
-export function importedState(c: Companion, now: Map<string, Element>): Definition[] {
-  const description = (id: string, d: Words): string => { if (typeof d === 'string') return d; const x = now.get(id)?.description; return typeof x === 'string' && x.length > LONG && checksum(x) === d.sha256 ? x : '…'; };
+export function importedState(c: Companion, now: Map<string, Element>, definitions: Definition[] = []): Definition[] {
+  const own = new Map(definitions.map(d => [d.id, d.description]));
+  const description = (id: string, d: Words): string => { if (typeof d === 'string') return d; const x = now.get(id)?.description ?? own.get(id); return typeof x === 'string' && x.length > LONG && checksum(x) === d.sha256 ? x : UNKNOWN; };
+  const examples = (id: string, e: unknown[] | { sha256: string }): unknown[] => { if (Array.isArray(e)) return e; const x = now.get(id)?.examples; return x && checksum(JSON.stringify(x)) === e.sha256 ? x : [UNKNOWN]; };
   const part = ({ id, was: { description: d, ...e } }: WasPart) => ({ ...e, id, ...d !== undefined && { description: description(id, d) } });
-  return Object.entries(c.imported).map(([id, { was: { type, composition, ...rest }, fields = {}, entries }]) => ({
-    id, ...rest,
-    type: type !== 'object' ? type : { object: { elements: Object.entries(fields).map(([id, { was: { description: d, ...e } }]): Element => ({ required: false, nullable: false, ...e, id, ...d !== undefined && { description: description(id, d) } })), ...composition && { composition }, ...entries && { entries: { id: entries.id, key: part(entries.key), value: { nullable: false, ...part(entries.value) } } as Entries } } },
+  return Object.entries(c.imported).map(([id, { was: { type, composition, description: words, ...rest }, fields = {}, entries }]) => ({
+    id, ...rest, ...words !== undefined && { description: description(id, words) },
+    type: type !== 'object' ? type : { object: { elements: Object.entries(fields).map(([id, { was: { description: d, examples: x, ...e } }]): Element => ({ required: false, nullable: false, ...e, id, ...d !== undefined && { description: description(id, d) }, ...x && { examples: examples(id, x) } })), ...composition && { composition }, ...entries && { entries: { id: entries.id, key: part(entries.key), value: { nullable: false, ...part(entries.value) } } as Entries } } },
   }));
 }
 
@@ -109,7 +114,7 @@ export const placesIn = (c: Companion): Record<string, string[]> => Object.fromE
 export const readingOf = (c: Companion | undefined, doc: UdmDocument): { reading?: number; like?: Definition[] } =>
   c?.import.reading !== undefined ? { reading: c.import.reading } : { like: doc.definitions, ...c && { reading: UNMARKED } };
 export function changesSince(c: Companion, doc: UdmDocument): Change[] {
-  const now = elementsOf(doc.definitions), was = importedState(c, now), before = elementsOf(was), model = new SchemaModel(doc);
+  const now = elementsOf(doc.definitions), was = importedState(c, now, doc.definitions), before = elementsOf(was), model = new SchemaModel(doc);
   const ids = (all: Definition[]) => new Set(idsOf(all)), there = ids(doc.definitions);
   // An ID that is still there is the same thing, whatever it is called. Without one, the same name at the same place is.
   const { different, gone, added, unclear, ids: from } = compareVersions(was, doc.definitions, Object.fromEntries([...ids(was)].filter(id => there.has(id)).map(id => [id, id])));
@@ -119,9 +124,11 @@ export function changesSince(c: Companion, doc: UdmDocument): Change[] {
     if (!x || !y) continue;
     const owner = () => `${model.nameOf(doc.definitions.find(d => allParts(d.type).some(e => e.id === id))!)} / ${elementName(y)}`;
     if (x.description !== undefined && y.description === undefined) { const there = list.find(l => l.id === id); if (there) there.text += '; has no description any more'; else list.push({ id, at: owner(), text: 'has no description any more' }); }
+    if (x.examples?.length && !y.examples?.length) { const there = list.find(l => l.id === id); if (there) there.text += '; has no examples any more'; else list.push({ id, at: owner(), text: 'has no examples any more' }); }
     const own = [...y.sensitive !== undefined ? [y.sensitive ? 'is marked as sensitive' : 'is marked as not sensitive'] : [], ...Object.keys(others(y)).map(k => `has "${k}"`)];
     if (own.length) list.push({ id, at: owner(), text: own.join('; '), own: true });
   }
+  for (const d of doc.definitions) if (d.name && d.description === undefined && was.find(x => x.id === from.get(d.id))?.description !== undefined) { const there = list.find(l => l.id === d.id); if (there) there.text += '; has no description any more'; else list.push({ id: d.id, at: model.nameOf(d), text: 'has no description any more' }); }
   for (const d of doc.definitions) if (from.has(d.id) && Object.keys(others(d)).length) list.push({ id: d.id, at: model.nameOf(d), text: Object.keys(others(d)).map(k => `has "${k}"`).join('; '), own: true });
   return [
     ...list,

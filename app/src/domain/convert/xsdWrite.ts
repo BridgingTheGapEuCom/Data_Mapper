@@ -1,5 +1,6 @@
 import type { Definition, Element, ObjectType, Type, UdmDocument, Union } from '../formats';
 import { elementName, SchemaModel } from '../schema';
+import { boundOf, digitsIn, nothingBetween } from './limits';
 import { inner, languageOf, toJson } from './pattern';
 import { toXsd, xmlText } from './patternXsd';
 import { Blocked, LIMITS, Stop, type Look, type Place, type Report } from './report';
@@ -19,7 +20,7 @@ function print({ tag: name, attrs = {}, kids = [], text }: Tag, out: string[], i
 }
 
 const TYPES: Record<string, string> = { string: 'string', integer: 'integer', decimal: 'decimal', float: 'double', boolean: 'boolean', date: 'date', time: 'time', dateTime: 'dateTime', binary: 'base64Binary', any: 'anyType' };
-const FACETS: Record<string, string> = { minLength: 'minLength', maxLength: 'maxLength', minimum: 'minInclusive', maximum: 'maxInclusive' }, NUMBERS = ['integer', 'decimal', 'float'], TEXTS = ['string', 'binary', 'date', 'time', 'dateTime'];
+const FACETS: Record<string, string> = { minLength: 'minLength', maxLength: 'maxLength', minimum: 'minInclusive', maximum: 'maxInclusive', exclusiveMinimum: 'minExclusive', exclusiveMaximum: 'maxExclusive' }, NUMBERS = ['integer', 'decimal', 'float'], TEXTS = ['string', 'binary', 'date', 'time', 'dateTime'];
 const NAME = /^[\p{L}_][\p{L}\p{Nd}\p{Mn}\p{Mc}._-]*$/u;
 
 /** A number without an exponent, which only "double" can have. */
@@ -44,7 +45,7 @@ function written(v: unknown, type: string): string | undefined {
 }
 
 /** What a value has to be, over all the definitions that it is made from. Only what could be written counts. */
-interface Limits { minLength?: number; maxLength?: number; minimum?: number; maximum?: number; enum?: unknown[]; patterns: string[] }
+interface Limits { minLength?: number; maxLength?: number; minimum?: number; maximum?: number; exclusiveMinimum?: number; exclusiveMaximum?: number; fractionDigits?: number; totalDigits?: number; enum?: unknown[]; patterns: string[] }
 interface Plan { facets: Tag[]; all: Limits; notes: { outcome?: 'approximated' | 'lost'; code: string; text: string; significant: boolean }[] }
 
 export function write(doc: UdmDocument, start: string | undefined, report: Report, namespace = ''): string {
@@ -85,7 +86,8 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   /** If a value fits. Nothing if that is not certain. */
   const fits = (v: unknown, l: Limits): boolean | undefined => {
     const n = v as number, size = typeof v === 'string' ? [...v].length : 0;
-    if ((l.enum && !l.enum.includes(v)) || n < l.minimum! || n > l.maximum! || size < l.minLength! || size > l.maxLength!) return false;
+    if ((l.enum && !l.enum.includes(v)) || n < l.minimum! || n > l.maximum! || n <= l.exclusiveMinimum! || n >= l.exclusiveMaximum! || size < l.minLength! || size > l.maxLength!) return false;
+    if (typeof v === 'number' && ((x = digitsIn(v)) => x && (x.fraction > l.fractionDigits! || x.total > l.totalDigits!))()) return false;
     const each = l.patterns.map(p => {
       const j = language === 'json' ? { text: `^(?:${inner(p) ?? p})$`, differs: false } : toJson(p, language), s = String(v);
       return j && (!j.differs || /^[A-Za-z0-9]*$/.test(s)) ? new RegExp(j.text, 'u').test(s) : undefined;
@@ -99,25 +101,47 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     const { type } = behind(d.type), b = 'builtin' in type ? type.builtin : '', base: Limits = 'ref' in d.type ? planOf(all.get(d.type.ref.definition)!).all : { patterns: [] };
     const p: Plan = { facets: [], all: { ...base, patterns: [...base.patterns] }, notes: [] }, done = new Set<string>();
     let fewer = false;
-    const facet = (name: string, value: string) => p.facets.push(tag(name, { value })), note = (code: string, text: string, significant = true, outcome: 'approximated' | 'lost' = 'lost') => { p.notes.push({ outcome, code, text, significant }); };
+    // For each end of a range, XSD takes only one facet: the one that counts.
+    const ends = new Map<boolean, Tag>();
+    const facet = (name: string, value: string) => { const t = tag(name, { value }); p.facets.push(t); return t; }, note = (code: string, text: string, significant = true, outcome: 'approximated' | 'lost' = 'lost') => { p.notes.push({ outcome, code, text, significant }); };
     // The allowed values come last, because each of them has to fit the other limits.
     for (const { kind, value: v } of (d.constraints ?? []).toSorted((a, b) => Number(a.kind === 'enum') - Number(b.kind === 'enum'))) {
-      const length = kind === 'minLength' || kind === 'maxLength', amount = kind === 'minimum' || kind === 'maximum';
-      if (!length && !amount && kind !== 'enum' && kind !== 'pattern') { note('unknown-limit', `The limit "${kind}" is not known`); continue; }
-      if (!(length ? TEXTS.includes(b) && Number.isInteger(v) && (v as number) >= 0 : amount ? NUMBERS.includes(b) && Number.isFinite(v) : kind === 'enum' ? b && b !== 'any' && Array.isArray(v) : TEXTS.includes(b) && typeof v === 'string')) { note('bad-limit', `The limit "${kind}" does not fit the type`); continue; }
+      const length = kind === 'minLength' || kind === 'maxLength', amount = Object.hasOwn(FACETS, kind) && !length, digit = kind === 'fractionDigits' || kind === 'totalDigits';
+      if (kind === 'format') { note('format', `XSD has no format "${String(v)}"`, false); continue; }
+      if (!length && !amount && !digit && kind !== 'enum' && kind !== 'pattern') { note('unknown-limit', `The limit "${kind}" is not known`); continue; }
+      if (!(length ? TEXTS.includes(b) && Number.isInteger(v) && (v as number) >= 0 : amount ? NUMBERS.includes(b) && Number.isFinite(v) : digit ? (b === 'integer' || b === 'decimal') && Number.isInteger(v) && (v as number) >= (kind === 'totalDigits' ? 1 : 0) : kind === 'enum' ? b && b !== 'any' && Array.isArray(v) : TEXTS.includes(b) && typeof v === 'string')) { note('bad-limit', `The limit "${kind}" does not fit the type`); continue; }
       if (done.has(kind)) { note('second-limit', `The limit "${kind}" is there twice`); continue; }
       done.add(kind);
-      if (length || amount) {
-        if (length && b !== 'string') { note('length', `XSD cannot limit how many characters a "${b}" has`); continue; }
-        const low = kind.startsWith('min'), n = b === 'integer' ? low ? Math.ceil(v as number) : Math.floor(v as number) : v as number, now = p.all[kind], other = p.all[`${low ? 'max' : 'min'}${kind.slice(3)}` as 'minimum'];
+      if (digit) {
+        // In XSD, a number never has more digits after the point than it has in all, and a whole number has none.
+        const n = v as number, now = p.all[kind];
+        if ((kind === 'fractionDigits' && b === 'integer') || (now !== undefined && n >= now)) continue;
+        p.all[kind] = n;
+        if (base.enum) { fewer = true; continue; }
+        facet(kind, String(n));
+      } else if (amount) {
+        const low = /min/i.test(kind), open = kind.startsWith('ex'), whole = b === 'integer', n = !whole ? v as number : low !== open ? Math.ceil(v as number) : Math.floor(v as number), now = boundOf(p.all, low), next = { v: n, open };
         if (n !== v) note('rounded', `The limit ${v as number} becomes ${n}, which is the same for whole numbers`, false, 'approximated');
+        // The type that it is made from already says this, or another limit here.
+        const looser = (k: string) => note('looser-limit', `The limit "${k}" is left out, because another one here is stricter, and XSD takes only one for each end`, false);
+        if (now && ((low ? n < now.v : n > now.v) || (n === now.v && (now.open || !open)))) { if (ends.has(low)) looser(kind); continue; }
+        const other = boundOf(p.all, !low);
+        if (low ? nothingBetween(next, other) : nothingBetween(other, next)) { note('contradiction', `The limit "${kind}" contradicts another one, so nothing would be allowed`); continue; }
+        if (((x = digitsIn(n)) => x && (x.fraction > base.fractionDigits! || x.total > base.totalDigits!))()) { note('limit-digits', `XSD does not allow the limit ${n} here, because it has more digits than the type that this is made from`); continue; }
+        p.all[kind as 'minimum'] = n;
+        // XSD only takes a limit that is itself an allowed value. The ones that are left say the same.
+        if (base.enum) { fewer = true; continue; }
+        const there = ends.get(low);
+        if (there) { p.facets.splice(p.facets.indexOf(there), 1); looser(open ? kind.replace('exclusiveM', 'm') : kind.replace('m', 'exclusiveM')); }
+        ends.set(low, facet(FACETS[kind], b === 'float' ? String(n + 0) : digits(n + 0)));
+      } else if (length) {
+        if (b !== 'string') { note('length', `XSD cannot limit how many characters a "${b}" has`); continue; }
+        const low = kind === 'minLength', n = v as number, now = p.all[kind], other = p.all[low ? 'maxLength' : 'minLength'];
         // The type that it is made from already says this.
         if (now !== undefined && (low ? n <= now : n >= now)) continue;
         if (other !== undefined && (low ? n > other : n < other)) { note('contradiction', `The limit "${kind}" contradicts another one, so nothing would be allowed`); continue; }
         p.all[kind] = n;
-        // XSD only takes a limit that is itself an allowed value. The ones that are left say the same.
-        if (amount && base.enum) { fewer = true; continue; }
-        facet(FACETS[kind], b === 'float' ? String(n + 0) : digits(n + 0));
+        facet(kind, digits(n + 0));
       } else if (kind === 'enum') {
         const all = v as unknown[], good = [...new Set(all.filter(x => written(x, b) !== undefined && fits(x, p.all) !== false))];
         if (good.some(x => fits(x, p.all) === undefined)) { note('values', 'It is not certain that the allowed values fit the pattern, so they are left out'); continue; }
@@ -156,12 +180,16 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   const refTo = (d: Definition) => { wanted.add(d); return `${ns ? 'tns:' : ''}${nameOf(d)}`; };
 
   /** What is said about a definition is said once, however often it is written. */
-  const told = new Set<string>();
+  const told = new Set<string>(), described = new Map<string, Tag>(), wordsWritten = new Set<string>();
+  /** With the description of the definition, which comes first. */
+  const wordsOf = (d: Definition) => { const words = described.get(d.id); if (words) wordsWritten.add(d.id); return words; }, withWords = (d: Definition, t: Tag): Tag => { const words = wordsOf(d); return words ? { ...t, kids: [words, ...t.kids ?? []] } : t; };
   function tell(d: Definition) {
     if (told.has(d.id)) return;
     told.add(d.id);
     const place = placeOf(d), look = report.look(d as unknown as Record<string, unknown>, place);
     look.skip('id', 'constraints'); look.take('type', 'name');
+    const words = about(d, look);
+    if (words) described.set(d.id, words);
     if ('union' in d.type) {
       const { kind, options } = d.type.union;
       if (kindOf(d.type) === 'any') report.note({ outcome: 'lost', code: 'several-kinds', text: `It can be ${options.map(o => o.name).join(' or ')}. XSD has only one content for an element, so here it can be anything.`, significant: true, ...place });
@@ -191,7 +219,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     if (d.name) return { type: refTo(d) };
     tell(d);
     const { facets } = planOf(d);
-    return facets.length ? { inline: tag('simpleType', {}, [restriction(d, inside)]) } : simple(d.type, inside);
+    return facets.length ? { inline: withWords(d, tag('simpleType', {}, [restriction(d, inside)])) } : simple(d.type, inside);
   }
   const restriction = (d: Definition, inside: string[]) => { const base = simple(d.type, inside); return tag('restriction', { base: 'type' in base ? base.type : undefined }, ['inline' in base && base.inline, ...planOf(d).facets]); };
 
@@ -207,7 +235,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     if (d.name) return { type: refTo(d) };
     if (inside.includes(d.id)) throw new Blocked('circle', 'It contains itself, and has no name to refer to');
     tell(d);
-    return 'ref' in d.type ? content(d.type, [...inside, d.id]) : { inline: complex(d, (d.type as { object: ObjectType }).object, inside) };
+    return 'ref' in d.type ? content(d.type, [...inside, d.id]) : { inline: withWords(d, complex(d, (d.type as { object: ObjectType }).object, inside)) };
   }
   /** Definitions that XSD has no type for, so they are written where they are used. */
   function through(t: Type) {
@@ -218,7 +246,8 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   }
   const only = (o: ObjectType, role: string) => o.elements.filter(e => e.role === role), isText = (o: ObjectType) => only(o, 'text').length > 0, isMixed = (o: ObjectType) => isText(o) && o.elements.some(e => e.role !== 'text' && e.role !== 'attribute');
 
-  function typeOf(d: Definition): Tag {
+  const typeOf = (d: Definition): Tag => withWords(d, typeWith(d));
+  function typeWith(d: Definition): Tag {
     const name = nameOf(d);
     if (kindOf(d.type) === 'value') return 'union' in d.type ? { ...(simple(d.type, [d.id]) as { inline: Tag }).inline, attrs: { name } } : tag('simpleType', { name }, [restriction(d, [d.id])]);
     if ('object' in d.type) return { ...complex(d, d.type.object, []), attrs: { name, mixed: isMixed(d.type.object) ? 'true' : undefined } };
@@ -254,6 +283,8 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
         l.skip('id'); l.take('name', 'type', 'required');
         if (e.role === 'property') l.note('role', 'approximated', 'role-property', 'A field that is not for XML becomes an element', true);
         else if (text || attribute || e.role === 'element') l.take('role'); else l.note('role', 'lost', 'role', `The role "${e.role}" is not known. It becomes an element.`, true);
+        for (const k of ['examples', 'deprecated'] as const) l.note(k, 'lost', 'remark', `XSD has no place for "${k}"`, false);
+        l.note('access', 'lost', 'access', `XSD cannot say that a field is ${e.access === 'writeOnly' ? 'only for requests' : 'only for responses'}`, true);
         if (e.sensitive === true) l.note('sensitive', 'lost', 'sensitive', 'XSD cannot say that a field is sensitive', true);
         else l.note('sensitive', 'lost', 'not-sensitive', 'XSD cannot say that a field is not sensitive', false);
         const key = text ? 'text' : `${attribute ? '@' : ''}${e.name}`;
@@ -312,18 +343,19 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     if (base) return tag('complexType', {}, [tag('simpleContent', {}, [tag('extension', { base }, attributes)])]);
     return tag('complexType', { mixed: mixed ? 'true' : undefined }, [body.length > 0 && tag('sequence', {}, body), ...attributes]);
   }
-  function about(e: Element, l: Look): Tag | undefined {
+  function about(e: Element | Definition, l: Look): Tag | undefined {
     if (e.description === undefined) return undefined;
-    if (e.role === 'text') { l.note('description', 'lost', 'description', 'XSD has no place for the description of a text', false); return undefined; }
+    if ('role' in e && e.role === 'text') { l.note('description', 'lost', 'description', 'XSD has no place for the description of a text', false); return undefined; }
     const good = xmlText(e.description);
     if (good) l.take('description'); else l.note('description', 'approximated', 'characters', 'The description has characters that XML does not allow. They are left out.', false);
     return tag('annotation', {}, [{ tag: 'xs:documentation', text: good ? e.description : [...e.description].filter(xmlText).join('') }]);
   }
   /** A list is an element that repeats. */
-  function list(e: Element, a: { items: Type; minItems?: number; maxItems?: number; nullableItems?: boolean }, must: boolean, l: Look, notes: (Tag | undefined)[], inside: string[]): Tag {
+  function list(e: Element, a: { items: Type; minItems?: number; maxItems?: number; nullableItems?: boolean; uniqueItems?: boolean }, must: boolean, l: Look, notes: (Tag | undefined)[], inside: string[]): Tag {
     through(e.type);
     const look = report.look(a as unknown as Record<string, unknown>, l.place), low = a.minItems ?? 0, s = content(a.items, inside);
     look.skip('items'); look.take('minItems', 'nullableItems');
+    if (a.uniqueItems === true) look.note('uniqueItems', 'lost', 'unique', 'XSD cannot say here that no entry is there twice', true); else look.skip('uniqueItems');
     if (e.nullable) l.note('nullable', 'lost', 'null', 'A whole list cannot be null in XML', true); else l.take('nullable');
     l.note('default', 'lost', 'default', 'A list has no default in XSD', false);
     if (a.maxItems !== undefined && a.maxItems < low) look.note('maxItems', 'lost', 'contradiction', 'It allows fewer entries than it needs', true); else look.take('maxItems');
@@ -382,9 +414,9 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
     // A type that is used again inside needs a name.
     if (itself.has(d)) elements.push(tag('element', { name: nameOf(d), type: refTo(d) }));
     else {
-      const t = kind === 'any' ? undefined : kind === 'object' && 'ref' in d.type ? content(d.type, [d.id]) : { inline: { ...typeOf(d) } };
+      const t = kind === 'any' ? undefined : kind === 'object' && 'ref' in d.type ? content(d.type, [d.id]) : { inline: typeWith(d) };
       if (t && 'inline' in t) t.inline = { ...t.inline, attrs: { ...t.inline.attrs, name: undefined } };
-      elements.push(tag('element', { name: nameOf(d), type: !t ? 'xs:anyType' : 'type' in t ? t.type : undefined }, [t && 'inline' in t && t.inline]));
+      elements.push(tag('element', { name: nameOf(d), type: !t ? 'xs:anyType' : 'type' in t ? t.type : undefined }, [wordsOf(d), t && 'inline' in t && t.inline]));
     }
   });
   // Definitions that only use each other: none of them is the start.
@@ -395,6 +427,7 @@ export function write(doc: UdmDocument, start: string | undefined, report: Repor
   // The list grows while it is worked on.
   for (const d of wanted) report.attempt(placeOf(d), () => { rename(d, false); tell(d); types.push(typeOf(d)); });
   if (!elements.length && !first) report.note({ outcome: 'approximated', code: 'no-element', text: 'The file has only types, and a message needs an element. Choose a definition to start with, if the file is for messages.', significant: false, ...here });
+  for (const id of described.keys()) if (!wordsWritten.has(id)) report.note({ outcome: 'lost', code: 'description', text: 'XSD has no type for this, so there is no place for its description', significant: false, ...placeOf(all.get(id)!) });
   if (ordered) report.note({ outcome: 'approximated', code: 'order', text: 'XSD needs an order of the elements, and UDM does not know one. The order of the fields is used.', significant: true, ...here });
   if (closed) report.note({ outcome: 'approximated', code: 'closed', text: 'XSD only allows the fields that are described. UDM does not say if there can be others.', significant: true, ...here });
 

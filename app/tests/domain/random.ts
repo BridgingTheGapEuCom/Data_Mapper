@@ -65,8 +65,8 @@ export function near(r: Random, schema: unknown, root: Record<string, unknown>, 
 /** A schema of draft 2020-12 with everything that the import knows. */
 export function randomSchema(r: Random): Record<string, unknown> {
   const some = (o: Record<string, () => unknown>, p = 0.25) => Object.fromEntries(Object.entries(o).filter(() => r.chance(p)).map(([k, v]) => [k, v()]));
-  const text = () => ({ type: 'string', ...some({ minLength: () => r.below(3), maxLength: () => 1 + r.below(4), pattern: () => r.one(['^[A-Z]{2}$', '[A-Z]{2}', '^A', 'B$', '^x|B$', '^(?:x|AB)$', '\\d', '^$']), format: () => r.one(['date', 'email']) }) });
-  const amount = () => ({ type: r.one(['integer', 'number']), ...some({ minimum: () => r.one(NUMBERS), maximum: () => r.one(NUMBERS), exclusiveMinimum: () => r.one(NUMBERS), exclusiveMaximum: () => r.one(NUMBERS), multipleOf: () => 2 }, 0.2) });
+  const text = () => ({ type: 'string', ...some({ minLength: () => r.below(3), maxLength: () => 1 + r.below(4), pattern: () => r.one(['^[A-Z]{2}$', '[A-Z]{2}', '^A', 'B$', '^x|B$', '^(?:x|AB)$', '\\d', '^$']), format: () => r.one(['date', 'email', 'uuid']) }) });
+  const amount = () => ({ type: r.one(['integer', 'number']), ...some({ minimum: () => r.one(NUMBERS), maximum: () => r.one(NUMBERS), exclusiveMinimum: () => r.one(NUMBERS), exclusiveMaximum: () => r.one(NUMBERS), multipleOf: () => r.one([2, 0.01, 0.5, 1, 0.1]) }, 0.2) });
   const values = () => r.one([{ enum: ['x', 'AB'] }, { enum: ['x', 1, null] }, { type: 'string', enum: ['x', 'A1', null] }, { const: 'x' }, { type: ['string', 'null'], enum: ['AB', null] }, { enum: [1, 2, 3] }, { oneOf: [{ const: 'x' }, { const: 'AB' }] }]);
   const simple = () => r.one([text, amount, values, text, amount, () => ({ type: 'boolean' }), () => ({ type: r.one([['string', 'null'], ['integer', 'number'], ['string', 'integer'], ['string', 'number', 'boolean', 'object', 'array']]) }), () => ({}), () => true, () => ({ [r.one(['oneOf', 'anyOf'])]: r.one([[text(), amount()], [{ type: 'boolean' }, { type: 'array', items: { type: ['integer', 'null'] } }], [{ $ref: '#/$defs/A' }, { $ref: '#/$defs/C' }], [text(), { $ref: '#/$defs/A' }, { type: 'null' }], [text(), text(), amount()]]) }), () => ({ type: ['string', 'integer'], ...some({ maxLength: () => 2, minimum: () => 1, multipleOf: () => 2 }) })])();
   const object = (d: number): Record<string, unknown> => {
@@ -97,7 +97,7 @@ export function randomUdm(r: Random): Definition[] {
   const TYPES = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
   const own = (more: Omit<Definition, 'id'>): Type => { const d = { id: `def_${++id}`, ...more }; made.push(d); return { ref: { definition: d.id } }; };
   const limits = (b: string) => {
-    const text = b === 'string', number = ['integer', 'decimal'].includes(b), all = text ? [['minLength', 1], ['maxLength', 5], ['pattern', r.one(['[A-Z]{2}', 'a|b', '\\d+', '(a|b)c', '^x$'])]] : number ? [['minimum', 1], ['maximum', 9]] : [], list = r.some(all as [string, unknown][], 0.4).map(([kind, value]) => ({ kind, value }));
+    const text = b === 'string', number = ['integer', 'decimal'].includes(b), all = text ? [['minLength', 1], ['maxLength', 5], ['pattern', r.one(['[A-Z]{2}', 'a|b', '\\d+', '(a|b)c', '^x$'])], ['format', 'uuid']] : number ? [['minimum', 1], ['maximum', 9], ...b === 'decimal' ? [['exclusiveMinimum', r.one([0, 1.5])], ['exclusiveMaximum', 9.5], ['fractionDigits', r.one([0, 2, 8])]] : [], ['format', 'money']] : [], list = r.some(all as [string, unknown][], 0.4).map(([kind, value]) => ({ kind, value }));
     return r.chance(0.2) && (text || number) ? [...list, { kind: 'enum', value: text ? ['x', 'AB'] : [1, 2] }] : list;
   };
   const type = (d: number): Type => {
@@ -106,7 +106,7 @@ export function randomUdm(r: Random): Definition[] {
     if (k < 3) return { builtin: b };
     if (k < 5) { const c = limits(b); return c.length ? own({ type: { builtin: b }, constraints: c }) : { builtin: b }; }
     if (k === 5) return { ref: { definition: r.one(['n0', 'n1', 'n2']) } };
-    return k === 6 ? own({ type: { array: { ...((items: Type) => ({ items, ...r.chance(0.3) && !('builtin' in items && items.builtin === 'any') && !('ref' in items && /^n/.test(items.ref.definition)) && { nullableItems: true } }))(type(d + 1)), ...r.chance(0.3) && { minItems: 1 }, ...r.chance(0.3) && { maxItems: 4 } } } }) : own({ type: object(d + 1) });
+    return k === 6 ? own({ type: { array: { ...((items: Type) => ({ items, ...r.chance(0.3) && !('builtin' in items && items.builtin === 'any') && !('ref' in items && /^n/.test(items.ref.definition)) && { nullableItems: true } }))(type(d + 1)), ...r.chance(0.3) && { minItems: 1 }, ...r.chance(0.3) && { maxItems: 4 }, ...r.chance(0.2) && { uniqueItems: true } } } }) : own({ type: object(d + 1) });
   };
   /** One of several kinds that nobody can mix up, with the names that an import gives them. */
   const union = (d: number): Type => {
@@ -118,12 +118,12 @@ export function randomUdm(r: Random): Definition[] {
   const object = (d: number): Type => {
     const elements: Element[] = r.some(['a', 'b/c', 'c~', '__proto__', 'e'], 0.7).map(name => {
       const t = type(d), text = 'builtin' in t && t.builtin === 'string';
-      return { id: `el_${++id}`, name, role: r.chance(0.9) ? 'property' : 'attribute', required: r.chance(0.4), nullable: r.chance(0.3), type: t, ...r.chance(0.2) && { description: 'about it' }, ...r.chance(0.1) && { sensitive: true }, ...text && r.chance(0.3) && { default: 'x' } };
+      return { id: `el_${++id}`, name, role: r.chance(0.9) ? 'property' : 'attribute', required: r.chance(0.4), nullable: r.chance(0.3), type: t, ...r.chance(0.2) && { description: 'about it' }, ...r.chance(0.1) && { sensitive: true }, ...text && r.chance(0.3) && { default: 'x' }, ...r.chance(0.15) && { examples: ['x', 1.5, null] }, ...r.chance(0.1) && { deprecated: true }, ...r.chance(0.15) && { access: r.one(['readOnly', 'writeOnly'] as const) } };
     }), ids = elements.map(e => e.id);
     const options = ids.length < 2 || r.chance(0.6) ? undefined : ids.length > 3 && r.chance(0.5) ? [ids.slice(0, 2), ids.slice(2, 4)] : [[ids[0]], ids.slice(1)];
     const free: Entries | undefined = r.chance(0.7) ? undefined : { id: `el_${++id}`, key: { id: `el_${++id}`, type: r.one([() => ({ builtin: 'string' }), () => own({ type: { builtin: 'string' }, constraints: [{ kind: 'pattern', value: 'z[0-9]*' }] }), () => own({ type: { builtin: 'string' }, constraints: [{ kind: 'maxLength', value: 6 }] })])() }, value: { id: `el_${++id}`, type: type(d + 1), nullable: r.chance(0.3), ...r.chance(0.2) && { description: 'about it' } } };
     return { object: { elements, ...free && { entries: free }, ...options && { composition: [{ kind: 'oneOf', required: r.chance(0.5), options }] } } };
   };
-  names.forEach((name, i) => { const b = r.one(TYPES), c = limits(b), more = i === 0 || r.chance(0.5) ? { type: object(0) } : { type: { builtin: b }, ...c.length && { constraints: c } }; made.push({ id: `n${i}`, name, ...more }); });
+  names.forEach((name, i) => { const b = r.one(TYPES), c = limits(b), more = i === 0 || r.chance(0.5) ? { type: object(0) } : { type: { builtin: b }, ...c.length && { constraints: c } }; made.push({ id: `n${i}`, name, ...r.chance(0.3) && { description: 'a type' }, ...more }); });
   return made;
 }

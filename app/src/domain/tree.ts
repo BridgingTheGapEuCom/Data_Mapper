@@ -67,6 +67,30 @@ export function entriesText(e: Element, text: (t: Type) => string): string {
   return `any name → ${value ? text(value.type) : 'unknown'}`;
 }
 
+/** What the definitions behind a type say about its value, in words: only what a person has to know when it is connected. */
+export function limitsText(type: Type | undefined, schemas: Schemas): string[] {
+  const all = new Map<string, unknown>(), seen = new Set<string>();
+  let t = type, words: string | undefined, unique = false;
+  for (;;) {
+    if (t && 'array' in t) { unique ||= t.array.uniqueItems === true; t = t.array.items; continue; }
+    const d = t && 'ref' in t ? schemas.definition(t.ref?.definition) : undefined;
+    if (!d || seen.has(d.id)) break;
+    seen.add(d.id);
+    words ??= d.description;
+    // Of two limits of the same kind, the nearest one is shown. The checker works with all of them.
+    for (const c of Array.isArray(d.constraints) ? d.constraints : []) if (!all.has(c.kind)) all.set(c.kind, c.value);
+    t = d.type;
+  }
+  const get = (k: string) => all.get(k), say = (k: string, text: (v: string) => string) => get(k) === undefined ? [] : [text(String(get(k)))];
+  return [
+    ...say('format', v => `format ${v}`), ...say('minLength', v => `at least ${v} characters`), ...say('maxLength', v => `at most ${v} characters`),
+    ...say('minimum', v => `at least ${v}`), ...say('exclusiveMinimum', v => `more than ${v}`), ...say('maximum', v => `at most ${v}`), ...say('exclusiveMaximum', v => `less than ${v}`),
+    ...say('fractionDigits', v => `at most ${v} digits after the point`), ...say('totalDigits', v => `at most ${v} digits in all`),
+    ...unique ? ['no entry is there twice'] : [], ...words ? [words] : [],
+  ];
+}
+const accessText: Record<string, string> = { readOnly: 'only in responses', writeOnly: 'only in requests' };
+
 function field(e: Element, parent: ObjectType, schemas: Schemas, key: string, path: string[], inside: string[]): TreeNode {
   const s = shape(e.type, schemas, inside), dynamic = e.role === 'entries', here = [...path, e.id];
   const kinds = parent.union !== undefined, choice = kinds ? parent.composition![0].kind : parent.composition?.some(c => c.kind === 'oneOf' && c.options.flat().includes(e.id)) && 'oneOf';
@@ -90,7 +114,10 @@ function field(e: Element, parent: ObjectType, schemas: Schemas, key: string, pa
       ...e.required || dynamic || kinds ? [] : ['optional'],
       ...e.nullable ? ['can be null'] : [],
       ...e.default === undefined ? [] : [`schema default ${JSON.stringify(e.default)}`],
+      ...e.deprecated === true ? ['deprecated'] : [], ...e.access ? [accessText[e.access] ?? e.access] : [],
+      ...limitsText(e.type, schemas),
       ...e.description ? [e.description] : [],
+      ...Array.isArray(e.examples) && e.examples.length ? ['has examples'] : [],
     ],
     path: here,
     inside: s.inside,

@@ -63,6 +63,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | UDM coverage, checkpoint 1 | Repairs of the converters and the checker, without a change of UDM | Done, see [what it has](./PLAN_6_DESIGN.md#11-what-checkpoint-1-has) |
 | UDM coverage, checkpoint 2 | Objects with free names: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#12-what-checkpoint-2-has) |
 | UDM coverage, checkpoint 3 | Values of several kinds, and null in a list: UDM 0.2, checker, both editors, import, export and *Updated original* | Done, see [what it has](./PLAN_6_DESIGN.md#13-what-checkpoint-3-has) |
+| UDM coverage, checkpoint 4 | Small facts, such as formats, digits, "more than" and examples, in all layers. The checker compares the limits of both sides of a mapping | Done, see [what it has](./PLAN_6_DESIGN.md#14-what-checkpoint-4-has) |
 | UDM coverage, checkpoints 4 to 7 | Small facts, rules by value, old imports, validation | Approved. Each one waits for the review of the one before |
 | Part 2, phases D to F | OpenAPI; XSD; newer versions and other formats | Designed. Each one waits for the review of the one before |
 

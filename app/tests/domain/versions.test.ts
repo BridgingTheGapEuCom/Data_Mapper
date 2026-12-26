@@ -157,6 +157,17 @@ test('what an architect has written stays, unless the source says something itse
   const next = make('n', { A: { x: TEXT } }, { x: { description: 'theirs' } }), d = compareVersions(make('o', { A: { x: TEXT } }, { x: { description: 'mine' } }), next);
   expect([d.different[0].text, (d.definitions[0].type as { object: { elements: Element[] } }).object.elements[0].description]).toEqual(['has another description', 'theirs']);
 });
+test('small facts are compared, and the examples are not shown', () => {
+  const of = (e: object, d: object = {}, c: object[] = [], list: object = {}): Definition[] => [
+    { id: 'd', name: 'A', type: { object: { elements: [{ id: 'e', name: 'x', role: 'property', required: false, nullable: false, type: { ref: { definition: 'l' } }, ...e }] } }, ...d } as Definition,
+    { id: 'l', type: { array: { items: { ref: { definition: 'v' } }, ...list } } }, { id: 'v', type: { builtin: 'decimal' }, ...c.length && { constraints: c } } as Definition];
+  const a = of({ examples: ['me@x.test'], access: 'readOnly', deprecated: true }, { description: 'Old' }, [{ kind: 'exclusiveMinimum', value: 0 }, { kind: 'fractionDigits', value: 2 }], { uniqueItems: true }), b = of({ examples: ['you@x.test'], access: 'writeOnly' }, { description: 'New' }, [{ kind: 'minimum', value: 0 }, { kind: 'format', value: 'money' }]);
+  expect(say(compareVersions(a, b)).different).toEqual(['A / x an entry can be there twice now; exclusiveMinimum 0 is gone; fractionDigits 2 is gone; minimum 0 is new; format money is new; has other examples; is not deprecated any more; is only for requests now ("writeOnly")', 'A has another description']);
+  expect(compareVersions(a, a).different).toEqual([]);
+  // What an architect wrote stays if the new version says nothing about it, as for a description.
+  const c = compareVersions(a, of({}));
+  expect([c.definitions[0].description, (c.definitions[0].type as { object: { elements: Element[] } }).object.elements[0].examples]).toEqual(['Old', ['me@x.test']]);
+});
 test('limits, defaults, null, required and alternatives are compared', () => {
   const old = make('o', { A: { a: TEXT, b: TEXT, c: TEXT } }), next = make('n', { A: { a: TEXT, b: TEXT, c: TEXT } }), fields = (d: Definition[]) => (d[0].type as { object: { elements: Element[]; composition?: object[] } }).object;
   Object.assign(fields(old).elements[0], { default: 'x', nullable: true }); Object.assign(fields(next).elements[0], { required: true });

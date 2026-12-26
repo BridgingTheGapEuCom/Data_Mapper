@@ -64,7 +64,7 @@ describe('a schema in several files', () => {
       Line: '{Sku*: Sku, Quantity*: positiveInteger, Price*: {@currency*: string, #value*: decimal}}', Sku: 'string pattern="[A-Z]{3}\\\\d+" maxLength=12',
       Party: '{Id*: string, BirthDate: date, VatNumber: string}', Iban: 'string minLength=22 maxLength=22', int: 'integer minimum=-2147483648 maximum=2147483647', positiveInteger: 'integer minimum=1',
     });
-    expect(codes(a)).toEqual(['approximated renamed', 'approximated! abstract', 'lost copied', 'lost copied', 'lost copied', 'lost copied', 'lost type-description', 'lost! namespaces', 'lost! order', 'lost! order', 'lost! order']);
+    expect(codes(a)).toEqual(['approximated renamed', 'approximated! abstract', 'lost copied', 'lost copied', 'lost copied', 'lost copied', 'lost! namespaces', 'lost! order', 'lost! order', 'lost! order']);
     const order = a.conversion.result!.find(d => d.name === 'Order type')!.type;
     expect('object' in order && order.object.elements.find(e => e.name === 'Customer')!.description).toBe('Who pays');
     expect(a.conversion.notes.find(n => n.code === 'abstract')).toMatchObject({ external: { file: 'common/types.xsd', line: 8 } });
@@ -109,8 +109,8 @@ describe('simple values', () => {
     ['a pattern stays as it is', restrict('xs:string', 'pattern=\\i\\c*'), 'string pattern="\\\\i\\\\c*"', []], ['several patterns are alternatives', restrict('xs:string', 'pattern=a+ pattern=b'), 'string pattern="a+|b"', []],
     ['values', restrict('xs:string', 'enumeration=a enumeration=b enumeration=a'), 'string enum=["a","b"]', []], ['numbers', restrict('xs:integer', 'enumeration=01 enumeration=2'), 'integer enum=[1,2]', []],
     ['limits', restrict('xs:decimal', 'minInclusive=0.5 maxInclusive=9'), 'decimal minimum=0.5 maximum=9', []], ['more than, for whole numbers', restrict('xs:integer', 'minExclusive=0 maxExclusive=10'), 'integer minimum=1 maximum=9', []],
-    ['more than, for others', restrict('xs:decimal', 'minExclusive=0'), 'decimal minimum=0', ['approximated! exclusive']], ['stricter than the built-in type', restrict('xs:positiveInteger', 'maxInclusive=5'), 'integer minimum=1 maximum=5', []],
-    ['digits', restrict('xs:decimal', 'totalDigits=5 fractionDigits=2'), 'decimal', ['lost! no-fractionDigits', 'lost! no-totalDigits']], ['spaces', restrict('xs:string', 'whiteSpace=collapse'), 'string', ['lost no-whiteSpace']],
+    ['more than, for others', restrict('xs:decimal', 'minExclusive=0'), 'decimal exclusiveMinimum=0', []], ['stricter than the built-in type', restrict('xs:positiveInteger', 'maxInclusive=5'), 'integer minimum=1 maximum=5', []],
+    ['digits', restrict('xs:decimal', 'totalDigits=5 fractionDigits=2'), 'decimal totalDigits=5 fractionDigits=2', []], ['spaces', restrict('xs:string', 'whiteSpace=collapse'), 'string', ['lost no-whiteSpace']],
     ['limits of dates', restrict('xs:date', 'minInclusive=2026-01-01'), 'date', ['lost! no-minInclusive']], ['a pattern of a number', restrict('xs:decimal', 'pattern=1.*'), 'decimal', ['lost! no-pattern']],
     ['long numbers', restrict('xs:integer', 'maxInclusive=12345678901234567890'), 'integer maximum=12345678901234567000', ['approximated! number']], ['form of a text', restrict('xs:anyURI', 'maxLength=9'), 'string maxLength=9', ['approximated! built-in']],
     ['a list in a text', '<xs:list itemType="xs:int"/>', 'string', ['approximated! list-in-text']], ['hexadecimal', restrict('xs:hexBinary', 'length=2'), 'binary', ['approximated! built-in', 'lost! no-length']],
@@ -208,8 +208,8 @@ describe('what an element contains', () => {
 describe('the hand-made schemas', () => {
   test.each([['source', 'order-batch'], ['target', 'dispatch-manifest']])('%s.xsd gives the same as %s', async (file, udm) => {
     const a = await read(fs.readFileSync(`${root}/complex_example/${file}.xsd`, 'utf8')), hand = JSON.parse(fs.readFileSync(`${root}/complex_example/${udm}.udm.json`, 'utf8')) as UdmDocument;
-    // Known differences: the hand-made one does not keep the only value that an attribute can have.
-    const clean = (s: Record<string, string>) => JSON.parse(JSON.stringify(s).replace('schemaVersion: string enum=[\\"2.4\\"]', 'schemaVersion: string').replaceAll('positiveInteger', 'PositiveInteger')) as Record<string, string>;
+    // Known differences: the hand-made one does not keep the only value that an attribute can have, and it was made before UDM knew digits.
+    const clean = (s: Record<string, string>) => JSON.parse(JSON.stringify(s).replace('schemaVersion: string enum=[\\"2.4\\"]', 'schemaVersion: string').replaceAll('positiveInteger', 'PositiveInteger').replace(/ (totalDigits|fractionDigits)=\d+/g, '')) as Record<string, string>;
     const [ours, theirs] = [shapes(a.conversion.result), shapes(hand.definitions)].map(clean);
     expect(ours).toEqual(theirs);
   });

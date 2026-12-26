@@ -1,0 +1,4274 @@
+[
+ {
+  "name": "small facts, nothing changed",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_price"
+          }
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      },
+      {
+       "kind": "maximum",
+       "value": 99.5
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n"
+ },
+ {
+  "name": "small facts, a field beside them",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_price"
+          }
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         },
+         "description": "The code"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      },
+      {
+       "kind": "maximum",
+       "value": 99.5
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "is required now; has a description now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5,\n      \"description\": \"The code\"\n    }\n  },\n  \"required\": [\n    \"id\",\n    \"code\"\n  ]\n}\n"
+ },
+ {
+  "name": "small facts, other names",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "amount",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_price"
+          }
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "labels",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      },
+      {
+       "kind": "maximum",
+       "value": 99.5
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "is called amount now"
+   ],
+   [
+    "updated",
+    "is called labels now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"amount\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"labels\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n"
+ },
+ {
+  "name": "more than 0 becomes at least 5",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_price"
+          }
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 5
+      },
+      {
+       "kind": "maximum",
+       "value": 99.5
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "minimum was 0, is 5"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"minimum\": 5,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n"
+ },
+ {
+  "name": "less than 99.5 has no limit any more",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_price"
+          }
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "maximum 99.5 is gone"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n"
+ },
+ {
+  "name": "a list without the same entry twice, a limit of its entries",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_price"
+          }
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      },
+      {
+       "kind": "maximum",
+       "value": 99.5
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 8
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": []
+  },
+  "rows": [
+   [
+    "updated",
+    "maxLength was 5, is 8"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 8\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n"
+ },
+ {
+  "name": "digits, a decision",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      },
+      {
+       "kind": "maximum",
+       "value": 99.5
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_order_price",
+     "about": "0#/properties/price",
+     "rule": "multipleOf",
+     "choice": "take-out",
+     "for": "ed9df7ec16ee0bb5"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "was decimal, is string; minimum 0 is gone; maximum 99.5 is gone"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"string\",\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n"
+ },
+ {
+  "name": "a format, a decision",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "integer"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_price"
+          }
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "decimal"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      },
+      {
+       "kind": "maximum",
+       "value": 99.5
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_order_id",
+     "about": "0#/properties/id",
+     "rule": "format",
+     "choice": "take-out",
+     "for": "63478e07bfd2f008"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "was string, is integer"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"integer\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n"
+ },
+ {
+  "name": "another step, a decision",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"number\",\n      \"multipleOf\": 0.05\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_id",
+         "name": "id",
+         "role": "property",
+         "required": true,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_price",
+         "name": "price",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_price"
+          }
+         }
+        },
+        {
+         "id": "el_order_count",
+         "name": "count",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_count"
+          }
+         }
+        },
+        {
+         "id": "el_order_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_tags"
+          }
+         }
+        },
+        {
+         "id": "el_order_step",
+         "name": "step",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_order_day",
+         "name": "day",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "date"
+         }
+        },
+        {
+         "id": "el_order_code",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_order_code"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order_price",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      },
+      {
+       "kind": "maximum",
+       "value": 99.5
+      }
+     ]
+    },
+    {
+     "id": "def_order_count",
+     "type": {
+      "builtin": "integer"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 1
+      }
+     ]
+    },
+    {
+     "id": "def_order_tags",
+     "type": {
+      "array": {
+       "items": {
+        "ref": {
+         "definition": "def_order_tags_item"
+        }
+       }
+      }
+     }
+    },
+    {
+     "id": "def_order_tags_item",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_order_code",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "81796e742095012c39bed5c9f57d361b2255e7ef55accab67f6f0796be95df8d"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_order": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        },
+        "required": true
+       }
+      },
+      "el_order_price": {
+       "at": [
+        "0#/properties/price"
+       ],
+       "was": {
+        "name": "price",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_price"
+         }
+        }
+       }
+      },
+      "el_order_count": {
+       "at": [
+        "0#/properties/count"
+       ],
+       "was": {
+        "name": "count",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_count"
+         }
+        }
+       }
+      },
+      "el_order_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_tags"
+         }
+        }
+       }
+      },
+      "el_order_step": {
+       "at": [
+        "0#/properties/step"
+       ],
+       "was": {
+        "name": "step",
+        "role": "property",
+        "type": {
+         "builtin": "decimal"
+        }
+       }
+      },
+      "el_order_day": {
+       "at": [
+        "0#/properties/day"
+       ],
+       "was": {
+        "name": "day",
+        "role": "property",
+        "type": {
+         "builtin": "date"
+        }
+       }
+      },
+      "el_order_code": {
+       "at": [
+        "0#/properties/code"
+       ],
+       "was": {
+        "name": "code",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_order_code"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_price": {
+     "at": [
+      "0#/properties/price"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       },
+       {
+        "kind": "maximum",
+        "value": 99.5
+       }
+      ]
+     }
+    },
+    "def_order_count": {
+     "at": [
+      "0#/properties/count"
+     ],
+     "was": {
+      "type": {
+       "builtin": "integer"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "def_order_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "ref": {
+          "definition": "def_order_tags_item"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order_tags_item": {
+     "at": [
+      "0#/properties/tags/items"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_order_code": {
+     "at": [
+      "0#/properties/code"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_order_step",
+     "about": "0#/properties/step",
+     "rule": "multipleOf",
+     "choice": "take-out",
+     "for": "4cd2bbcd130becd2"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "was decimal, is string"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"title\": \"Order\",\n  \"description\": \"An order\",\n  \"type\": \"object\",\n  \"properties\": {\n    \"id\": {\n      \"type\": \"string\",\n      \"format\": \"uuid\",\n      \"examples\": [\n        \"a\"\n      ],\n      \"readOnly\": true\n    },\n    \"price\": {\n      \"type\": \"number\",\n      \"exclusiveMinimum\": 0,\n      \"exclusiveMaximum\": 99.5,\n      \"multipleOf\": 0.01,\n      \"deprecated\": true\n    },\n    \"count\": {\n      \"type\": \"integer\",\n      \"exclusiveMinimum\": 0\n    },\n    \"tags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\",\n        \"description\": \"One tag\",\n        \"maxLength\": 5\n      },\n      \"uniqueItems\": true\n    },\n    \"step\": {\n      \"type\": \"string\"\n    },\n    \"day\": {\n      \"type\": \"string\",\n      \"format\": \"date\"\n    },\n    \"code\": {\n      \"type\": \"string\",\n      \"maxLength\": 5\n    }\n  },\n  \"required\": [\n    \"id\"\n  ]\n}\n"
+ },
+ {
+  "name": "small facts at a shared place, decided: for-all",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"description\": \"Where\",\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\",\n          \"maxLength\": 5,\n          \"format\": \"zip\",\n          \"examples\": [\n            \"1\"\n          ]\n        }\n      }\n    },\n    \"Order\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ship\": {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      },\n      \"required\": []\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_address",
+     "name": "Address",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_address_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_person_zip_2"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_ship",
+         "name": "ship",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_address"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person",
+     "name": "Person",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_person_name",
+         "name": "name",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_person_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_person_zip"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person_zip",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_person_zip_2",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "090959c9884b6e5aa55e3c411c661977c515e263d3658ce0f27b18d5f98095d8"
+    }
+   ],
+   "import": {
+    "chosen": [
+     "/$defs/Address",
+     "/$defs/Order",
+     "/$defs/Person"
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_address": {
+     "at": [
+      "0#/$defs/Address"
+     ],
+     "was": {
+      "name": "Address",
+      "type": "object"
+     },
+     "fields": {
+      "el_address_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_address_zip"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order": {
+     "at": [
+      "0#/$defs/Order"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_ship": {
+       "at": [
+        "0#/$defs/Order/properties/ship"
+       ],
+       "was": {
+        "name": "ship",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_address"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_person": {
+     "at": [
+      "0#/$defs/Person"
+     ],
+     "was": {
+      "name": "Person",
+      "type": "object"
+     },
+     "fields": {
+      "el_person_name": {
+       "at": [
+        "0#/$defs/Person/properties/name"
+       ],
+       "was": {
+        "name": "name",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_person_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_person_zip"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_address_zip": {
+     "at": [
+      "0#/$defs/Address/properties/zip"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_person_zip": {
+     "at": [
+      "0#/$defs/Address/properties/zip"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_person_zip",
+     "about": "0#/$defs/Address",
+     "rule": "shared",
+     "choice": "for-all",
+     "for": "7e0b11ea176ab122"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "is called code now"
+   ],
+   [
+    "updated",
+    "is called code now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"description\": \"Where\",\n      \"properties\": {\n        \"code\": {\n          \"type\": \"string\",\n          \"maxLength\": 5,\n          \"format\": \"zip\",\n          \"examples\": [\n            \"1\"\n          ]\n        }\n      }\n    },\n    \"Order\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ship\": {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      },\n      \"required\": []\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n"
+ },
+ {
+  "name": "small facts at a shared place, decided: only-here",
+  "original": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"description\": \"Where\",\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\",\n          \"maxLength\": 5,\n          \"format\": \"zip\",\n          \"examples\": [\n            \"1\"\n          ]\n        }\n      }\n    },\n    \"Order\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ship\": {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      },\n      \"required\": []\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n",
+  "file": "originals/it-0.1/o.json",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.json",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_address",
+     "name": "Address",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_address_zip",
+         "name": "zip",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_address_zip"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_order",
+     "name": "Order",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_order_ship",
+         "name": "ship",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_address"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_person",
+     "name": "Person",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_person_name",
+         "name": "name",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_person_zip",
+         "name": "code",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_person_zip"
+          }
+         }
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_address_zip",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    },
+    {
+     "id": "def_person_zip",
+     "type": {
+      "builtin": "string"
+     },
+     "constraints": [
+      {
+       "kind": "maxLength",
+       "value": 5
+      }
+     ]
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.json",
+     "sha256": "090959c9884b6e5aa55e3c411c661977c515e263d3658ce0f27b18d5f98095d8"
+    }
+   ],
+   "import": {
+    "chosen": [
+     "/$defs/Address",
+     "/$defs/Order",
+     "/$defs/Person"
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_address": {
+     "at": [
+      "0#/$defs/Address"
+     ],
+     "was": {
+      "name": "Address",
+      "type": "object"
+     },
+     "fields": {
+      "el_address_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_address_zip"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_order": {
+     "at": [
+      "0#/$defs/Order"
+     ],
+     "was": {
+      "name": "Order",
+      "type": "object"
+     },
+     "fields": {
+      "el_order_ship": {
+       "at": [
+        "0#/$defs/Order/properties/ship"
+       ],
+       "was": {
+        "name": "ship",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_address"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_person": {
+     "at": [
+      "0#/$defs/Person"
+     ],
+     "was": {
+      "name": "Person",
+      "type": "object"
+     },
+     "fields": {
+      "el_person_name": {
+       "at": [
+        "0#/$defs/Person/properties/name"
+       ],
+       "was": {
+        "name": "name",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_person_zip": {
+       "at": [
+        "0#/$defs/Address/properties/zip"
+       ],
+       "was": {
+        "name": "zip",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_person_zip"
+         }
+        }
+       }
+      }
+     }
+    },
+    "def_address_zip": {
+     "at": [
+      "0#/$defs/Address/properties/zip"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    },
+    "def_person_zip": {
+     "at": [
+      "0#/$defs/Address/properties/zip"
+     ],
+     "was": {
+      "type": {
+       "builtin": "string"
+      },
+      "constraints": [
+       {
+        "kind": "maxLength",
+        "value": 5
+       }
+      ]
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_person_zip",
+     "about": "0#/$defs/Person/allOf/0",
+     "rule": "shared",
+     "choice": "only-here",
+     "for": "7e0b11ea176ab122"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "is called code now"
+   ]
+  ],
+  "exported": "{\n  \"$schema\": \"https://json-schema.org/draft/2020-12/schema\",\n  \"$defs\": {\n    \"Address\": {\n      \"type\": \"object\",\n      \"description\": \"Where\",\n      \"properties\": {\n        \"zip\": {\n          \"type\": \"string\",\n          \"maxLength\": 5,\n          \"format\": \"zip\",\n          \"examples\": [\n            \"1\"\n          ]\n        }\n      }\n    },\n    \"Order\": {\n      \"type\": \"object\",\n      \"properties\": {\n        \"ship\": {\n          \"$ref\": \"#/$defs/Address\"\n        }\n      },\n      \"required\": []\n    },\n    \"Person\": {\n      \"type\": \"object\",\n      \"allOf\": [\n        {\n          \"type\": \"object\",\n          \"description\": \"Where\",\n          \"properties\": {\n            \"code\": {\n              \"type\": \"string\",\n              \"maxLength\": 5,\n              \"format\": \"zip\",\n              \"examples\": [\n                \"1\"\n              ]\n            }\n          }\n        }\n      ],\n      \"properties\": {\n        \"name\": {\n          \"type\": \"string\"\n        }\n      }\n    }\n  }\n}\n"
+ },
+ {
+  "name": "YAML, small facts and a decision",
+  "original": "# Items\n$schema: https://json-schema.org/draft/2020-12/schema\ntitle: Item\ndescription: One item\ntype: object\nproperties:\n  id: { type: string, format: uuid } # both\n  amount: { type: number, multipleOf: 0.01, exclusiveMinimum: 0 } # in EUR\n  tags: { type: array, uniqueItems: true, items: { type: string } }\n  card: { type: string, examples: [\"4\"] }\n",
+  "file": "originals/it-0.1/o.yaml",
+  "schema": {
+   "udmVersion": "0.1",
+   "id": "udm_it",
+   "version": "0.1",
+   "name": "It",
+   "source": {
+    "format": "json-schema",
+    "main": "originals/it-0.1/o.yaml",
+    "links": "it.source.json"
+   },
+   "definitions": [
+    {
+     "id": "def_item",
+     "name": "Item",
+     "type": {
+      "object": {
+       "elements": [
+        {
+         "id": "el_item_id",
+         "name": "id",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_item_amount",
+         "name": "amount",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         }
+        },
+        {
+         "id": "el_item_tags",
+         "name": "tags",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "ref": {
+           "definition": "def_item_tags"
+          }
+         }
+        },
+        {
+         "id": "el_item_card",
+         "name": "card",
+         "role": "property",
+         "required": false,
+         "nullable": false,
+         "type": {
+          "builtin": "string"
+         },
+         "description": "The number"
+        }
+       ]
+      }
+     }
+    },
+    {
+     "id": "def_item_amount",
+     "type": {
+      "builtin": "decimal"
+     },
+     "constraints": [
+      {
+       "kind": "minimum",
+       "value": 0
+      }
+     ]
+    },
+    {
+     "id": "def_item_tags",
+     "type": {
+      "array": {
+       "items": {
+        "builtin": "string"
+       }
+      }
+     }
+    }
+   ]
+  },
+  "links": {
+   "sourceVersion": "0.2",
+   "document": "udm_it",
+   "version": "0.1",
+   "files": [
+    {
+     "path": "originals/it-0.1/o.yaml",
+     "sha256": "d754a43b64b9f85115bc96df369cb303992112fc2354e192770237382a7e7c4b"
+    }
+   ],
+   "import": {
+    "chosen": [
+     ""
+    ],
+    "reading": 4
+   },
+   "imported": {
+    "def_item": {
+     "at": [
+      "0#"
+     ],
+     "was": {
+      "name": "Item",
+      "type": "object"
+     },
+     "fields": {
+      "el_item_id": {
+       "at": [
+        "0#/properties/id"
+       ],
+       "was": {
+        "name": "id",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      },
+      "el_item_amount": {
+       "at": [
+        "0#/properties/amount"
+       ],
+       "was": {
+        "name": "amount",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_amount"
+         }
+        }
+       }
+      },
+      "el_item_tags": {
+       "at": [
+        "0#/properties/tags"
+       ],
+       "was": {
+        "name": "tags",
+        "role": "property",
+        "type": {
+         "ref": {
+          "definition": "def_item_tags"
+         }
+        }
+       }
+      },
+      "el_item_card": {
+       "at": [
+        "0#/properties/card"
+       ],
+       "was": {
+        "name": "card",
+        "role": "property",
+        "type": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    },
+    "def_item_amount": {
+     "at": [
+      "0#/properties/amount"
+     ],
+     "was": {
+      "type": {
+       "builtin": "decimal"
+      },
+      "constraints": [
+       {
+        "kind": "minimum",
+        "value": 0
+       }
+      ]
+     }
+    },
+    "def_item_tags": {
+     "at": [
+      "0#/properties/tags"
+     ],
+     "was": {
+      "type": {
+       "array": {
+        "items": {
+         "builtin": "string"
+        }
+       }
+      }
+     }
+    }
+   },
+   "changes": [],
+   "decisions": [
+    {
+     "on": "el_item_amount",
+     "about": "0#/properties/amount",
+     "rule": "multipleOf",
+     "choice": "take-out",
+     "for": "80f7b6b72a426421"
+    }
+   ]
+  },
+  "rows": [
+   [
+    "updated",
+    "was decimal, is string; minimum 0 is gone"
+   ],
+   [
+    "updated",
+    "has a description now"
+   ]
+  ],
+  "exported": "# Items\n$schema: https://json-schema.org/draft/2020-12/schema\ntitle: Item\ndescription: One item\ntype: object\nproperties:\n  id: { type: string, format: uuid } # both\n  amount: { type: string } # in EUR\n  tags: { type: array, uniqueItems: true, items: { type: string } }\n  card: { type: string, examples: [\"4\"], description: The number }\n"
+ }
+]

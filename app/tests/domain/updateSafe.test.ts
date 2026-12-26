@@ -125,25 +125,25 @@ const option = (a: Answer, choice: string, n = 0) => { const o = a.rows[n].optio
 const choices = (a: Answer, n = 0) => a.rows[n].options?.map(o => o.choice) ?? [];
 describe('decisions about conflicts', () => {
   test('a rule only goes if that was decided, and the consequence is shown before', async () => {
-    const i = await from(order({ price: { type: 'number', multipleOf: 0.01, 'x-unit': 'EUR' }, b: T })), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; });
+    const i = await from(order({ price: { type: 'number', multipleOf: 0.05, 'x-unit': 'EUR' }, b: T })), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; });
     expect(answer.files).toBeUndefined();
     expect(choices(answer)).toEqual(['take-out', 'undo']);
     const o = option(answer, 'take-out');
-    expect(o.notes).toEqual(['"multipleOf": 0.01 is taken out of the original']);
-    expect(o.pieces.flatMap(p => p.old).join()).toContain('"multipleOf": 0.01');
+    expect(o.notes).toEqual(['"multipleOf": 0.05 is taken out of the original']);
+    expect(o.pieces.flatMap(p => p.old).join()).toContain('"multipleOf": 0.05');
     const done = await decide(i, udm.doc, answer.rows[0].id, o);
     expect(json(done.answer).properties.price).toEqual({ type: 'string', 'x-unit': 'EUR' });
     expect(done.companion.decisions).toEqual([{ on: answer.rows[0].id, about: '0#/properties/price', rule: 'multipleOf', choice: 'take-out', for: expect.stringMatching(/^[0-9a-f]{16}$/) }]);
   });
   test('it is saved with the schema, still counts after opening it again, and can be taken back', async () => {
-    const i = await from(order({ price: { type: 'number', multipleOf: 0.01 } })), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; }), done = await decide(i, udm.doc, answer.rows[0].id, option(answer, 'take-out'));
+    const i = await from(order({ price: { type: 'number', multipleOf: 0.05 } })), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; }), done = await decide(i, udm.doc, answer.rows[0].id, option(answer, 'take-out'));
     const opened = readCompanion(JSON.parse(companionText(done.companion)), done.doc) as Companion, doc = JSON.parse(JSON.stringify(done.doc)) as UdmDocument;
     expect(json(await updateOriginal({ ...i, doc, companion: opened })).properties.price).toEqual(T);
     const back = readCompanion(JSON.parse(withoutDecision(opened, validDecisions(opened, doc)[0])), doc) as Companion;
     expect((await updateOriginal({ ...i, doc, companion: back })).files).toBeUndefined();
   });
   test('it does not count for another state of the field', async () => {
-    const i = await from(order({ price: { type: 'number', multipleOf: 0.01 } })), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; }), done = await decide(i, udm.doc, answer.rows[0].id, option(answer, 'take-out'));
+    const i = await from(order({ price: { type: 'number', multipleOf: 0.05 } })), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; }), done = await decide(i, udm.doc, answer.rows[0].id, option(answer, 'take-out'));
     const later = structuredClone(done.doc), e = later.definitions.flatMap(d => 'object' in d.type ? d.type.object.elements : [])[0];
     e.type = { builtin: 'boolean' };
     const again = await updateOriginal({ ...i, doc: later, companion: done.companion });
@@ -154,7 +154,7 @@ describe('decisions about conflicts', () => {
     expect(why(await updateOriginal({ ...i, doc: later, companion: done.companion }))).toEqual([]);
   });
   test('a decision that somebody has written by hand decides nothing else', async () => {
-    const i = await from(order({ price: { type: 'number', multipleOf: 0.01 } })), { udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; });
+    const i = await from(order({ price: { type: 'number', multipleOf: 0.05 } })), { udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; });
     for (const decisions of [[{ on: 'el_order_price', choice: 'take-out' }], ['x'], [{ on: 'el_order_price', about: 'nowhere', rule: 'multipleOf', choice: 'take-out', for: 'x' }]]) expect((await updateOriginal({ ...i, doc: udm.doc, companion: { ...i.companion, decisions } })).files).toBeUndefined();
   });
 
@@ -189,13 +189,13 @@ describe('decisions about conflicts', () => {
     }
   });
   test('undo takes back this change and nothing else', async () => {
-    const i = await from(order({ price: { type: 'number', multipleOf: 0.01, description: 'P' }, b: T, c: { type: 'object', properties: { d: T } } })), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; u.field('Order/b').name = 'z'; u.field('Order/c/d').sensitive = true; });
+    const i = await from(order({ price: { type: 'number', multipleOf: 0.05, description: 'P' }, b: T, c: { type: 'object', properties: { d: T } } })), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; u.field('Order/b').name = 'z'; u.field('Order/c/d').sensitive = true; });
     const n = answer.rows.findIndex(r => r.reasons.length), doc = undone(udm.doc, i.companion, new Set([answer.rows[n].id]))!;
     expect(choices(answer, n)).toEqual(['take-out', 'undo']);
     const want = structuredClone(udm.doc), e = want.definitions.flatMap(d => 'object' in d.type ? d.type.object.elements : []).find(x => x.name === 'price')!;
     e.type = { builtin: 'decimal' };
     expect(doc).toEqual(want);
-    expect(json(await updateOriginal({ ...i, doc })).properties).toMatchObject({ price: { multipleOf: 0.01 }, z: T });
+    expect(json(await updateOriginal({ ...i, doc })).properties).toMatchObject({ price: { multipleOf: 0.05 }, z: T });
     for (const change of [(u: Udm) => u.drop('Order/c'), (u: Udm) => u.add('Order/c', 'x', { builtin: 'string' })]) { const r = await update(i, change); expect(undone(r.udm.doc, i.companion, new Set(r.answer.rows.map(x => x.id)))?.definitions.length).toBe(i.doc.definitions.length); }
   });
   test('nothing is offered that does not work, and never to make "oneOf" less exact', async () => {
@@ -228,7 +228,7 @@ properties:
     maxLength: 200
   price:
     type: number
-    multipleOf: 0.01
+    multipleOf: 0.05
 $defs:
   Address:   # shared
     type: object
@@ -284,7 +284,7 @@ describe('YAML', () => {
     ['a limit at all places of an anchor', u => { u.limit('Order/id', 'maxLength', 12); u.limit('Order/other', 'maxLength', 12); }, [['maxLength: 10 ', 'maxLength: 12 ']]],
     ['a new field', u => u.add('Order/ship', 'no', { builtin: 'string' }, { required: true }), []],
     ['a definition gets another name', u => { u.named('Address').name = 'Place'; }, [["$defs/Address'", "$defs/Place'"], ['  Address:', '  Place:']]],
-    ['a field goes', u => u.drop('Order/price'), [['  price:\n    type: number\n    multipleOf: 0.01\n', '']]],
+    ['a field goes', u => u.drop('Order/price'), [['  price:\n    type: number\n    multipleOf: 0.05\n', '']]],
   ])('%s', async (_, change, edits) => {
     const { answer } = await update(await from(YAML), change), got = text(answer);
     if (edits.length) expect(got).toBe(edits.reduce((t, [a, b]) => t.replace(a, b), YAML));
@@ -305,7 +305,7 @@ describe('YAML', () => {
   });
   test('the same decisions as for JSON', async () => {
     const i = await from(YAML), { answer, udm } = await update(i, u => { u.field('Order/price').type = { builtin: 'string' }; }), done = await decide(i, udm.doc, answer.rows[0].id, option(answer, 'take-out'));
-    expect(text(done.answer)).toBe(YAML.replace('type: number\n    multipleOf: 0.01', 'type: string'));
+    expect(text(done.answer)).toBe(YAML.replace('type: number\n    multipleOf: 0.05', 'type: string'));
   });
   test('JSON and YAML files together', async () => {
     const main = JSON.stringify(order({ a: { $ref: 'types.yaml#/$defs/Address' } }), null, 2), i = (await imported([{ path: 'main.json', bytes: bytes(main) }, { path: 'types.yaml', bytes: bytes(YAML) }]))!, { answer } = await update(i, u => { u.named('Address').name = 'Place'; });
@@ -345,7 +345,7 @@ test('a definition can be removed together with its only use', async () => {
 
 describe('several changes', () => {
   test('one that a later check refuses is not called "no problem" while another one is a conflict', async () => {
-    const i = await from(order({ price: { type: 'number', multipleOf: 0.01 }, pay: { oneOf: [{ type: 'object', properties: { a: T }, required: ['a'] }, { type: 'object', properties: { b: T }, required: ['b'] }] }, low: { type: 'integer', minimum: 5 }, note: T })), { answer } = await update(i, u => {
+    const i = await from(order({ price: { type: 'number', multipleOf: 0.05 }, pay: { oneOf: [{ type: 'object', properties: { a: T }, required: ['a'] }, { type: 'object', properties: { b: T }, required: ['b'] }] }, low: { type: 'integer', minimum: 5 }, note: T })), { answer } = await update(i, u => {
       u.field('Order/price').type = { builtin: 'string' }; u.limit('Order/pay/a', 'maxLength', 5); u.field('Order/note').name = 'remark';
     });
     expect(answer.rows.map(r => [r.at.split(' / ').at(-1), r.state])).toEqual(expect.arrayContaining([['price', 'conflict'], ['a', 'conflict'], ['note', 'updated']]));

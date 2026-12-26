@@ -23,14 +23,16 @@ export function xmllint(files: string[], schema?: string): boolean[] | undefined
 }
 
 const SIMPLE: [string, string[]][] = [['xs:string', ['x', '', 'abc def']], ['xs:integer', ['7', '-3', 'x', '1.5']], ['xs:positiveInteger', ['1', '0', '12']], ['xs:decimal', ['1.50', '-2', 'y']], ['xs:boolean', ['true', '0', 'yes']], ['xs:date', ['2026-01-31', '2026-02-30']], ['xs:byte', ['127', '128']],
-  ['Code', ['AB', 'ABC', 'ab']], ['Small', ['1', '10', '11']], ['Either', ['one', 'two', 'three']], ['Short', ['ab', 'abc', 'abcd']], ['Kind', ['X', 'Y', 'Z']]];
+  ['Code', ['AB', 'ABC', 'ab']], ['Small', ['1', '10', '11']], ['Either', ['one', 'two', 'three']], ['Short', ['ab', 'abc', 'abcd']], ['Kind', ['X', 'Y', 'Z']], ['Money', ['1.50', '1.500', '1.505', '1234.5', '0', '99999']], ['Part', ['0.5', '0', '1', '0.05']]];
 export const HEAD = `<xs:schema xmlns:xs="${XSD}">
 <xs:simpleType name="Code"><xs:restriction base="xs:string"><xs:pattern value="[A-Z]{2}"/><xs:pattern value="[A-Z]{3}"/></xs:restriction></xs:simpleType>
 <xs:simpleType name="Small"><xs:restriction base="xs:positiveInteger"><xs:maxExclusive value="11"/></xs:restriction></xs:simpleType>
 <xs:simpleType name="Either"><xs:union><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="one"/></xs:restriction></xs:simpleType><xs:simpleType><xs:restriction base="xs:string"><xs:enumeration value="two"/></xs:restriction></xs:simpleType></xs:union></xs:simpleType>
 <xs:simpleType name="Short0"><xs:restriction base="xs:string"><xs:minLength value="2"/><xs:maxLength value="5"/></xs:restriction></xs:simpleType>
 <xs:simpleType name="Short"><xs:restriction base="Short0"><xs:maxLength value="3"/></xs:restriction></xs:simpleType>
-<xs:simpleType name="Kind"><xs:restriction base="xs:string"><xs:enumeration value="X"/><xs:enumeration value="Y"/></xs:restriction></xs:simpleType>\n`;
+<xs:simpleType name="Kind"><xs:restriction base="xs:string"><xs:enumeration value="X"/><xs:enumeration value="Y"/></xs:restriction></xs:simpleType>
+<xs:simpleType name="Money"><xs:restriction base="xs:decimal"><xs:totalDigits value="5"/><xs:fractionDigits value="2"/></xs:restriction></xs:simpleType>
+<xs:simpleType name="Part"><xs:restriction base="xs:decimal"><xs:minExclusive value="0"/><xs:maxExclusive value="1"/></xs:restriction></xs:simpleType>\n`;
 
 /** A random schema, and a function that writes a random message, which is often wrong. "ordered": what is wrong is not only the order. */
 export function randomXsd(r: Random): { text: string; message: () => { text: string; ordered: boolean } } {
@@ -84,8 +86,9 @@ export function fits(definitions: Definition[], start: string, message: Node): b
     const form: Record<string, RegExp> = { integer: /^[+-]?\d+$/, decimal: /^[+-]?(\d+(\.\d*)?|\.\d+)$/, boolean: /^(true|false|0|1)$/, date: /^\d{4}-\d\d-\d\d$/ };
     if (Object.hasOwn(form, b) && !form[b].test(s)) return false;
     if (b === 'date' && new Date(s).toISOString().slice(0, 10) !== s) return false;
-    const v = b === 'integer' || b === 'decimal' ? Number(s) : b === 'boolean' ? s === 'true' || s === '1' : s, size = [...s].length, n = Number(v);
-    return limits.every(({ kind, value: l }) => kind === 'enum' ? (l as unknown[]).includes(v) : kind === 'pattern' ? new RegExp(`^(?:${l as string})$`, 'u').test(s) : kind === 'minimum' ? n >= (l as number) : kind === 'maximum' ? n <= (l as number) : kind === 'minLength' ? size >= (l as number) : kind === 'maxLength' ? size <= (l as number) : false);
+    const v = b === 'integer' || b === 'decimal' ? Number(s) : b === 'boolean' ? s === 'true' || s === '1' : s, size = [...s].length, n = Number(v), [whole, part = ''] = s.replace(/^[+-]/, '').replace(/^0+/, '').split('.'), digits = part.replace(/0+$/, '');
+    return limits.every(({ kind, value: l }) => kind === 'enum' ? (l as unknown[]).includes(v) : kind === 'pattern' ? new RegExp(`^(?:${l as string})$`, 'u').test(s) : kind === 'minimum' ? n >= (l as number) : kind === 'maximum' ? n <= (l as number) : kind === 'minLength' ? size >= (l as number) : kind === 'maxLength' ? size <= (l as number)
+      : kind === 'exclusiveMinimum' ? n > (l as number) : kind === 'exclusiveMaximum' ? n < (l as number) : kind === 'fractionDigits' ? digits.length <= (l as number) : kind === 'totalDigits' ? whole.length + digits.length <= (l as number) : kind === 'format');
   };
   const type = (m: Node, t: Type): boolean => {
     // Says where the schema is, and is not part of the message.
@@ -119,13 +122,13 @@ export function randomXmlUdm(r: Random): { definitions: Definition[]; message: (
   const made: Definition[] = [], by = new Map<string, Definition>();
   let n = 0;
   const own = (more: Omit<Definition, 'id'>, id = `d${++n}`): Type => { const d = { id, ...more }; made.push(d); by.set(id, d); return { ref: { definition: id } }; };
-  const VALUES: Record<string, string[]> = { string: ['', 'x', 'AB', 'ABC', 'abcdef', '7'], integer: ['0', '1', '5', '12', 'x', '1.5'], decimal: ['0.5', '1', '-3', 'x'], boolean: ['true', '0', 'x'], date: ['2026-01-31', '2026-02-30'] };
+  const VALUES: Record<string, string[]> = { string: ['', 'x', 'AB', 'ABC', 'abcdef', '7'], integer: ['0', '1', '5', '12', 'x', '1.5'], decimal: ['0.5', '1', '-3', '12.25', 'x'], boolean: ['true', '0', 'x'], date: ['2026-01-31', '2026-02-30'] };
   const value = (): Type => {
     // A text comes last, because everything is a text.
     if (r.chance(0.12)) return own({ ...r.chance(0.4) && { name: `N${++n}` }, type: { union: { kind: 'anyOf', options: ['integer', 'boolean', 'date'].map(b => ({ id: `o${++n}`, name: b, type: { builtin: b } })).slice(r.below(2)) } } });
     const b = r.one(Object.keys(VALUES)), number = b === 'integer' || b === 'decimal', plain = { builtin: b };
     if (r.chance(0.5)) return plain;
-    const limits: NonNullable<Definition['constraints']> = b === 'string' ? r.some<{ kind: string; value: unknown }>([{ kind: 'minLength', value: r.below(3) }, { kind: 'maxLength', value: 1 + r.below(4) }, { kind: 'pattern', value: r.one(['[A-Z]{2}', 'x|AB', '^[A-Z]+$', '(?:x|[^a-c])*?']) }], 0.4) : number ? r.some([{ kind: 'minimum', value: r.one([0, 0.5, 1]) }, { kind: 'maximum', value: r.one([4.5, 5, 0]) }], 0.6) : [];
+    const limits: NonNullable<Definition['constraints']> = b === 'string' ? r.some<{ kind: string; value: unknown }>([{ kind: 'minLength', value: r.below(3) }, { kind: 'maxLength', value: 1 + r.below(4) }, { kind: 'pattern', value: r.one(['[A-Z]{2}', 'x|AB', '^[A-Z]+$', '(?:x|[^a-c])*?']) }], 0.4) : number ? r.some([{ kind: 'minimum', value: r.one([0, 0.5, 1]) }, { kind: 'maximum', value: r.one([4.5, 5, 0]) }, ...b === 'decimal' ? [{ kind: 'exclusiveMinimum', value: r.one([0, 0.5]) }, { kind: 'exclusiveMaximum', value: r.one([5, 12.25]) }, { kind: 'fractionDigits', value: r.one([0, 1]) }, { kind: 'totalDigits', value: r.one([2, 3]) }] : []], b === 'decimal' ? 0.35 : 0.6) : [];
     if (r.chance(0.3) && b !== 'date') limits.push({ kind: 'enum', value: { string: ['x', 'AB', ''], integer: [0, 5, 0.5], decimal: [0.5, 1], boolean: [true] }[b] });
     const first = own({ ...r.chance(0.4) && { name: `N${++n}` }, type: plain, ...limits.length && { constraints: limits } });
     return r.chance(0.25) && (number || b === 'string') ? own({ type: first, constraints: [number ? { kind: 'maximum', value: r.one([3, 9]) } : { kind: 'maxLength', value: r.one([1, 5]) }] }) : first;

@@ -5,7 +5,7 @@ export interface DefinitionRef { document: string; definition: string }
 export type Type =
   | { builtin: string }
   | { ref: { definition: string } }
-  | { array: { items: Type; minItems?: number; maxItems?: number; /** Only written if it is true. */ nullableItems?: boolean } }
+  | { array: { items: Type; minItems?: number; maxItems?: number; /** Only written if it is true. */ nullableItems?: boolean; /** No entry is there twice. Only written if it is true. */ uniqueItems?: boolean } }
   | { object: ObjectType }
   | { union: Union };
 
@@ -43,9 +43,14 @@ export interface Element {
   default?: unknown;
   description?: string;
   sensitive?: boolean;
+  /** Values that somebody gave as an example. They are no rules, and can contain personal data. */
+  examples?: unknown[];
+  deprecated?: boolean;
+  /** "readOnly": only in what a system answers. "writeOnly": only in what is sent to it. */
+  access?: string;
 }
 
-export interface Definition { id: string; name?: string; type: Type; constraints?: { kind: string; value: unknown }[] }
+export interface Definition { id: string; name?: string; description?: string; type: Type; constraints?: { kind: string; value: unknown }[] }
 
 /** Where this version of a schema came from. The paths are relative to its file. */
 export interface Origin { format: string; main: string; others?: string[]; /** The file that says where each field comes from. */ links?: string }

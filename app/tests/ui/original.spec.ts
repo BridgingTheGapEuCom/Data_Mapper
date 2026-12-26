@@ -207,7 +207,7 @@ test('a schema from before is connected with its original, what is not certain i
   await expect(page.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
 });
 
-const PRICE = '{\n  "$schema": "https://json-schema.org/draft/2020-12/schema",\n  "title": "Order",\n  "type": "object",\n  "properties": {\n    "price": { "type": "number", "multipleOf": 0.01, "x-unit": "EUR" },\n    "note": { "type": "string" }\n  }\n}';
+const PRICE = '{\n  "$schema": "https://json-schema.org/draft/2020-12/schema",\n  "title": "Order",\n  "type": "object",\n  "properties": {\n    "price": { "type": "number", "multipleOf": 0.05, "x-unit": "EUR" },\n    "note": { "type": "string" }\n  }\n}';
 async function toText(page: Page) {
   await page.getByRole('treeitem', { name: /^Order/ }).last().press('ArrowRight');
   await page.getByRole('treeitem', { name: /^price/ }).click();
@@ -225,7 +225,7 @@ test('a conflict is decided with its consequences in view, saved, still there af
   await take.press('Enter');
   await expect(take).toHaveAttribute('aria-expanded', 'true');
   const would = report.getByRole('region', { name: /^What this means/ });
-  await expect(would).toContainText('"multipleOf": 0.01 is taken out of the original');
+  await expect(would).toContainText('"multipleOf": 0.05 is taken out of the original');
   await expect(would).toContainText('order.json, line 6');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
   await would.getByRole('button', { name: 'Cancel' }).press('Enter');
@@ -236,7 +236,7 @@ test('a conflict is decided with its consequences in view, saved, still there af
   await expect(save(page)).toBeEnabled();
   await expect(report).toContainText('1 decision about the original');
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
-  expect((await saved(page)).bytes.toString()).toBe(PRICE.replace('"number", "multipleOf": 0.01', '"string"'));
+  expect((await saved(page)).bytes.toString()).toBe(PRICE.replace('"number", "multipleOf": 0.05', '"string"'));
   // Saved, and read again from the folder.
   await page.getByRole('button', { name: /^Save \d files$/ }).click();
   await expect(page.locator('footer')).toContainText('Saved');

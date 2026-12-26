@@ -44,14 +44,14 @@ class Side {
   }
   /** The lists around a type, and the definition of what is in them. */
   chain(t: Type) {
-    const lists: { definition?: Definition; min?: number; max?: number; nulls?: boolean }[] = [], seen = new Set<string>();
+    const lists: { definition?: Definition; min?: number; max?: number; nulls?: boolean; unique?: boolean }[] = [], seen = new Set<string>();
     let entry: Definition | undefined, end: Type = t;
     for (;;) {
       const d: Definition | undefined = 'ref' in end ? this.definitions.get(end.ref.definition) : undefined, inner: Type = d && !d.name ? d.type : end;
       if (d && seen.has(d.id)) break;
       if (d) seen.add(d.id);
       if (!('array' in inner)) { entry = d; break; }
-      lists.push({ definition: d, min: inner.array.minItems, max: inner.array.maxItems, nulls: inner.array.nullableItems });
+      lists.push({ definition: d, min: inner.array.minItems, max: inner.array.maxItems, nulls: inner.array.nullableItems, unique: inner.array.uniqueItems });
       end = inner.array.items;
     }
     return { lists, entry, end };
@@ -66,7 +66,7 @@ const dynamic = (e: Element) => e.role === 'entries' || isPart(e);
 const special = (e: Element) => dynamic(e) || e.role === 'option';
 const partsIn = (d: Definition): Element[] => objectOf(d) ? allParts(d.type) : [];
 const keyOf = (e: Element) => `${e.role} ${e.name}`;
-const known = new Set(['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive', 'constraints']);
+const known = new Set(['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive', 'constraints', 'examples', 'deprecated', 'access']);
 /** A kind as it is in the file. */
 const optionOf = (s: Side, id: string) => { const t = s.fields.get(id)?.owner.type; return t && 'union' in t ? t.union.options.find(o => o.id === id) : undefined; };
 /** What the application does not know is not lost. */
@@ -118,17 +118,17 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
   // ---- what is different ----
   function said(s: Side, t: Type, d?: Definition): Map<string, string> {
     const out = new Map<string, string>(), add = (k: string, v: unknown) => { if (v !== undefined) out.set(k, typeof v === 'string' ? v : JSON.stringify(v)); };
-    const limits = (x: Definition) => { for (const c of x.constraints ?? []) add(c.kind, c.value); if (objectOf(x)?.union !== undefined) { add('choice', { types: 'one of several kinds', oneOf: 'exactly one of several kinds', anyOf: 'one or more of several kinds' }[objectOf(x)!.union!] ?? objectOf(x)!.union); return; } for (const c of objectOf(x)?.composition ?? []) add(c.kind, `${c.required ? 'one of' : 'at most one of'} ${c.options.map(o => o.map(i => fieldName(s, i)).sort().join(' with ')).sort().join(', ')}`); };
+    const limits = (x: Definition) => { if (x !== d) add('the description of its type', x.description); for (const c of x.constraints ?? []) add(c.kind, c.value); if (objectOf(x)?.union !== undefined) { add('choice', { types: 'one of several kinds', oneOf: 'exactly one of several kinds', anyOf: 'one or more of several kinds' }[objectOf(x)!.union!] ?? objectOf(x)!.union); return; } for (const c of objectOf(x)?.composition ?? []) add(c.kind, `${c.required ? 'one of' : 'at most one of'} ${c.options.map(o => o.map(i => fieldName(s, i)).sort().join(' with ')).sort().join(', ')}`); };
     const { lists, entry, end } = s.chain(t), last = entry && !entry.name ? entry : undefined, words = entry?.name ? nameOf(s, entry) : last && 'ref' in last.type ? said(s, last.type).get('type')! : ((x: Type) => 'builtin' in x ? x.builtin : 'object' in x ? 'object' : 'union' in x ? 'several kinds' : 'missing definition')(last?.type ?? end);
     add('type', `${lists.map(() => 'list of ').join('')}${words}`);
-    lists.forEach(l => { if (l.nulls) add('entries', 'can be null'); add('minimum entries', l.min); add('maximum entries', l.max); if (l.definition && l.definition !== d) limits(l.definition); });
+    lists.forEach(l => { if (l.nulls) add('entries', 'can be null'); if (l.unique) add('twice', 'no'); add('minimum entries', l.min); add('maximum entries', l.max); if (l.definition && l.definition !== d) limits(l.definition); });
     if (d) limits(d);
     if (last) limits(last);
     return out;
   }
   function changes(was: Map<string, string>, is: Map<string, string>) {
     const cut = (v: string) => v.length > 80 ? `${v.slice(0, 80)}…` : v;
-    return [...new Set([...was.keys(), ...is.keys()])].filter(k => was.get(k) !== is.get(k)).map(k => !was.has(k) ? `${k} ${cut(is.get(k)!)} is new` : !is.has(k) ? `${k} ${cut(was.get(k)!)} is gone` : k === 'pattern' ? `pattern is written in another way: was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)} (this can still mean the same)` : k === 'type' ? `was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}` : `${k} was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}`);
+    return [...new Set([...was.keys(), ...is.keys()])].filter(k => was.get(k) !== is.get(k)).map(k => k === 'twice' ? (is.has(k) ? 'no entry can be there twice now' : 'an entry can be there twice now') : !was.has(k) ? `${k} ${cut(is.get(k)!)} is new` : !is.has(k) ? `${k} ${cut(was.get(k)!)} is gone` : k === 'pattern' ? `pattern is written in another way: was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)} (this can still mean the same)` : k === 'type' ? `was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}` : `${k} was ${cut(was.get(k)!)}, is ${cut(is.get(k)!)}`);
   }
   const different: Comparison['different'] = [];
   let unchanged = 0;
@@ -145,11 +145,16 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
       if (x.nullable !== y.nullable) all.push(y.nullable ? 'can be null now' : 'cannot be null any more');
       all.push(...changes(new Map([...said(a, x.type), ...x.default !== undefined ? [['default', JSON.stringify(x.default)] as const] : []]), new Map([...said(b, y.type), ...y.default !== undefined ? [['default', JSON.stringify(y.default)] as const] : []])));
       if (y.description !== undefined && x.description !== y.description) all.push(x.description === undefined ? 'has a description now' : 'has another description');
+      // The examples themselves are not shown. They can be somebody's data.
+      if (y.examples?.length && JSON.stringify(x.examples) !== JSON.stringify(y.examples)) all.push(x.examples?.length ? 'has other examples' : 'has examples now');
+      if (Boolean(x.deprecated) !== Boolean(y.deprecated)) all.push(y.deprecated ? 'is deprecated now' : 'is not deprecated any more');
+      if (x.access !== y.access) all.push(y.access === undefined ? `is not only for ${x.access === 'writeOnly' ? 'requests' : 'responses'} any more` : `is only for ${y.access === 'writeOnly' ? 'requests' : 'responses'} now ("${y.access}")`);
     } else if (d && e) {
       // One without a name is shown at the field that it belongs to.
       if (!d.name) continue;
       if (d.name !== e.name) all.push(e.name ? `is called ${e.name} now` : 'has no name any more');
       all.push(...changes(said(a, d.type, d), said(b, e.type, e)));
+      if (e.description !== undefined && d.description !== e.description) all.push(d.description === undefined ? 'has a description now' : 'has another description');
     }
     if (all.length) different.push({ ...a.thing(from), now: to, text: all.join('; '), moved }); else unchanged++;
   }
@@ -163,7 +168,7 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
     return has.has(owner.id) && (around === undefined || has.has(around));
   };
   const missing = listed(a, found), extra = listed(b, ids);
-  const kept = (e: { description?: string }, x: Element) => ({ ...e.description === undefined && x.description !== undefined && { description: x.description }, ...x.sensitive !== undefined && { sensitive: x.sensitive }, ...others(x) });
+  const kept = (e: { description?: string; examples?: unknown[] }, x: Element) => ({ ...e.examples === undefined && x.examples !== undefined && { examples: x.examples }, ...e.description === undefined && x.description !== undefined && { description: x.description }, ...x.sensitive !== undefined && { sensitive: x.sensitive }, ...others(x) });
   const definitions = withIds(next.map(d => {
     const was = ids.has(d.id) ? a.definitions.get(ids.get(d.id)!)! : undefined, o = objectOf(d);
     const type: Type = 'union' in d.type ? { union: { ...d.type.union, options: d.type.union.options.map(e => ({ ...e, ...others(ids.has(e.id) ? optionOf(a, ids.get(e.id)!) ?? {} : {}) })) } } : !o ? d.type : { object: { ...o, elements: o.elements.map(e => {
@@ -171,7 +176,7 @@ export function compareVersions(old: Definition[], next: Definition[], same: Rec
       // What an architect has written stays, unless the source says something itself.
       return x ? { ...e, ...kept(e, x) } : e;
     }), ...o.entries && { entries: { ...o.entries, ...Object.fromEntries((['key', 'value'] as const).map(k => { const e = o.entries![k], x = ids.has(e.id) ? a.fields.get(ids.get(e.id)!)!.element : undefined; return [k, x ? { ...e, ...kept(e, x) } : e]; })) } as Entries } } };
-    return { ...d, type, ...was && others(was) };
+    return { ...d, type, ...d.description === undefined && was?.name && was.description !== undefined && { description: was.description }, ...was && others(was) };
   }), id => ids.get(id) ?? id);
   return {
     unchanged, different, ids, definitions,

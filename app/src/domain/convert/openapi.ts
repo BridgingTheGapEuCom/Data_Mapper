@@ -1,6 +1,6 @@
 import type { Adapter, Choice, Decisions, Found, Operation } from './adapter';
 import { areas, OPENAPI_MAPS, references, REMARKS, type Draft } from './jsonDrafts';
-import { Reader } from './jsonRead';
+import { READING, Reader, type Remarks } from './jsonRead';
 import { OPENAPI, writer } from './jsonWrite';
 import { isObject, step, steps } from './read';
 import { Blocked, Stop, type Look, type Place, type Report } from './report';
@@ -101,6 +101,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked, r
     return reader.parameters(at, name, all.map(p => {
       const { source } = p, value = object(source.value), where = `${label} / ${p.name}`;
       let schema = inside(source, 'schema');
+      const remarks: Remarks = {}, takes: string[] = [];
       if (old) {
         // Here, a parameter is a schema itself, with some more properties.
         const { name: _, in: _in, required: _r, description: _d, ...rest } = value;
@@ -113,9 +114,15 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked, r
           schema = inside(source, 'content', type, 'schema');
           report.note({ outcome: 'approximated', code: 'in-text', text: `It is a text that contains ${type}. Here it is what this text says.`, significant: false, ...placeOf(source, where) });
         }
-        once(source, where, ['name', 'in', 'required', 'description', 'schema', 'content'], look => { for (const k of ['style', 'explode', 'allowReserved', 'allowEmptyValue']) look.note(k, 'lost', 'style', 'How a value is written is not kept', false); });
+        if ((reading ?? READING) > 4) {
+          // A parameter says itself what a schema says about a field.
+          const named = isObject(value.examples) ? Object.values(value.examples) : [], values = named.flatMap(x => isObject(x) && 'value' in x ? [x.value] : []);
+          if (named.length && values.length === named.length) { remarks.examples = values; takes.push('examples'); } else if ('example' in value) { remarks.examples = [value.example]; takes.push('example'); }
+          if (typeof value.deprecated === 'boolean') { takes.push('deprecated'); if (value.deprecated) remarks.deprecated = true; }
+        }
+        once(source, where, ['name', 'in', 'required', 'description', 'schema', 'content'], look => { look.take(...takes); for (const k of ['style', 'explode', 'allowReserved', 'allowEmptyValue']) look.note(k, 'lost', 'style', 'How a value is written is not kept', false); });
       }
-      return { name: p.name, required: p.required, description: source.description ?? text(value.description), schema: schema.value ?? {}, place: schema.place, pointer: schema.pointer, from: p.key ?? source };
+      return { name: p.name, required: p.required, remarks, description: source.description ?? text(value.description), schema: schema.value ?? {}, place: schema.place, pointer: schema.pointer, from: p.key ?? source };
     }), from);
   };
   const headers = (of: Target, name: string, label: string) => {

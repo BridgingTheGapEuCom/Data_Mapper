@@ -1,4 +1,5 @@
 import { findNodeAtLocation, parseTree, printParseErrorCode, visit } from 'jsonc-parser';
+import { inexactly } from './limits';
 import { Blocked, LIMITS } from './report';
 import { decode } from './bytes';
 import { parseXml } from './xml';
@@ -19,13 +20,6 @@ export function valueAt(value: unknown, pointer: string): unknown {
   }
   return x;
 }
-
-/** The digits of a number and where they start, so that 1.50 and 15e-1 are the same. */
-function digits(text: string) {
-  const [, whole, part = '', power = '0'] = /^[-+]?(\d*)\.?(\d*)(?:e([-+]?\d+))?$/i.exec(text) ?? [], all = `${whole}${part}`.replace(/^0+/, '');
-  return whole === undefined ? undefined : `${all.replace(/0+$/, '')} ${all ? Number(power) - part.length + (all.length - all.replace(/0+$/, '').length) : 0}`;
-}
-export const inexactly = (text: string, value: number) => { const d = digits(text); return d !== undefined && d !== digits(String(value)); };
 
 const tooDeep = () => new Blocked('too-deep', `This is nested more than ${LIMITS.nesting} levels deep, or contains itself`);
 function checkDepth(value: unknown) {

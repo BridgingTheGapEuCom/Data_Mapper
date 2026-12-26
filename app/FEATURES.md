@@ -227,7 +227,9 @@ The selected field stays selected when you change the view. Properties that the 
 | To do this | Use |
 | --- | --- |
 | Change a name, description, type, role, default, or whether a field is required, nullable or sensitive | The Properties panel |
-| Set allowed values, a pattern, a length, a range or the number of items | The Properties panel |
+| Set allowed values, a pattern, a format, a length, a range, the digits of a number, the number of items, or that no item is there twice | The Properties panel |
+| Say more about a field: examples, deprecated, or only in requests or responses (**Sent in**) | The Properties panel |
+| Describe a reusable definition | Its page |
 | Add a field | **Add field**. It goes into the selected object, or after the selected simple field |
 | Add a reusable definition | **Add definition** |
 | Make an anonymous definition reusable | **Promote to reusable definition**, and a name |
@@ -237,6 +239,8 @@ The selected field stays selected when you change the view. Properties that the 
 A text is applied with Enter or when you leave it, and Escape takes it back.
 
 - Limits belong to a definition. The first limit of a plain field adds an anonymous definition for it.
+- **More than** and **Less than** are for numbers that are not whole. For whole numbers, use the lowest and the highest value.
+- A **Format**, such as `uuid`, is a remark. Nothing checks it.
 - A reusable definition is changed on its own page, which says how many places use it. It cannot be removed while a field uses it.
 - An anonymous definition is removed together with its field.
 - Before something is removed that a mapping or integration uses, a question names them. The same goes for a new version. The mappings are never changed.
@@ -303,6 +307,8 @@ The rules are in the [design](./PLAN_5_DESIGN.md).
 | **On purpose** | Files from the internet. Add them yourself |
 | **Not built yet** | A `$schema` without a version (`http://json-schema.org/schema#`); allowed values that are objects or lists |
 
+Examples are taken over. They can contain personal data, so the import says how many fields have some. Their values are shown only in the Properties of the Schema Editor.
+
 If a difference changes which messages are valid, one box has to be ticked before the import or export.
 
 The originals are kept unchanged, byte by byte, in the folder `originals` beside the schema. **About this schema** names and opens them. **Compare with the original** makes the report again, and shows how the schema differs from it.
@@ -328,12 +334,12 @@ An import also writes a file `….source.json` beside the schema. It says where 
 
 - Only the places that you changed are different. Everything else stays letter for letter: other keywords, spaces, references, and in YAML also comments and anchors. **Show** has "Only what changed" and each file.
 - **Updated** lists what was written. Below it are things to look at, such as an `x-` keyword that still contains an old name.
-- **Conflict** means that a rule of the original stands against the change, such as `multipleOf` for a text. **Not possible** means that the change cannot be written. Both say why, and in which line.
+- **Conflict** means that a rule of the original stands against the change, such as `multipleOf` 0.05 for a text. **Not possible** means that the change cannot be written. Both say why, and in which line.
 - If one change cannot be written, no file is made. Take that change back, change it in the schema, or decide the conflict.
 - A change inside of `oneOf` is only written if it is certain that messages of the other alternatives are not concerned. If not, it is a conflict or not possible. Removing all fields of an alternative removes the alternative.
 - For [several kinds](#several-kinds), a kind is changed, added or removed in the list of alternatives or types. In a list of types, a kind has no name of its own.
 - For [dynamic entries](#dynamic-entries), the rule for other names is changed. If the original has several different rules for names, they stay as they are, and only the fields with a name can be changed.
-- A schema that was imported with an older version is read as it was then.
+- A schema that was imported with an older version is read as it was then. Formats, digits, examples and the like were not known then, so they cannot be written into its original.
 - Before you can save it, the result is read again and compared with your schema. What only the original says is compared with the original.
 
 **Deciding a conflict.** Below a conflict are the ways out that work for it. Each opens what it would do, and only **Apply** does it:
@@ -396,6 +402,8 @@ UDM keeps neither the order of elements nor namespaces, so almost every XSD need
 ## Problems, undo and saving
 
 - **Problems:** the status bar counts the errors, warnings and notes of the open document, and how far a mapping is. A click opens the list, which leads to the field or operation. Problems are also marked in the trees.
+- **Limits:** if a text of up to 50 characters goes into a field for 35, this is a warning, which can be accepted with a reason. If it can never fit, it is an error. If the source has no limit, it is only a note. Patterns and formats are not compared.
+- **Requests and responses:** a field that only responses have is a warning in a request.
 - **Undo and redo** work on the files of the open document.
 - **Save** writes all changed files. Errors never prevent it.
 - **Only the affected lines change.** Everything else in the file stays as it was written.

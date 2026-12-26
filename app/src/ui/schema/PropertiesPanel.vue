@@ -4,6 +4,7 @@
 import { computed, nextTick, ref, useTemplateRef, watch } from 'vue';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import type { Definition } from '../../domain/formats';
+import { inexactly } from '../../domain/convert/limits';
 import { fileName } from '../../domain/project';
 import { elementName, type Item, type SchemaModel, type Use } from '../../domain/schema';
 import type { SchemaUser } from '../../domain/schemaUse';
@@ -25,7 +26,7 @@ interface Section { title: string; note?: string; definition?: Definition; lines
 const item = computed(() => selected ? model.item(selected) : undefined);
 const json = (v: unknown) => JSON.stringify(v);
 const many = (n: number) => `${n} ${n === 1 ? 'place' : 'places'}`;
-const limits: Record<string, string> = { enum: 'Allowed values', pattern: 'Pattern', minLength: 'Minimum length', maxLength: 'Maximum length', minimum: 'Minimum', maximum: 'Maximum' };
+const limits: Record<string, string> = { enum: 'Allowed values', pattern: 'Pattern', minLength: 'Minimum length', maxLength: 'Maximum length', minimum: 'Minimum', maximum: 'Maximum', exclusiveMinimum: 'More than', exclusiveMaximum: 'Less than', fractionDigits: 'Digits after the point', totalDigits: 'Digits in all', format: 'Format' };
 /** Everything that the application does not know is still shown, as it is written in the file. */
 const others = (o: object, known: string[]): Line[] => Object.entries(o).filter(([k]) => !known.includes(k)).map(([k, v]) => ({ label: `"${k}"`, text: json(v) }));
 
@@ -40,10 +41,12 @@ function yesNo(label: string, value: unknown, none: { label: string; always?: bo
   return choice(label, now, [...none.always ? [{ value: '', label: none.label }] : [], ...known ? [] : [{ value: now, label: now ? `${now} (not valid)` : none.label }], { value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }], v => set(v === '' ? undefined : v === 'true'));
 }
 /** A text that has to be a number. An empty one takes the property away. */
+const tooLong = (v: string) => `${v} has too many digits. It would be saved as ${Number(v)}`;
 function number(label: string, value: unknown, set: (v: number | undefined) => Change, whole = false): Line {
   return text(label, value === undefined ? undefined : typeof value === 'number' ? value : json(value), v => {
     const n = Number(v);
     if (v.trim() && (!Number.isFinite(n) || (whole && (!Number.isInteger(n) || n < 0)))) return { refused: whole ? 'This has to be a whole number, 0 or more' : 'This has to be a number' };
+    if (v.trim() && inexactly(v.trim(), n)) return { refused: tooLong(v.trim()) };
     return set(v.trim() ? n : undefined);
   });
 }
@@ -81,11 +84,31 @@ function defaultLines(x: Item): Line[] {
   return [has, isNumber(base) ? number('Default value', now, set) : { label: 'Default value', text: '', input: { value: typeof now === 'string' ? now : '', hint: now === undefined ? 'Not written yet. Type the value.' : now === '' ? 'An empty text' : undefined, commit: v => change(set(v)) } }];
 }
 const asked = ref<string>();
+/** One example per line, if every example is a line of its own and of the right type. */
+function exampleLine(x: Item): Line[] {
+  const e = x.element!, base = baseWords(x), all = e.examples ?? [], label = 'Examples', set = (v: unknown[]) => editor.setField(e.id, 'examples', v.length ? v : undefined);
+  const list = Boolean(editor.slot(x)?.list), numbers = isNumber(base), text = !list && ['string', 'date', 'time', 'dateTime', 'binary'].includes(base ?? '');
+  if (Array.isArray(all) && (text || (numbers && !list)) && all.every(v => numbers ? typeof v === 'number' : typeof v === 'string' && v.trim() && !/[\r\n]/.test(v))) return [{ label, text: '', input: { value: all.join('\n'), lines: true, hint: 'One per line. No personal data', commit: async v => {
+    const lines = v.split(/\r?\n/).filter(l => l.trim()), wrong = numbers ? lines.find(l => !Number.isFinite(Number(l)) || inexactly(l.trim(), Number(l))) : undefined;
+    return wrong !== undefined ? Number.isFinite(Number(wrong)) ? tooLong(wrong.trim()) : `${wrong} is not a number` : change(set(numbers ? lines.map(Number) : lines));
+  } } }];
+  return e.examples === undefined ? [] : [choice(label, 'now', [{ value: '', label: 'None' }, { value: 'now', label: json(e.examples) }], () => editor.setField(e.id, 'examples', undefined))];
+}
+const accesses: Record<string, string> = { '': 'Requests and responses', readOnly: 'Only in responses (readOnly)', writeOnly: 'Only in requests (writeOnly)' };
+function remarkLines(x: Item): Line[] {
+  const e = x.element!, access = e.access ?? '';
+  return [
+    ...exampleLine(x),
+    choice('Sent in', access, [...access in accesses ? [] : [{ value: access, label: `${access} (not known)` }], ...Object.entries(accesses).map(([value, label]) => ({ value, label }))], v => editor.setField(e.id, 'access', v || undefined)),
+    choice('Deprecated', String(e.deprecated === true), [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }], v => editor.setField(e.id, 'deprecated', v === 'true' ? true : undefined)),
+  ];
+}
 
 type Limit = { kind: string; value: unknown };
 /** The limits that fit a simple type, and all others that are there. */
 function limitLines(builtin: string | undefined, now: Limit[], set: (kind: string, value: unknown) => Change): Line[] {
-  const fit = builtin === 'string' ? ['enum', 'pattern', 'minLength', 'maxLength'] : isNumber(builtin) ? ['enum', 'minimum', 'maximum'] : [];
+  // For a whole number, "more than 0" is "at least 1". So there is only one way to say it.
+  const fit = builtin === 'string' ? ['enum', 'pattern', 'minLength', 'maxLength', 'format'] : builtin === 'integer' ? ['enum', 'minimum', 'maximum', 'totalDigits', 'format'] : isNumber(builtin) ? ['enum', 'minimum', 'exclusiveMinimum', 'maximum', 'exclusiveMaximum', ...builtin === 'decimal' ? ['fractionDigits', 'totalDigits'] : [], 'format'] : [];
   const kinds = [...fit, ...now.map(c => c.kind).filter(k => !fit.includes(k))];
   return kinds.map((kind): Line => {
     const value = now.find(c => c.kind === kind)?.value, label = limits[kind] ?? `"${kind}"`, there = now.some(c => c.kind === kind);
@@ -93,12 +116,15 @@ function limitLines(builtin: string | undefined, now: Limit[], set: (kind: strin
       const all = (value ?? []) as unknown[], numbers = isNumber(builtin);
       // One value per line works only if every value is a line of its own and of the right type.
       if (all.every(v => numbers ? typeof v === 'number' : typeof v === 'string' && v.trim() && !/[\r\n]/.test(v))) return { label, text: '', input: { value: all.join('\n'), lines: true, hint: 'One value per line', commit: async v => {
-        const lines = v.split(/\r?\n/).filter(l => l.trim()), wrong = numbers ? lines.find(l => !Number.isFinite(Number(l))) : undefined;
-        return wrong !== undefined ? `${wrong} is not a number` : change(set(kind, lines.length ? numbers ? lines.map(Number) : lines : undefined));
+        const lines = v.split(/\r?\n/).filter(l => l.trim()), wrong = numbers ? lines.find(l => !Number.isFinite(Number(l)) || inexactly(l.trim(), Number(l))) : undefined;
+        return wrong !== undefined ? Number.isFinite(Number(wrong)) ? tooLong(wrong.trim()) : `${wrong} is not a number` : change(set(kind, lines.length ? numbers ? lines.map(Number) : lines : undefined));
       } } };
     }
     if (kind === 'pattern' && (!there || typeof value === 'string')) return text(label, value, v => set(kind, v || undefined));
-    if (['minLength', 'maxLength', 'minimum', 'maximum'].includes(kind)) return number(label, value, v => set(kind, v), kind.endsWith('Length'));
+    if (kind === 'format' && (!there || typeof value === 'string')) { const l = text(label, value, v => set(kind, v.trim() || undefined)); l.input!.hint = 'A remark, such as uuid or email. Nothing checks if a value has this format'; return l; }
+    if (kind === 'totalDigits') return number(label, value, v => v === 0 ? { refused: 'This has to be a whole number, 1 or more' } : set(kind, v), true);
+    if (['minLength', 'maxLength', 'fractionDigits'].includes(kind)) return number(label, value, v => set(kind, v), true);
+    if (['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'].includes(kind)) return number(label, value, v => set(kind, v));
     return { label, text: Array.isArray(value) ? value.map(v => typeof v === 'string' && v ? v : json(v)).join(', ') : json(value) };
   });
 }
@@ -147,8 +173,9 @@ function fieldLines(x: Item): Line[] {
     choice('Role', e.role ?? '', roleOptions(e.role), v => editor.setField(e.id, 'role', v)),
     yesNo('Sensitive', e.sensitive, { label: 'Not decided', always: true }, v => editor.setField(e.id, 'sensitive', v)),
     ...defaultLines(x),
+    ...remarkLines(x),
     { label: 'Belongs to', text: model.nameOf(owner), definition: owner },
-    ...others(e, ['id', 'name', 'description', 'type', 'required', 'nullable', 'role', 'sensitive', 'default']),
+    ...others(e, ['id', 'name', 'description', 'type', 'required', 'nullable', 'role', 'sensitive', 'default', 'examples', 'deprecated', 'access']),
   ];
 }
 const choices: Record<string, string> = { types: 'Kinds that can never be mixed up', oneOf: 'Exactly one kind fits', anyOf: 'At least one kind fits' };
@@ -158,13 +185,17 @@ function definitionLines(d: Definition, editable: boolean, type = true): Line[] 
   const t = d.type, list = t && 'array' in t ? t.array : undefined, object = t && 'object' in t ? t.object : undefined, union = t && 'union' in t ? t.union : undefined;
   const elements = new Map(object?.elements.map(e => [e.id, elementName(e)]));
   const items = list && model.typesOf(list.items)[0], fixed = (label: string, v: unknown): Line => ({ label, ...v === undefined ? { text: 'None', quiet: true } : { text: json(v) } });
+  // A field has a description of its own, so the one of its type is only shown if there is one.
+  const about: Line[] = !d.name && d.description === undefined ? [] : editable ? [{ label: 'Description', text: '', input: { value: d.description ?? '', lines: true, commit: v => change(editor.setDescription(d.id, v.trim() ? v : undefined)) } }] : d.description === undefined ? [] : [{ label: 'Description', text: d.description }];
   return [
+    ...about,
     ...type && editable ? typeLines({ definition: d, types: model.typesOf(t) }) : [{ label: 'Type', text: model.missing(t) ? 'Uses a definition that is not in this schema' : model.typeText(t) }],
     ...list ? [
       editable ? choice('Items can be null', String(list.nullableItems === true), [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }], v => editor.setItems(d.id, 'nullableItems', v === 'true' ? true : undefined)) : { label: 'Items can be null', text: list.nullableItems === true ? 'Yes' : 'No' },
+      editable ? choice('An item can be there twice', String(list.uniqueItems !== true), [{ value: 'true', label: 'Yes' }, { value: 'false', label: 'No' }], v => editor.setItems(d.id, 'uniqueItems', v === 'false' ? true : undefined)) : { label: 'An item can be there twice', text: list.uniqueItems === true ? 'No' : 'Yes' },
       ...editable ? [number('Minimum items', list.minItems, v => editor.setItems(d.id, 'minItems', v), true), number('Maximum items', list.maxItems, v => editor.setItems(d.id, 'maxItems', v), true)] : [fixed('Minimum items', list.minItems), fixed('Maximum items', list.maxItems)],
       ...items ? [{ label: 'Definition', text: model.nameOf(items), definition: items }] : [],
-      ...others(list, ['items', 'minItems', 'maxItems', 'nullableItems']),
+      ...others(list, ['items', 'minItems', 'maxItems', 'nullableItems', 'uniqueItems']),
     ] : [],
     ...union ? [
       editable ? choice('Choice', union.kind, [...union.kind in choices ? [] : [{ value: union.kind, label: `${union.kind} (not known)` }], ...Object.entries(choices).map(([value, label]) => ({ value, label }))], v => editor.setKind(d.id, v)) : { label: 'Choice', text: choices[union.kind] ?? `${union.kind} (not known)` },
@@ -181,7 +212,7 @@ function definitionLines(d: Definition, editable: boolean, type = true): Line[] 
     ] : [],
     ...editable ? limitLines(t && 'builtin' in t ? t.builtin : undefined, d.constraints ?? [], (kind, v) => editor.setConstraint({ definition: d.id }, kind, v))
       : (d.constraints ?? []).map(c => ({ label: limits[c.kind] ?? `"${c.kind}"`, text: c.kind === 'enum' && Array.isArray(c.value) ? c.value.map(v => typeof v === 'string' ? v || '""' : json(v)).join(', ') : typeof c.value === 'string' ? c.value : json(c.value) })),
-    ...others(d, ['id', 'name', 'type', 'constraints']),
+    ...others(d, ['id', 'name', 'description', 'type', 'constraints']),
   ];
 }
 /** A simple type without a definition has no place for limits yet. */

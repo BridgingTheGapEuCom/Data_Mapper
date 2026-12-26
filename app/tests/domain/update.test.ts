@@ -116,9 +116,8 @@ const with_ = (properties: object, more: object = {}, schema = 'https://json-sch
 const T = { type: 'string' }, N = { type: 'number' };
 describe('what stands against a change', () => {
   test.each<[string, string, (u: Udm) => void, string, Parameters<typeof imported>[1]?]>([
-    ['a rule of the old type', ORDER, u => { u.field('Order/price').type = { builtin: 'string' }; }, 'conflict: The original has the rule "multipleOf", which only makes sense for a number'],
-    ['a format of the old type', ORDER, u => { u.field('Order/customer/mail').type = { builtin: 'integer' }; }, 'conflict: The original says that it is a text in the format "email"'],
-    ['a rule for lists', ORDER, u => { u.field('Order/tags').type = { builtin: 'string' }; u.tidy(); }, 'conflict: The original has the rule "uniqueItems", which only makes sense for a list'],
+    ['a rule of the old type', with_({ a: { type: 'number', multipleOf: 0.05 } }), u => { u.field('Order/a').type = { builtin: 'string' }; }, 'conflict: The original has the rule "multipleOf", which only makes sense for a number'],
+        ['a rule for lists', with_({ a: { type: 'array', items: T, contains: { const: 'x' } } }), u => { u.field('Order/a').type = { builtin: 'string' }; u.tidy(); }, 'conflict: The original has the rule "contains", which only makes sense for a list'],
     ['a condition about the type', with_({ a: N, b: T }, { if: { properties: { a: { minimum: 5 } } }, then: { required: ['b'] } }), u => { u.field('Order/a').type = { builtin: 'string' }; }, 'conflict: A condition of the original also has a rule for it ("minimum")'],
     ['a condition names what goes', with_({ a: N, b: T }, { if: { properties: { a: { minimum: 5 } } }, then: { required: ['b'] } }), u => u.drop('Order/b'), 'conflict: A condition of the original names it'],
     ['another rule names what goes', with_({ a: N, b: T }, { dependentRequired: { a: ['b'] } }), u => u.drop('Order/b'), 'conflict: "dependentRequired" in the original names it'],
@@ -215,7 +214,7 @@ describe('what goes with a change', () => {
   });
   test('all that are stricter give way, and one is enough to be stricter', async () => {
     const text = with_({ a: { type: 'number', maximum: 80, allOf: [{ maximum: 50 }, { exclusiveMaximum: 60 }] } }), of = async (v: number) => { const r = await result(text, u => u.limit('Order/a', 'maximum', v)); expect(why(r)).toEqual([]); return (JSON.parse(r.text!) as { properties: { a: unknown } }).properties.a; };
-    expect(await of(70)).toEqual({ type: 'number', maximum: 80, allOf: [{ maximum: 70 }, { maximum: 70 }] });
+    expect(await of(70)).toEqual({ type: 'number', maximum: 80, allOf: [{ maximum: 70 }, { exclusiveMaximum: 60 }] });
     expect(await of(40)).toEqual({ type: 'number', maximum: 80, allOf: [{ maximum: 40 }, { exclusiveMaximum: 60 }] });
   });
   test('a limit for one use stands beside the reference, and the definition stays', async () => {
@@ -230,10 +229,10 @@ describe('what goes with a change', () => {
     const four = 'http://json-schema.org/draft-04/schema#', seven = 'http://json-schema.org/draft-07/schema#';
     const a = await result(with_({ a: { type: 'number', minimum: 5, exclusiveMinimum: true } }, { id: 'http://x.test/o' }, four), u => { u.limit('Order/a', 'minimum', 3); u.field('Order/a').type = u.define({ name: 'New', type: u.field('Order/a').type }); });
     expect(why(a).length + Number(a.text !== undefined)).toBeGreaterThan(0);
-    const b = await result(with_({ a: { type: 'number', minimum: 5, exclusiveMinimum: true } }, {}, four), u => { u.limit('Order/a', 'minimum', 3); u.add('Order', 'b', u.define({ name: 'New', type: { builtin: 'string' } })); });
+    const b = await result(with_({ a: { type: 'number', minimum: 5, exclusiveMinimum: true } }, {}, four), u => { u.limit('Order/a', 'minimum', 3); u.limit('Order/a', 'exclusiveMinimum', undefined); u.add('Order', 'b', u.define({ name: 'New', type: { builtin: 'string' } })); });
     expect(why(b)).toEqual([]);
     expect(JSON.parse(b.text!)).toMatchObject({ properties: { a: { type: 'number', minimum: 3 }, b: { $ref: '#/definitions/New' } }, definitions: { New: T } });
-    expect(b.rows.flatMap(r => r.notes)).toContain('The original said more than 5. Now it says at least 3.');
+    expect(JSON.parse(b.text!).properties.a).not.toHaveProperty('exclusiveMinimum');
     const c = await result(with_({ a: { $ref: '#/definitions/A', maxLength: 1 } }, { definitions: { A: T } }, seven), u => { u.field('Order/a').nullable = true; });
     expect(why(c)).toEqual(['unsupported: Rules beside "$ref" have no effect in this draft. They would have one afterwards.']);
   });

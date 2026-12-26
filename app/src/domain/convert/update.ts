@@ -8,6 +8,7 @@ import { effects } from './jsonEffects';
 import { copyable, kept, plain } from './jsonKept';
 import { hunks, JsonText, type Hunk, type Text } from './jsonText';
 import { nearest, Planner, type At, type Choice, type Plan, type Reason } from './jsonUpdate';
+import { tighter } from './limits';
 import { isObject, step, steps, valueAt } from './read';
 import type { Sources } from './sources';
 import { compareVersions, withIds } from './versions';
@@ -98,7 +99,7 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   const YamlText = files.some(f => yaml(f.path)) ? (await import('./yamlText')).YamlText : undefined;
   // The reading got better since some schemas were imported. Such a schema is read as it was then, and the file with the
   // links says how. The oldest ones do not say it: it was one of the first two ways, and only one gives the imported state.
-  const was = importedState(companion, elementsOf(doc.definitions)), b = idsOf(was), distance = (s?: Stage) => {
+  let was = importedState(companion, elementsOf(doc.definitions), doc.definitions), b = idsOf(was), distance = (s?: Stage) => {
     const all = s?.answer.conversion.result, a = all ? idsOf(all) : [], own = new Map(a.map((id, i) => [id, b[i]]));
     return !all || a.length !== b.length ? Infinity : compareVersions(was, withIds(all, id => own.get(id) ?? id), Object.fromEntries(b.map(x => [x, x]))).different.length;
   };
@@ -114,6 +115,8 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   const places = (ids: string[], links: Record<string, string[]>) => ids.map(id => links[id] ?? []), at = placesIn(companion);
   if (a.length !== b.length || !equal(places(a, start.answer.links), places(b, at))) return stop('This version of the application reads the original in another way than the one that imported it. So it is not certain which place belongs to which field. Connect the schema with its original again');
   const id = (x: string) => name.get(x) ?? x, imported = withIds(found, id), there = new Set(idsOf(doc.definitions));
+  // Long texts are only a checksum in the file with the links. The original still has them.
+  was = importedState(companion, elementsOf(imported), imported);
   const { ids } = compareVersions(was, doc.definitions, Object.fromEntries(b.filter(x => there.has(x)).map(x => [x, x]))), back = new Map([...ids].map(([now, old]) => [old, now]));
   // Something new can have an ID that something else had.
   const now = withIds(doc.definitions, x => ids.get(x) ?? (b.includes(x) ? `new ${x}` : x)), old = (x: string) => ids.get(x) ?? x;
@@ -258,7 +261,7 @@ function withLimits(all: Definition[]): Definition[] {
     if (!to || depth > 50) return d;
     const { type, constraints } = flat(to, depth + 1), limits = new Map((constraints ?? []).map(c => [c.kind, c]));
     if (!('builtin' in type)) return d;
-    for (const c of d.constraints ?? []) { const a = limits.get(c.kind)?.value as never, b = c.value as never; limits.set(c.kind, a === undefined ? c : { ...c, value: c.kind === 'enum' ? (a as unknown[]).filter(x => (b as unknown[]).some(y => equal(x, y))) : c.kind.startsWith('min') ? Math.max(a, b) : c.kind.startsWith('max') ? Math.min(a, b) : b }); }
+    for (const c of d.constraints ?? []) { const a = limits.get(c.kind)?.value as never, b = c.value as never; limits.set(c.kind, a === undefined ? c : { ...c, value: c.kind === 'enum' ? (a as unknown[]).filter(x => (b as unknown[]).some(y => equal(x, y))) : typeof a === 'number' ? tighter(c.kind, a, b) ?? b : b }); }
     return { ...d, type, constraints: [...limits.values()] };
   };
   return all.map(d => !d.name && d.constraints?.length ? flat(d) : d);

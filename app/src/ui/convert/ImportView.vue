@@ -10,7 +10,7 @@ import { isBlocked, toConfirm, type Conversion, type Note } from '../../domain/c
 import { checkFiles, type SourceFile } from '../../domain/convert/sources';
 import { offers, withInterfaces } from '../../domain/integrationEdit';
 import { compareVersions, withIds } from '../../domain/convert/versions';
-import { fileName, linksOf, originalsOf } from '../../domain/project';
+import { allParts, fileName, linksOf, originalsOf } from '../../domain/project';
 import { SchemaModel } from '../../domain/schema';
 import { schemaUsers, usedIn, type SchemaUser } from '../../domain/schemaUse';
 import type { TreeNode } from '../../domain/tree';
@@ -113,6 +113,9 @@ const decided = computed(() => {
 });
 function decide(id: string, now: string | undefined) { const { [id]: _, ...rest } = same.value; const at = now && made.value && named(made.value, now); same.value = now && at ? { ...rest, [id]: { id: now, at } } : rest; }
 
+/** Examples come from real messages more often than anybody wants. So the report counts them. */
+const examples = computed(() => (answer.value?.conversion.result ?? []).flatMap(d => allParts(d.type)).filter(e => e.examples?.length).length);
+
 // ---- the result, in the tree of the Schema Editor ----
 const model = computed(() => { const definitions = (looking ? undefined : comparison.value?.definitions) ?? answer.value?.conversion.result; return definitions && new SchemaModel({ id: 'preview', version: '', definitions }); });
 const roots = computed(() => model.value?.structure() ?? []), expanded = ref<string[]>([]), selected = ref<string>();
@@ -209,6 +212,7 @@ async function submit() {
       </div>
       <div class="results">
         <VersionChanges v-if="told && base" :comparison="told" :used :users :decided :fixed="looking" :connecting :title="looking || connecting ? `The original compared with ${base.doc.name ?? base.path} ${base.doc.version}` : `Compared with ${base.doc.name ?? base.path} ${base.doc.version}`" @decide="decide" @user="session.showUser" />
+        <p v-if="examples && !looking && !connecting" class="examples">{{ examples === 1 ? '1 field has examples. They are' : `${examples.toLocaleString('en')} fields have examples. They are` }} taken over into the schema. Examples can contain personal data, so look at them before the schema is shared.</p>
         <ConversionReport v-model:seen="seen" :conversion="conversion ?? answer.conversion" :fixed="looking" :known="connecting" :kept="!looking" :linked="n => Boolean(n.udm && model)" @go="go" @pick="pick" />
       </div>
       <form v-if="!looking" class="foot" @submit.prevent="submit">
@@ -250,5 +254,6 @@ async function submit() {
 .sure { display: inline-flex; align-items: center; gap: 6px; }
 .interfaces { flex-basis: 100%; }
 .path { width: min(420px, 40vw); }
+.examples { padding: 8px var(--edge) 0; }
 .note { flex-basis: 100%; font-size: var(--text-small); }
 </style>

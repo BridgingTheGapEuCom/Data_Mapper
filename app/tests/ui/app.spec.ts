@@ -68,7 +68,7 @@ test.describe('documents', () => {
 
   test('the status bar shows the result of the checker', async ({ page }) => {
     await invoice(page);
-    await expect(page.locator('footer')).toContainText(/0 errors\s*9 warnings\s*3 notes\s*3 mapped, 6 passed on unchanged, 5 required and not mapped/);
+    await expect(page.locator('footer')).toContainText(/0 errors\s*9 warnings\s*6 notes\s*3 mapped, 6 passed on unchanged, 5 required and not mapped/);
   });
 });
 

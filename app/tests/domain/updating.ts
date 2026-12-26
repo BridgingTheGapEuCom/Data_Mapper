@@ -50,6 +50,10 @@ export class Udm {
   }
   /** Takes out definitions without a name that nothing uses. */
   tidy() { for (;;) { const used = new Set(JSON.stringify(this.all).match(/"definition":"[^"]*"/g)?.map(x => JSON.parse(x.slice(13)) as string)), left = this.all.filter(d => d.name || used.has(d.id)); if (left.length === this.all.length) return; this.doc.definitions = left; } }
+  /** The definition of what is in a list. */
+  behindList(path: string): Definition { const t = this.field(path).type, d = 'ref' in t ? this.behindOwn(t) : undefined, a = d ? d.type : t; return this.behindOwn((a as { array: { items: Type } }).array.items)!; }
+  /** Another type, and the limits stay. */
+  limit3(path: string, type: Type) { this.behindOwn(this.field(path).type)!.type = type; }
   limit(path: string, kind: string, value: unknown) {
     const e = path.includes('/') ? this.field(path) : undefined, d = e ? 'ref' in e.type && !this.behindOwn(e.type)?.name ? this.behindOwn(e.type) : undefined : this.named(path);
     if (!d) { if (value !== undefined) e!.type = this.define({ type: e!.type, constraints: [{ kind, value }] }); return; }
