@@ -1,7 +1,8 @@
 import type { Adapter, Choice, Decisions, Found, Operation } from './adapter';
-import { areas, OPENAPI_MAPS, references, REMARKS, type Draft } from './jsonDrafts';
+import { areas, OPENAPI_MAPS, references, REMARKS } from './jsonDrafts';
 import { READING, Reader, type Remarks } from './jsonRead';
 import { OPENAPI, writer } from './jsonWrite';
+import { ANY_TYPE, IGNORED_HEADER, JSON_TYPE, METHODS, usable as inOrder, versionOf, XML_TYPE } from './openapiPlaces';
 import { isObject, step, steps } from './read';
 import { Blocked, Stop, type Look, type Place, type Report } from './report';
 import type { Sources, Target } from './sources';
@@ -10,19 +11,8 @@ import type { Sources, Target } from './sources';
 // added here is around them: the operations, with their parameters, headers and contents.
 
 type Json = Record<string, unknown>;
-const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
 const text = (x: unknown) => typeof x === 'string' && x.trim() ? x.trim() : undefined;
 const object = (x: unknown): Json => isObject(x) ? x : {};
-
-function versionOf(v: unknown): { draft: Draft; label: string } {
-  const { openapi, swagger } = object(v), said = openapi ?? swagger;
-  // YAML reads 2.0 as a number, and it is still clear. 3.0 without the last part could be anything.
-  if (swagger === '2.0' || swagger === 2) return { draft: 2, label: 'OpenAPI 2.0' };
-  const found = typeof openapi === 'string' && /^3\.([01])\.\d+(-.*)?$/.exec(openapi);
-  if (!found) throw new Stop('version', `This is OpenAPI ${typeof said === 'string' ? said : JSON.stringify(said)}. Versions 2.0, 3.0 and 3.1 can be read.`);
-  return found[1] === '0' ? { draft: 3, label: 'OpenAPI 3.0' } : { draft: 2020, label: 'OpenAPI 3.1' };
-}
-const schemasAt = (draft: Draft) => draft === 2 ? '/definitions' : '/components/schemas';
 
 /** What is really there, behind references. "description" is what the first reference says about it, which counts more. */
 function real(sources: Sources, t: Target): Target & { description?: string } {
@@ -51,14 +41,12 @@ function* operations(sources: Sources): Generator<Offered> {
 }
 
 function choices(sources: Sources): Choice[] {
-  const main = sources.placed.get(sources.main)!.parsed.value, { draft } = versionOf(main), at = schemasAt(draft), schemas = steps(at).reduce<unknown>((x, k) => object(x)[k], main);
+  const main = sources.placed.get(sources.main)!.parsed.value, at = versionOf(main).schemas, schemas = steps(at).reduce<unknown>((x, k) => object(x)[k], main);
   return [...[...operations(sources)].map(o => ({ key: o.key, label: `${o.method} ${o.address}`.trim() })), ...Object.keys(object(schemas)).map(k => ({ key: at + step(k), label: k }))];
 }
 
-const JSON_TYPE = /^(application|text)\/([^;\s]*\+)?json\s*(;|$)/i, XML_TYPE = /^(application|text)\/([^;\s]*\+)?xml\s*(;|$)/i, ANY_TYPE = /^(\*|application)\/\*\s*(;|$)/;
-
 function read(sources: Sources, chosen: Set<string>, report: Report, { picked, reading }: Decisions): Found {
-  const main = sources.main, root = sources.placed.get(main)!.parsed.value as Json, { draft } = versionOf(root), old = draft === 2, tops = new Set<string>(), seen = new Set<string>();
+  const main = sources.main, root = sources.placed.get(main)!.parsed.value as Json, { draft, schemas: at } = versionOf(root), old = draft === 2, tops = new Set<string>(), seen = new Set<string>();
   const reader = new Reader(sources, report, picked, tops, true, reading), base: Target = { place: main, pointer: '', value: root }, done: Operation[] = [];
   const placeOf = (t: Target, at: string): Place => ({ at, external: { file: t.place, pointer: t.pointer } });
   /** Each object is looked at once, however often it is used. */
@@ -86,7 +74,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked, r
   /** The content in JSON or XML. */
   const content = (holder: Target, name: string, at: string): string | undefined => {
     const all = inside(holder, 'content'), types = Object.keys(object(all.value)), lost = (code: string, says: string, significant: boolean) => report.note({ outcome: 'lost', code, text: says, significant, ...placeOf(all, at) });
-    const order = [JSON_TYPE, ANY_TYPE, XML_TYPE].flatMap(r => types.filter(t => r.test(t))), [first] = order, schema = (t: string) => inside(all, t, 'schema');
+    const order = inOrder(types), [first] = order, schema = (t: string) => inside(all, t, 'schema');
     if (!types.length) return undefined;
     if (!first) { lost('content', `Its content is ${types.join(', ')}. Only JSON and XML can be mapped.`, true); return undefined; }
     const others = types.filter(t => t !== first && (!order.includes(t) || JSON.stringify(schema(t).value) !== JSON.stringify(schema(first).value)));
@@ -140,7 +128,7 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked, r
     const parts: { kind: string; definition: string }[] = [], add = (to: typeof parts, kind: string, definition: string | undefined) => { if (definition !== undefined) to.push({ kind, definition }); };
     const named = (where: string) => parameters.filter(p => object(p.value).in === where && typeof object(p.value).name === 'string').map(p => ({ name: object(p.value).name as string, required: where === 'path' || object(p.value).required === true, source: p }));
     for (const [where, kind, name] of [['path', 'pathParameters', 'path'], ['query', 'queryParameters', 'query'], ['header', 'headers', 'headers']] as const) {
-      const ignored = (n: string) => where === 'header' && !old && /^(accept|content-type|authorization)$/i.test(n), all = named(where);
+      const ignored = (n: string) => where === 'header' && !old && IGNORED_HEADER.test(n), all = named(where);
       for (const p of all.filter(p => ignored(p.name))) { lost(p.source, 'ignored-header', `OpenAPI does not count "${p.name}" as a parameter`, false); once(p.source, label, Object.keys(object(p.source.value))); }
       add(parts, kind, group({ ...inside(t, 'parameters'), pointer: `${t.pointer}/parameters?${name}` }, t, `${called} ${name}`, `${label} / ${name}`, all.filter(p => !ignored(p.name))));
     }
@@ -177,13 +165,12 @@ function read(sources: Sources, chosen: Set<string>, report: Report, { picked, r
     done.push({ key, name: text(o.summary) ?? called, method, address, messages });
   }
 
-  const at = schemasAt(draft);
   for (const o of operations(sources)) if (chosen.has(o.key)) report.attempt(placeOf(o.operation, `${o.method} ${o.address}`.trim()), () => { if (!o.method) real(sources, o.item); else operation(o); });
   for (const key of chosen) if (key.startsWith(`${at}/`)) reader.message({ ...base, pointer: key, value: steps(key).reduce<unknown>((x, k) => object(x)[k], root) });
   once(base, 'The file', ['openapi', 'swagger', 'info', 'paths', 'components', 'definitions', 'parameters', 'responses', 'consumes', 'produces', 'jsonSchemaDialect', '$self']);
   once(inside(base, 'components'), 'The file', ['schemas', 'parameters', 'responses', 'requestBodies', 'headers', 'examples', 'links', 'callbacks', 'pathItems', 'securitySchemes']);
   reader.run();
-  return { definitions: reader.definitions, origins: reader.origins, operations: done };
+  return { definitions: reader.definitions, origins: reader.origins, owners: reader.owners, operations: done };
 }
 
 export const openapi: Adapter = {

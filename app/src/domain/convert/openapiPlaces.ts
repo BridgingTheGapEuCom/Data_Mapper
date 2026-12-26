@@ -1,0 +1,321 @@
+import { means, OPENAPI_MAPS, references, visit } from './jsonDrafts';
+import { plain } from './jsonKept';
+import { isObject, step, steps, valueAt } from './read';
+import { Stop } from './report';
+import type { Sources } from './sources';
+
+// Where the schemas are in an OpenAPI file, and which operations use them. The import only follows what it takes over. A
+// change has to know every use: also in callbacks, in forms, and in operations that nobody chose. Nothing is changed here.
+
+type Json = Record<string, unknown>;
+export interface At { file: string; pointer: string }
+export const METHODS = ['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace'];
+const keyOf = (p: At) => `${p.file}#${p.pointer}`, under = (p: At, ...way: string[]): At => ({ file: p.file, pointer: p.pointer + way.map(step).join('') });
+const object = (x: unknown): Json => isObject(x) ? x : {}, own = (o: unknown, k: string) => isObject(o) && Object.hasOwn(o, k);
+
+/** What a version can say about a schema. The three versions are three languages, and none of them is only an older form of another. */
+export interface ApiVersion {
+  draft: 2 | 3 | 2020; label: string;
+  /** Where the named schemas are. */ schemas: string;
+  /** How it says that a value can be null. */ nulls: 'no' | 'nullable' | 'type';
+  /** "oneOf" and "anyOf". */ kinds: boolean;
+  /** Fields can be marked as deprecated. */ deprecated: boolean;
+  /** A field can have more than one example. */ examples: boolean;
+  /** A rule for the names of fields that are not listed. */ nameRules: boolean;
+}
+const VERSIONS: Record<'2' | '3.0' | '3.1', ApiVersion> = {
+  2: { draft: 2, label: 'OpenAPI 2.0', schemas: '/definitions', nulls: 'no', kinds: false, deprecated: false, examples: false, nameRules: false },
+  '3.0': { draft: 3, label: 'OpenAPI 3.0', schemas: '/components/schemas', nulls: 'nullable', kinds: true, deprecated: true, examples: false, nameRules: false },
+  '3.1': { draft: 2020, label: 'OpenAPI 3.1', schemas: '/components/schemas', nulls: 'type', kinds: true, deprecated: true, examples: true, nameRules: true },
+};
+export function versionOf(v: unknown): ApiVersion {
+  const { openapi, swagger } = object(v), said = openapi ?? swagger;
+  // YAML reads 2.0 as a number, and it is still clear. 3.0 without the last part could be anything.
+  if (swagger === '2.0' || swagger === 2) return VERSIONS[2];
+  const found = typeof openapi === 'string' && /^3\.([01])\.\d+(-.*)?$/.exec(openapi);
+  if (!found) throw new Stop('version', `This is OpenAPI ${typeof said === 'string' ? said : JSON.stringify(said)}. Versions 2.0, 3.0 and 3.1 can be read.`);
+  return VERSIONS[found[1] === '0' ? '3.0' : '3.1'];
+}
+
+export const JSON_TYPE = /^(application|text)\/([^;\s]*\+)?json\s*(;|$)/i, XML_TYPE = /^(application|text)\/([^;\s]*\+)?xml\s*(;|$)/i, ANY_TYPE = /^(\*|application)\/\*\s*(;|$)/;
+/** The types of content that can be mapped. The import takes the first one. */
+export const usable = (types: string[]) => [JSON_TYPE, ANY_TYPE, XML_TYPE].flatMap(r => types.filter(t => r.test(t)));
+/** OpenAPI 3 does not count these as parameters. */
+export const IGNORED_HEADER = /^(accept|content-type|authorization)$/i;
+
+type Kind = 'root' | 'components' | 'paths' | 'item' | 'operation' | 'responses' | 'response' | 'body' | 'parameter' | 'header' | 'content' | 'media' | 'encoding' | 'callback' | 'schema';
+/** What a word leads to. "map": names that are free. "list": entries. */
+type Slot = [Kind, ('map' | 'list')?];
+const NEW: Partial<Record<Kind, Record<string, Slot>>> = {
+  root: { paths: ['paths'], components: ['components'] },
+  components: { schemas: ['schema', 'map'], responses: ['response', 'map'], parameters: ['parameter', 'map'], requestBodies: ['body', 'map'], headers: ['header', 'map'], callbacks: ['callback', 'map'] },
+  item: { parameters: ['parameter', 'list'], ...Object.fromEntries(METHODS.map(m => [m, ['operation']])) },
+  operation: { parameters: ['parameter', 'list'], requestBody: ['body'], responses: ['responses'], callbacks: ['callback', 'map'] },
+  response: { headers: ['header', 'map'], content: ['content'] }, body: { content: ['content'] },
+  parameter: { schema: ['schema'], content: ['content'] }, header: { schema: ['schema'], content: ['content'] },
+  media: { schema: ['schema'], encoding: ['encoding', 'map'] }, encoding: { headers: ['header', 'map'] },
+};
+const SLOTS: Record<ApiVersion['draft'], typeof NEW> = {
+  2: {
+    root: { paths: ['paths'], definitions: ['schema', 'map'], parameters: ['parameter', 'map'], responses: ['response', 'map'] },
+    item: Object.fromEntries(Object.entries(NEW.item!).filter(([k]) => k !== 'trace')), operation: { parameters: ['parameter', 'list'], responses: ['responses'] },
+    response: { schema: ['schema'], headers: ['header', 'map'] }, parameter: { schema: ['schema'] },
+  },
+  3: NEW,
+  2020: { ...NEW, root: { ...NEW.root, webhooks: ['item', 'map'] }, components: { ...NEW.components, pathItems: ['item', 'map'] } },
+};
+/** In these, every name leads to the same. */
+const EVERY: Partial<Record<Kind, { kind: Kind; names: (n: string) => boolean }>> = {
+  paths: { kind: 'item', names: n => n.startsWith('/') }, responses: { kind: 'response', names: n => !n.startsWith('x-') }, callback: { kind: 'item', names: n => !n.startsWith('x-') }, content: { kind: 'media', names: () => true },
+};
+
+/** What a schema is for. "named": it has a name, and others refer to it. */
+export type Role = 'named' | 'request' | 'response' | 'parameter' | 'header';
+/** A place that has a schema. Two places are always two occurrences, also if they say the same. */
+export interface Occurrence extends At { role: Role; /** In 2.0, a parameter and a header are the schema themselves. */ itself?: true; /** The content that it belongs to, and its type. */ content?: At; media?: string }
+/** An operation that a schema reaches, and how. */
+export interface ApiUse {
+  /** The schema of the operation that leads there. */ at: At; line?: number;
+  /** As the import names the operation. Missing for a callback and a webhook. */ key?: string;
+  method: string; address: string; part: 'request' | 'response' | 'path' | 'query' | 'header' | 'cookie' | 'form' | 'response header';
+  status?: string; media?: string; /** The name of the parameter or the header. */ name?: string;
+  /** Such as: callback "done" of POST /orders. */ inside?: string;
+  /** A shared part of the file on the way, such as "Problem". */ over?: string;
+  /** The import takes this part, if its operation is chosen. */ taken: boolean;
+}
+type Context = Omit<ApiUse, 'at' | 'line'>;
+const START: Context = { method: '', address: '', part: 'request', taken: false };
+export const useText = (u: ApiUse) => `${u.inside ? `${u.inside}: ` : ''}${u.method} ${u.address}, ${['path', 'query', 'header', 'cookie', 'form'].includes(u.part) ? `${{ path: 'path parameter', query: 'query parameter', header: 'header', cookie: 'cookie', form: 'form field' }[u.part as string]} ${u.name}` : `${u.part === 'request' ? 'request' : `response ${u.status}`}${u.part === 'response header' || u.name !== undefined ? `, header ${u.name}` : ''}`}${u.media ? ` (${u.media})` : ''}`;
+
+/** What a change of a place reaches. */
+export interface Reached {
+  uses: ApiUse[];
+  /** The places with a schema that get it, without the operations. */ occurrences: Occurrence[];
+  /** References to it from parts that are not understood, such as an extension. */ elsewhere: (At & { line?: number })[];
+  /** What nobody can follow, so that the list may not be complete. */ unsure: string[];
+}
+/** The same message in another type of content. */
+export interface Beside { at: At; media: string; /** "reference": both refer to one schema. "copy": it is written twice. "different": it has other rules. */ how: 'reference' | 'copy' | 'different' }
+
+export class ApiPlaces {
+  readonly version: ApiVersion;
+  readonly occurrences = new Map<string, Occurrence>();
+  /** Every operation with its parts, in words. After a change, this has to be the same. */
+  readonly outline = new Set<string>();
+  private readonly uses = new Map<string, ApiUse[]>();
+  private readonly containers = new Set<string>();
+  /** From a schema to what leads to it. "by": a field decides that a message is of this kind, and no reference says it. */
+  private readonly edges = new Map<string, (At & { by?: true })[]>();
+  private readonly lost: { file: string; at: string; reference: string }[] = [];
+
+  constructor(private readonly sources: Sources) {
+    const main: At = { file: sources.main, pointer: '' };
+    this.version = versionOf(this.value(main));
+    this.find(main);
+    this.operations(main);
+    this.connect();
+  }
+  private value(p: At): unknown { return valueAt(this.sources.placed.get(p.file)?.parsed.value, p.pointer); }
+  private line(p: At) { return this.sources.placed.get(p.file)?.parsed.line(p.pointer); }
+  private slots(kind: Kind) { return SLOTS[this.version.draft][kind] ?? {}; }
+  private refers(p: At): string | undefined { const r = object(this.value(p)).$ref; return typeof r === 'string' ? r : undefined; }
+  private to(p: At, reference: string): At | undefined { try { const t = this.sources.target(p.file, p.pointer, reference); return { file: t.place, pointer: t.pointer }; } catch { return undefined; } }
+
+  /** Everything that a part contains, by the rules of this version. */
+  private *inside(at: At, kind: Kind): Generator<{ at: At; kind: Kind; name: string; word: string }> {
+    const v = object(this.value(at)), every = EVERY[kind], slots = this.slots(kind);
+    if (every) { for (const n of Object.keys(v).filter(every.names)) yield { at: under(at, n), kind: every.kind, name: n, word: kind }; return; }
+    for (const [word, [to, shape]] of Object.entries(slots)) {
+      if (!own(v, word)) continue;
+      if (!shape) yield { at: under(at, word), kind: to, name: word, word };
+      else if (shape === 'list' ? Array.isArray(v[word]) : isObject(v[word])) for (const n of Object.keys(v[word] as object)) yield { at: under(at, word, n), kind: to, name: n, word };
+    }
+  }
+
+  // ---- all places, also those that nothing uses ----
+
+  private find(main: At) {
+    const open: { at: At; kind: Kind; role: Role; content?: At; media?: string }[] = [{ at: main, kind: 'root', role: 'named' }];
+    for (let x = open.pop(); x; x = open.pop()) {
+      const { at, kind, content, media } = x, v = this.value(at), role: Role = kind === 'body' ? 'request' : kind === 'response' || kind === 'parameter' || kind === 'header' ? kind : x.role;
+      if (v === undefined) continue;
+      if (kind === 'schema') { if (!this.occurrences.has(keyOf(at))) this.occurrences.set(keyOf(at), { ...at, role, ...content && { content, media } }); continue; }
+      if (!isObject(v) || this.containers.has(`${kind} ${keyOf(at)}`)) continue;
+      this.containers.add(`${kind} ${keyOf(at)}`);
+      const ref = this.refers(at), to = ref === undefined ? undefined : this.to(at, ref);
+      if (to) open.push({ ...x, at: to, role });
+      if (ref !== undefined && kind !== 'item') continue;
+      // In 2.0, only the one for the content has a schema. All others are one.
+      const body = this.version.draft === 2 && kind === 'parameter' && v.in === 'body';
+      if (this.version.draft === 2 && (kind === 'header' || (kind === 'parameter' && !body))) { this.occurrences.set(keyOf(at), { ...at, role, itself: true }); continue; }
+      for (const c of this.inside(at, kind)) open.push({ at: c.at, kind: c.kind, role: body ? 'request' : role, ...kind === 'content' ? { content: at, media: c.name } : kind === 'media' && c.kind === 'schema' ? { content, media } : {} });
+    }
+  }
+
+  // ---- what each operation uses ----
+
+  /** What is there, behind references. */
+  private real(at: At, c: Context): { at: At; c: Context } | undefined {
+    const seen = new Set<string>();
+    let over = c.over;
+    for (let p: At | undefined = at; p && !seen.has(keyOf(p)); ) {
+      seen.add(keyOf(p));
+      const ref = this.refers(p);
+      if (ref === undefined) return { at: p, c: over === c.over ? c : { ...c, over } };
+      p = this.to(p, ref);
+      if (p) over = steps(p.pointer).at(-1) ?? p.file;
+    }
+    return undefined;
+  }
+  private use(at: At, c: Context) {
+    if (this.value(at) === undefined) return;
+    const all = this.uses.get(keyOf(at)) ?? [], use: ApiUse = { ...c, at };
+    if (!all.some(u => useText(u) === useText(use))) this.uses.set(keyOf(at), [...all, use]);
+  }
+  private operations(main: At) {
+    const root = object(this.value(main));
+    for (const { at, name } of this.inside(under(main, 'paths'), 'paths')) this.item(at, { ...START, address: name, taken: true }, [], `/paths${step(name)}`);
+    if (this.version.draft === 2020) for (const name of Object.keys(object(root.webhooks))) this.item(under(main, 'webhooks', name), { ...START, address: name, inside: 'webhook' }, []);
+  }
+  /** "way" are the operations around it. A callback can lead back to its own operation. */
+  private item(at: At, c: Context, way: string[], key?: string) {
+    const real = this.real(at, c);
+    if (!real) return;
+    for (const m of METHODS) {
+      const o = under(real.at, m);
+      if (!own(this.slots('item'), m) || !isObject(this.value(o)) || way.includes(keyOf(o))) continue;
+      this.operation(real.at, o, { ...c, method: m.toUpperCase(), ...key !== undefined && { key: key + step(m) } }, [...way, keyOf(o)]);
+    }
+  }
+  private note(c: Context, text = '') { this.outline.add(`${c.inside ? `${c.inside}: ` : ''}${c.method} ${c.address}${text}`); }
+  private operation(item: At, at: At, c: Context, way: string[]) {
+    this.note(c);
+    const old = this.version.draft === 2, o = object(this.value(at)), root = object(this.value({ file: this.sources.main, pointer: '' }));
+    const types = (k: 'consumes' | 'produces') => { const all = [o[k] ?? root[k]].flat().filter((x): x is string => typeof x === 'string'); return !all.length || usable(all).length > 0; };
+    // An operation can have its own form of a parameter that its path has. Then the other one says nothing here.
+    const parameters = new Map<string, { at: At; c: Context }>();
+    for (const from of [item, at]) for (const p of this.inside(from, from === at ? 'operation' : 'item')) if (p.kind === 'parameter') {
+      const real = this.real(p.at, c), v = object(real && this.value(real.at));
+      if (real) parameters.set(`${String(v.in)} ${String(v.name)}`, real);
+    }
+    for (const [id, { at: p, c: over }] of parameters) {
+      const v = object(this.value(p)), where = String(v.in), name = String(v.name);
+      this.note(c, `, ${id}${v.required === true ? ', required' : ''}`);
+      if (old && where === 'body') { this.use(under(p, 'schema'), { ...over, part: 'request', taken: c.taken && types('consumes') }); continue; }
+      const part = where === 'path' || where === 'query' || where === 'cookie' ? where : where === 'formData' ? 'form' : 'header', next: Context = { ...over, part, name, taken: c.taken && part !== 'cookie' && part !== 'form' && !(!old && part === 'header' && IGNORED_HEADER.test(name)) };
+      if (old) this.use(p, next); else this.described(p, next);
+    }
+    if (!old && own(o, 'requestBody')) { const real = this.real(under(at, 'requestBody'), c); if (real) { this.note(c, `, request${object(this.value(real.at)).required === true ? ', required' : ''}`); this.content(real.at, { ...real.c, part: 'request' }); } }
+    for (const { at: r, name: status } of this.inside(under(at, 'responses'), 'responses')) {
+      const real = this.real(r, { ...c, part: 'response', status });
+      this.note(c, `, response ${status}`);
+      if (!real) continue;
+      if (old) { const s = under(real.at, 'schema'); this.use(s, { ...real.c, taken: c.taken && types('produces') && object(this.value(s)).type !== 'file' }); } else this.content(real.at, real.c);
+      this.headers(real.at, real.c);
+    }
+    if (!old) for (const name of Object.keys(object(o.callbacks))) {
+      const real = this.real(under(at, 'callbacks', name), c);
+      if (real) for (const { at: i, name: address } of this.inside(real.at, 'callback')) this.item(i, { ...START, address, inside: `callback "${name}" of ${c.inside ? `${c.inside}: ` : ''}${c.method} ${c.address}` }, way);
+    }
+  }
+  private headers(of: At, c: Context) {
+    for (const name of Object.keys(object(object(this.value(of)).headers))) {
+      const real = this.real(under(of, 'headers', name), { ...c, name, part: c.part === 'response' ? 'response header' : c.part, taken: c.taken && !/^content-type$/i.test(name) });
+      this.note(c, `, ${c.part} ${c.status ?? ''}, header ${name}`);
+      if (real) if (this.version.draft === 2) this.use(real.at, real.c); else this.described(real.at, real.c);
+    }
+  }
+  /** A parameter or a header of OpenAPI 3: with a schema, or with a text that contains something. */
+  private described(p: At, c: Context) {
+    this.use(under(p, 'schema'), c);
+    // The import takes the first one, whatever it is.
+    Object.keys(object(object(this.value(p)).content)).forEach((media, i) => this.use(under(p, 'content', media, 'schema'), { ...c, media, taken: c.taken && i === 0 }));
+  }
+  private content(of: At, c: Context) {
+    const all = object(object(this.value(of)).content), [first] = usable(Object.keys(all));
+    for (const media of Object.keys(all)) {
+      const m = under(of, 'content', media), next = { ...c, media, taken: c.taken && media === first };
+      this.note(c, `, ${c.part} ${c.status ?? ''} ${media}`);
+      this.use(under(m, 'schema'), next);
+      for (const f of Object.keys(object(object(this.value(m)).encoding))) this.headers(under(m, 'encoding', f), { ...next, taken: false });
+    }
+  }
+
+  // ---- what leads to a place ----
+
+  private connect() {
+    const add = (to: At, from: At & { by?: true }) => this.edges.set(keyOf(to), [...this.edges.get(keyOf(to)) ?? [], from]), all: { to: At; from: At }[] = [];
+    for (const [file, { parsed }] of this.sources.placed) {
+      for (const { reference, at } of references(parsed.value, OPENAPI_MAPS)) { const to = this.to({ file, pointer: at }, reference); if (to) { add(to, { file, pointer: at }); all.push({ to, from: { file, pointer: at } }); } else this.lost.push({ file, at, reference }); }
+      // Behind the field that decides, a message can be of any of these schemas. No reference says so.
+      visit(parsed.value, (s, way) => {
+        const d = s.discriminator, from: At = { file, pointer: way.map(step).join('') };
+        if (this.version.draft === 2 ? typeof d !== 'string' : !isObject(d)) return;
+        for (const name of Object.values(object(object(d).mapping))) if (typeof name === 'string') { const to = this.named(name) ?? this.to(from, name); if (to) add(to, { ...from, by: true }); else this.lost.push({ file, at: `${from.pointer}/discriminator`, reference: name }); }
+        for (const to of this.derived(from)) add(to, { ...from, by: true });
+      }, OPENAPI_MAPS);
+    }
+    // What a schema refers to is a schema too, also in another file, or in a part that this version does not know.
+    for (let n = -1; n !== this.occurrences.size; ) { n = this.occurrences.size; for (const { to, from } of all) if (this.occurrence(from) && !this.occurrence(to)) this.occurrences.set(keyOf(to), { ...to, role: 'named' }); }
+  }
+  private named(name: string): At | undefined { const at = { file: this.sources.main, pointer: this.version.schemas + step(name) }; return this.version.draft !== 2 && this.value(at) !== undefined ? at : undefined; }
+  /** The named schemas that are built on this one, over any number of others. */
+  private derived(base: At): At[] {
+    const found = new Map<string, At>(), all = this.children ??= [...this.occurrences.values()].filter(o => o.role === 'named').map(o => ({ at: { file: o.file, pointer: o.pointer }, on: (Array.isArray(object(this.value(o)).allOf) ? object(this.value(o)).allOf as unknown[] : []).flatMap((_, i) => { const p = under(o, 'allOf', String(i)), r = this.refers(p), t = r === undefined ? undefined : this.to(p, r); return t ? [keyOf(t)] : []; }) }));
+    for (let open = [keyOf(base)]; open.length; ) { const next = all.filter(c => !found.has(keyOf(c.at)) && c.on.some(b => open.includes(b))); next.forEach(c => found.set(keyOf(c.at), c.at)); open = next.map(c => keyOf(c.at)); }
+    return [...found.values()];
+  }
+  private children?: { at: At; on: string[] }[];
+
+  /** The schema that a place belongs to: the place that has it, and not what it refers to. */
+  occurrence({ file, pointer }: At): Occurrence | undefined { for (let p = pointer; ; p = p.slice(0, p.lastIndexOf('/'))) { const o = this.occurrences.get(`${file}#${p}`); if (o || !p) return o; } }
+
+  /** Everything that gets what this place says, over any number of references. A message of the base can be of each kind
+   *  that is built on it. But another kind that is built on it does not get anything from this one. */
+  reached(at: At): Reached {
+    const seen = new Set<string>(), uses: ApiUse[] = [], occurrences = new Map<string, Occurrence>(), elsewhere = new Map<string, At>();
+    for (let open: (At & { by?: true })[] = [at]; open.length; ) {
+      const p = open.pop()!, key = `${p.by ? 'by ' : ''}${keyOf(p)}`;
+      if (seen.has(key) || seen.has(keyOf(p))) continue;
+      seen.add(key);
+      const o = this.occurrence(p);
+      if (o) { if (!occurrences.has(keyOf(o))) { occurrences.set(keyOf(o), o); uses.push(...this.uses.get(keyOf(o)) ?? []); } } else if (p !== at && !this.isContainer(p)) elsewhere.set(keyOf(p), p);
+      for (let q = p.pointer; ; q = q.slice(0, q.lastIndexOf('/'))) { open.push(...(this.edges.get(`${p.file}#${q}`) ?? []).filter(e => !p.by || q !== p.pointer || e.by || !/\/allOf\/\d+$/.test(e.pointer))); if (!q) break; }
+    }
+    const lined = <T extends At>(x: T) => ({ ...x, line: this.line(x) });
+    return { uses: uses.map(u => ({ ...u, line: this.line(u.at) })), occurrences: [...occurrences.values()], elsewhere: [...elsewhere.values()].map(lined), unsure: this.lost.map(l => { const line = this.line({ file: l.file, pointer: l.at }); return `"${l.reference}" in ${l.file}${line ? `, line ${line}` : ''} leads to nothing that is known`; }) };
+  }
+  /** A part of an operation or of what operations share, and no named schema. */
+  belongs(p: At) { const o = this.occurrence(p); return o ? o.role !== 'named' : this.isContainer(p); }
+  private isContainer(p: At) { return (Object.keys(NEW) as Kind[]).concat('responses', 'callback', 'content', 'paths').some(k => this.containers.has(`${k} ${keyOf(p)}`)); }
+
+  /** What a schema says in a way that its version does not have. The import is patient and understands some of it, and the
+   *  official description of 2.0 allows more than its text. So a change is compared with this: it must not add anything. */
+  foreign(): { at: At; text: string }[] {
+    const { draft, label } = this.version, found = new Map<string, { at: At; text: string }>();
+    for (const o of this.occurrences.values()) visit(this.value(o), (s, way) => {
+      // A schema in another file can say itself which draft it is.
+      const at = under(o, ...way), says = (text: string) => found.set(`${keyOf(at)} ${text}`, { at, text });
+      if (this.sources.areaOf(at.file, at.pointer).draft !== draft) return;
+      const words = Object.keys(s).filter(k => !(o.itself && !way.length && ['name', 'in', 'required', 'description'].includes(k)));
+      for (const k of ['exclusiveMinimum', 'exclusiveMaximum']) if (k in s && typeof s[k] !== (draft === 2020 ? 'number' : 'boolean')) says(`In ${label}, "${k}" is ${draft === 2020 ? 'a number' : 'true or false'}`);
+      if (draft === 2020) { if ('nullable' in s) says(`${label} does not have "nullable"`); return; }
+      if (typeof s.$ref === 'string') { for (const k of words) if (k !== '$ref' && !k.startsWith('x-')) says(`In ${label}, "${k}" has no effect beside a reference`); return; }
+      if (Array.isArray(s.type)) says(`${label} does not have a list of types`); else if (s.type === 'null') says(`${label} does not have the type "null"`);
+      for (const k of words) if (!means(k, draft)) says(`${label} does not have "${k}"`);
+    });
+    return [...found.values()];
+  }
+
+  /** The other types of the content that this place belongs to. */
+  beside(at: At): Beside[] {
+    const o = this.occurrence(at);
+    if (!o?.content) return [];
+    const target = (p: At) => { const r = this.refers(p), t = r === undefined || Object.keys(this.value(p) as object).length > 1 ? undefined : this.to(p, r); return t && keyOf(t); }, mine = target(o);
+    return Object.keys(object(this.value(o.content))).filter(m => m !== o.media).flatMap((media): Beside[] => {
+      const p = under(o.content!, media, 'schema');
+      return this.value(p) === undefined ? [] : [{ at: p, media, how: mine !== undefined && target(p) === mine ? 'reference' : plain(this.value(p)) === plain(this.value(o)) ? 'copy' : 'different' }];
+    });
+  }
+}
+

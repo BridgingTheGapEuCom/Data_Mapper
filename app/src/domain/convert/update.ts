@@ -1,10 +1,11 @@
 import type { Definition, UdmDocument } from '../formats';
 import { leftOf } from '../rules';
 import { decode, encode } from './bytes';
+import type { FormatId } from './adapter';
 import { changesSince, companionOf, elementsOf, idsOf, importedState, placesIn, UNMARKED, type Change, type Companion, type Decision } from './companion';
 import { readSchema } from './convert';
 import { around, mirrored, placeIn, resolved, undone, validDecisions, type Step } from './decide';
-import { references, visit } from './jsonDrafts';
+import { references, SCHEMA_MAPS, visit } from './jsonDrafts';
 import { effects } from './jsonEffects';
 import { copyable, kept, plain as same } from './jsonKept';
 import type { Usage } from './jsonReach';
@@ -12,7 +13,10 @@ import { hunks, JsonText, type Hunk, type Text } from './jsonText';
 import { nearest, Planner, type At, type Choice, type Plan, type Reason, type Way } from './jsonUpdate';
 import { tighter } from './limits';
 import { isObject, step, steps, valueAt } from './read';
+import { refusals } from './openapiRefuse';
+import { ApiPlaces } from './openapiPlaces';
 import type { Sources } from './sources';
+import { aroundApi, JSON_SCHEMA, WRITES } from './surround';
 import { compareVersions, withIds } from './versions';
 
 // The original with the changes of the architect: planned, written, and then read again. The result is only given if
@@ -58,7 +62,7 @@ const placeOf = (at: string, files: string[]): At => { const [, n, pointer] = /^
 
 export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnswer> {
   const { doc, companion } = request, first = await attempt(request, validDecisions(companion, doc)), { reasons, ...answer } = first, refused = () => answer.rows.filter(r => r.state !== 'updated');
-  if (!refused().length || answer.problem || doc.source?.format !== 'json-schema') return answer;
+  if (!refused().length || answer.problem || !WRITES.has(doc.source?.format as FormatId)) return answer;
   // Each way out is tried by itself: with only this one change, and with everything that is checked for an export.
   const started = performance.now(), late = () => performance.now() - started > 10_000, all = new Set(answer.rows.filter(r => r.id).map(r => r.id)), changed = new Set(changesSince(companion, doc).filter(c => !c.own).map(c => c.id));
   // Most checks need a result, and there is none while something is refused. So the others are carried out without it:
@@ -167,10 +171,12 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
     const as = await asImported({ doc, companion, files });
     return 'problem' in as ? { rows: [], problem: as.problem, reasons: none } : { rows: [], files, reasons: none };
   }
-  if (doc.source?.format !== 'json-schema') return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
+  const format = doc.source?.format as FormatId, isApi = format === 'openapi';
+  if (!WRITES.has(format) && !isApi) return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
   const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), as = await asImported({ doc, companion, files });
   if ('problem' in as) return stop(as.problem);
   const { request, start, read, a, b, id, imported, was } = as;
+  if (!WRITES.has(format)) return { rows: refusals(changes, { sources: start.sources, links: Object.fromEntries(a.map((x, i) => [b[i], (start.answer.links[x] ?? []).map(l => placeOf(l, [...start.sources.placed.keys()]))])), was, now: doc.definitions }), reasons: none };
   const YamlText = files.some(f => yaml(f.path)) ? (await import('./yamlText')).YamlText : undefined;
   const names = [...start.sources.placed.keys()];
   const editor = (s: Stage) => (file: string, text?: string, value?: unknown): Text => new (yaml(file) ? YamlText! : JsonText)(text ?? decode(s.files[names.indexOf(file)].bytes), value ?? s.sources.placed.get(file)!.parsed.value);
@@ -194,9 +200,9 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
     copies.push({ ids: old(d.on), text: `"${copy.from}" is copied to this use of it. Later changes of "${copy.from}" do not come here any more` });
     base = next;
   }
-  const { sources } = base, links = Object.fromEntries(a.map(x => base.answer.links[x] ?? []).map((all, i) => [b[i], all.map(l => placeOf(l, names))]));
+  const { sources } = base, api = isApi ? new ApiPlaces(sources) : undefined, surround = api && aroundApi(api), maps = surround?.maps ?? SCHEMA_MAPS, links = Object.fromEntries(a.map(x => base.answer.links[x] ?? []).map((all, i) => [b[i], all.map(l => placeOf(l, names))]));
   const owners = new Map([...base.owners].map(([k, v]) => { const [, own, items] = /^([^]*?)((?: item)*)$/.exec(k)!; return [id(own) + items, v]; }));
-  const decided = new Map(decisions.map(d => [`${old(d.on)} ${d.about} ${d.rule}`, d.choice as Choice])), planned = (now: Definition[]) => new Planner({ sources, owners, links, was, now, picked: request.picked, reading: request.reading, open: editor(base), decided: (on, p, rule) => decided.get(`${on} ${names.indexOf(p.file)}#${p.pointer} ${rule}`) }).run();
+  const decided = new Map(decisions.map(d => [`${old(d.on)} ${d.about} ${d.rule}`, d.choice as Choice])), planned = (now: Definition[]) => new Planner({ sources, surround, owners, links, was, now, picked: request.picked, reading: request.reading, open: editor(base), decided: (on, p, rule) => decided.get(`${on} ${names.indexOf(p.file)}#${p.pointer} ${rule}`) }).run();
 
   // ---- the plan ----
   const plan = planned(now), line = (p?: At) => p && sources.placed.get(p.file)?.parsed.line(p.pointer);
@@ -234,20 +240,31 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
     return answer();
   }
   // Every reference that led somewhere still does.
-  const lost = (s: Sources) => [...s.placed].flatMap(([file, { parsed }]) => references(parsed.value).filter(r => { try { s.target(file, r.at, r.reference); return false; } catch { return true; } })), before = lost(sources).length, after = lost(again.sources);
+  const lost = (s: Sources) => [...s.placed].flatMap(([file, { parsed }]) => references(parsed.value, maps).filter(r => { try { s.target(file, r.at, r.reference); return false; } catch { return true; } })), before = lost(sources).length, after = lost(again.sources);
   if (after.length > before) {
     if (!rows.some(r => r.gone)) return wrong(`"${after[0].reference}" leads to nothing`);
     rows = rows.map(x => x.gone ? { ...x, state: 'conflict', reasons: [{ text: `"${after[0].reference}" in the original still refers to something that would be gone`, file: main }] } : x);
     return answer();
   }
   // What only the original knows is still there. UDM never knew it, so reading the result cannot tell.
-  const facts = keptIn(base, again.sources, plan, was, now, links, names);
+  const nextApi = api && new ApiPlaces(again.sources), facts = keptIn(base, again.sources, plan, was, now, links, names, api);
+  // The operations, their parameters and their types of content are the same.
+  if (api && !equal([...api.outline], [...nextApi!.outline])) return wrong('an operation is different');
   if (facts.lost.length) { const { at, key } = facts.lost[0]; return wrong(`"${key}" of ${at.file}${line(at) ? `, line ${line(at)}` : ''} is not there any more, or is different`); }
+  // A form that this version of OpenAPI does not have can still be read here, but not by everybody.
+  if (api) {
+    const had = new Set(api.foreign().map(f => { const m = plan.moved(f.at); return `${m.file}#${m.pointer} ${f.text}`; }));
+    for (const f of nextApi!.foreign()) if (!had.has(`${f.at.file}#${f.at.pointer} ${f.text}`)) {
+      const who = nearest(plan.touched.map(t => ({ ...t, at: plan.moved(t.at) })), f.at);
+      for (const x of who.length ? who : plan.touched.flatMap(t => t.ids)) if (!plan.reasons.get(x)?.some(r => r.text === f.text)) plan.reasons.set(x, [...plan.reasons.get(x) ?? [], { kind: 'unsupported', text: f.text }]);
+    }
+    if (plan.reasons.size) { rows = rowsNow(); return answer(); }
+  }
   // Alternatives and conditions around the change still mean the same for everything else.
   const files0 = await renamedOnly(base, was, now, new Set(plan.cut), planned, written, keys, readSchema, request);
   // A rule for all names is not a condition if UDM knows it: it is what the names of the dynamic entries look like.
   const ofNames = new Set(was.flatMap(d => 'object' in d.type && d.type.object.entries ? links[d.type.object.entries.key.id] ?? [] : []).map(l => { const m = plan.moved(l); return `${m.file}#${m.pointer}`; }));
-  for (const e of effects(files0, again.sources)) {
+  for (const e of effects(files0, again.sources, maps)) {
     if (e.rule === 'condition' && e.place.pointer.endsWith('/propertyNames') && ofNames.has(`${e.place.file}#${e.place.pointer}`)) continue;
     const who = new Set(e.changed.flatMap(c => nearest(plan.touched.map(t => ({ ...t, at: plan.moved(t.at) })), c)));
     for (const x of who.size ? who : plan.touched.flatMap(t => t.ids)) if (!plan.reasons.get(x)?.some(r => r.text === e.text)) plan.reasons.set(x, [...plan.reasons.get(x) ?? [], { kind: 'conflict', text: e.text, place: valueAt(sources.placed.get(e.place.file)?.parsed.value, e.place.pointer) === undefined ? undefined : e.place }]);
@@ -257,14 +274,27 @@ async function attempt({ doc, companion, files }: UpdateRequest, decisions: Deci
   const view = { ...doc, definitions: withLimits(doc.definitions) }, against = (definitions: Definition[], links: Record<string, string[]>) => { const c = compareVersions(view.definitions, definitions); return changesSince(companionOf(view, companion.files, { links, definitions, import: companion.import }, c.ids), view).filter(x => !x.own); };
   const known = new Set(changes.map(c => c.id)), always = new Set(changesSince(companionOf(doc, companion.files, { links: start.answer.links, definitions: imported.map(d => d), import: companion.import }, back), doc).filter(c => !c.own && !known.has(back.get(c.id) ?? c.id)).map(c => `${c.id} ${c.text}`));
   // Some names were never in the original: the import makes them from the place. They are not a difference.
-  const placed = new Map(was.filter(d => d.name && links[d.id]?.[0]?.pointer && !['$defs', 'definitions'].includes(steps(links[d.id][0].pointer).at(-2)!)).map(d => { const m = plan.moved(links[d.id][0]); return [`${names.indexOf(m.file)}#${m.pointer}`, now.find(n => n.id === d.id)?.name]; }));
-  for (const d of result) { const n = d.name && placed.get(again.answer.links[d.id]?.[0] ?? ''); if (n) d.name = n; }
+  const defines = surround?.defines ?? JSON_SCHEMA.defines, placed = byPlace(was.filter(d => d.name && links[d.id]?.[0]?.pointer && !defines(steps(links[d.id][0].pointer))), id => links[id]?.map(l => { const m = plan.moved(l); return `${names.indexOf(m.file)}#${m.pointer}`; }) ?? []);
+  for (const d of result) { const old = d.name ? placed(d, id => again.answer.links[id] ?? []) : undefined, n = old && now.find(n => n.id === old.id)?.name; if (n) d.name = n; }
   const rest = against(result, again.answer.links).filter(c => !always.has(`${c.id} ${c.text}`) && !(c.text === 'was added' && alone.has(links[old(c.id)]?.[0]?.file)));
   if (rest.length) { rows = check(rows, rest); return answer(); }
   // What the import says about the result is what it said about the original. A new difference would be a loss that nobody planned.
   const said = (n: typeof again.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [first, next] = [base.answer, again.answer].map(x => said(x.conversion.notes));
   for (const [code, list] of next) if (list.length > (first.get(code)?.length ?? 0) && !rows.some(r => r.text === 'was added') && code !== 'implied-type' && !(plan.closes && code === 'closed')) { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
   return answer({ facts: facts.facts, files: made.map(({ path, bytes }, i) => { const w = plan.texts.get(names[i]), copy = base.files[i] !== files[i]; return { path, bytes, ...(w || copy) && { hunks: hunks(decode(files[i].bytes), { text: decode(bytes), edits: copy ? undefined : w?.edits }) } }; }) });
+}
+
+/** Finds a definition by its place. The parameters of the path, of the query and the headers all come from one operation, so
+ *  these are told apart by the places of their fields. Nothing if it is not certain. */
+export function byPlace(all: Definition[], places: (id: string) => string[]) {
+  const fields = (d: Definition, places: (id: string) => string[]) => 'object' in d.type ? d.type.object.elements.map(e => places(e.id)[0]).filter(p => p !== undefined) : [];
+  const at = Map.groupBy(all, d => places(d.id)[0]);
+  return (d: Definition, now: (id: string) => string[]): Definition | undefined => {
+    const same = at.get(now(d.id)[0]) ?? [];
+    if (same.length < 2) return same[0];
+    const own = new Set(fields(d, now)), fit = same.filter(x => fields(x, places).some(p => own.has(p)));
+    return fit.length === 1 ? fit[0] : undefined;
+  };
 }
 
 /** The files with only the new names, and without the alternatives that go as a whole. A name that is new everywhere changes no meaning, so the rest is compared with this. */
@@ -277,7 +307,7 @@ async function renamedOnly(base: Stage, was: Definition[], now: Definition[], cu
   return (await read({ ...request, files: written(plan), chosen, picked })).sources ?? base.sources;
 }
 
-function keptIn(base: Stage, after: Sources, plan: Plan, was: Definition[], now: Definition[], links: Record<string, At[]>, files: string[]) {
+function keptIn(base: Stage, after: Sources, plan: Plan, was: Definition[], now: Definition[], links: Record<string, At[]>, files: string[], api?: ApiPlaces) {
   const there = new Set(idsOf(now)), values = (s: Sources) => new Map(files.map(f => [f, s.placed.get(f)?.parsed.value])), names = new Map<string, Set<string>>(), fields = elementsOf(now), definitions = new Map(now.map(d => [d.id, d.name]));
   // What goes is known from UDM: the fields and definitions that are not in it any more. The rest is said by the plan.
   const options = new Set(was.flatMap(d => 'union' in d.type ? d.type.union.options.map(o => o.id) : []));
@@ -292,7 +322,7 @@ function keptIn(base: Stage, after: Sources, plan: Plan, was: Definition[], now:
   // A file that nothing refers to any more is not read again. It is given out as it was.
   const before = values(base.sources), left = values(after);
   for (const f of files) if (!after.placed.has(f) && !plan.texts.has(f)) left.set(f, before.get(f));
-  return kept(before, left, { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names });
+  return kept(before, left, { moved: plan.moved, gone: isGone, named: p => plan.named.some(n => n.file === p.file && n.pointer === p.pointer), taken: (p, key) => taken.has(`${p.file}#${p.pointer} ${key}`), names, ...api && { api: { schemas: [...api.occurrences.values()].filter(o => !o.itself), list: api.version.schemas, maps: aroundApi(api).maps } } });
 }
 
 /** A reference with a copy of what it refers to in its place. Only if the copy means the same there. */

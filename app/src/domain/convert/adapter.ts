@@ -25,7 +25,7 @@ export class Origins extends Map<string, { file: string; pointer: string }[]> {
 export type Owner = { file: string; pointer: string; other?: boolean };
 /** By the ID of the field or definition that has the value. The entries of a list have " item" behind it. */
 export type Owners = Map<string, Owner[]>;
-export interface Found { definitions: Definition[]; origins: Origins; /** Only JSON Schema says it. */ owners?: Owners; /** The ones that were chosen. */ operations?: Operation[] }
+export interface Found { definitions: Definition[]; origins: Origins; /** XSD does not say it. */ owners?: Owners; /** The ones that were chosen. */ operations?: Operation[] }
 
 /** What the architect has decided for a file. */
 export interface Decisions { version?: string; picked: Record<string, number>; /** The way of reading, see "READING". */ reading?: number }

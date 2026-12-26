@@ -9,6 +9,7 @@ import { toJson } from './pattern';
 import { isObject, step, steps, valueAt } from './read';
 import type { Owners } from './adapter';
 import type { Sources } from './sources';
+import { JSON_SCHEMA, type Surround } from './surround';
 
 // The changes of the architect, planned as small changes in the original JSON Schema. What cannot be planned for
 // certain is refused with its reason. Nothing is guessed here, and the result is checked again by "update.ts".
@@ -82,7 +83,7 @@ export function nearest(touched: { at: At; ids: string[] }[], { file, pointer }:
   return [...new Set((inside.length ? inside : around.filter(t => t.at.pointer.length === deepest)).flatMap(t => t.ids))];
 }
 export interface Plan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; texts: Map<string, Written>; /** Where something is afterwards. */ moved: (at: At) => At; /** New definitions, as the import names them. */ added: string[]; /** What got a name, with its place in the original. */ named: At[]; /** The fields that went with a whole alternative. */ cut: string[]; /** Its names have a rule now, so the original allows no others. */ closes: boolean; /** What was changed for which field or definition. */ touched: { at: At; ids: string[] }[]; /** Keywords that go on purpose, and parts that go with their type. */ taken: { at: At; key: string }[]; emptied: At[] }
-interface Input { sources: Sources; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** How the original was read. */ reading: number; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
+interface Input { sources: Sources; /** What is around the schemas. Without it, it is a JSON Schema. */ surround?: Surround; owners: Owners; links: Record<string, At[]>; was: Definition[]; /** With the IDs of "was", where it is the same thing. */ now: Definition[]; picked: Record<string, number>; /** How the original was read. */ reading: number; /** The text of a file, to be changed. With another text, one that was changed before. */ open: (file: string, text?: string, value?: unknown) => Text; /** What was decided about a place. */ decided?: (id: string, place: At, rule: string) => Choice | undefined }
 
 const AMOUNTS = ['minimum', 'maximum', 'exclusiveMinimum', 'exclusiveMaximum'], TOTAL = 'JSON Schema cannot say how many digits a number has in all', TOO_SMALL = 'A step for so many digits after the point is too small for a number here';
 /** The place of a new field that belongs to one case. */
@@ -91,6 +92,7 @@ export class Planner {
   private readonly reasons = new Map<string, Reason[]>();
   private readonly notes = new Map<string, Set<string>>();
   private readonly reach: Reach;
+  private readonly surround: Surround;
   private readonly works = new Map<string, Map<string, Work>>();
   private readonly before: Map<string, Definition>;
   private readonly after: Map<string, Definition>;
@@ -109,12 +111,13 @@ export class Planner {
   private readonly fresh: { definition: Definition; value: unknown }[] = [];
   private readonly moves: { id: string; value: string; definition: Definition }[] = [];
   constructor(private readonly input: Input) {
+    this.surround = input.surround ?? JSON_SCHEMA;
     this.before = new Map(input.was.map(d => [d.id, d]));
     this.after = new Map(input.now.map(d => [d.id, d]));
     const fields = (all: Definition[]) => new Set(all.flatMap(d => allParts(d.type).map(e => e.id)));
     this.fieldsNow = fields(input.now); this.fieldsBefore = fields(input.was);
     for (const [id, places] of Object.entries(input.links)) for (const p of places) this.at.set(spotKey(p), [...this.at.get(spotKey(p)) ?? [], id]);
-    this.reach = new Reach(input.sources, input.was, input.owners, id => input.links[id]?.[0], input.picked);
+    this.reach = new Reach(input.sources, input.was, input.owners, id => input.links[id]?.[0], input.picked, this.surround);
   }
 
   /** Does one change. A reason not to do it belongs to this field or definition. */
@@ -154,7 +157,7 @@ export class Planner {
     if (was.name !== now.name) this.attempt(now.id, () => {
       const [at] = this.input.links[now.id] ?? [], way = at ? steps(at.pointer) : [];
       if (at && !way.length) { this.work(now.id, at, now.id).set('title', now.name, ADDRESS); return; }
-      if (!at || !LISTS.includes(way.at(-2)!)) return unsupported('The original has no name for this. The application made its name from the place.', at);
+      if (!at || !this.surround.defines(way)) return unsupported('The original has no name for this. The application made its name from the place.', at);
       const around = at.pointer.slice(0, at.pointer.lastIndexOf('/')), there = around + step(now.name!);
       if (this.reach.value({ file: at.file, pointer: there }) !== undefined && !this.input.now.some(d => d !== now && this.input.links[d.id]?.some(l => l.file === at.file && l.pointer === there) && d.name !== this.before.get(d.id)?.name)) conflict(`The original has another definition called "${now.name}"`, { file: at.file, pointer: there });
       this.renamed.push({ ...at, name: now.name! });
@@ -166,17 +169,23 @@ export class Planner {
   private since(what: string) { if (this.input.reading < 5) unsupported(`This schema was imported before ${what} were known, so its original is still read in the old way. They cannot be written into it`); }
   private add(d: Definition) {
     const { main } = this.input.sources, root = this.reach.value({ file: main, pointer: '' });
-    for (const k of LISTS) if (isObject(root) && own(root[k], d.name!)) conflict(`The original has another definition called "${d.name}", which was not imported`, { file: main, pointer: `/${k}${step(d.name!)}` });
+    for (const k of this.surround.lists(root, 2020)) if (own(valueAt(root, k), d.name!)) conflict(`The original has another definition called "${d.name}", which was not imported`, { file: main, pointer: k + step(d.name!) });
     this.fresh.push({ definition: d, value: { ...this.make(shapeOf(this.after, undefined, d), { file: main, pointer: this.list() }, false), ...d.description !== undefined && (this.since('descriptions of definitions'), { description: d.description }) } });
   }
   /** Where the main file has its definitions. */
-  private list() { const root = this.reach.value({ file: this.input.sources.main, pointer: '' }); return `/${LISTS.find(k => isObject(root) && isObject(root[k])) ?? (this.reach.draft({ file: this.input.sources.main, pointer: '' }) >= 2019 ? '$defs' : 'definitions')}`; }
+  private list() { const root = this.reach.value({ file: this.input.sources.main, pointer: '' }); return this.surround.lists(root, this.reach.draft({ file: this.input.sources.main, pointer: '' }))[0]; }
+  /** Adds definitions to their list, which can be missing, with what is around it. */
+  private define(t: Text, root: unknown, all: [string, unknown][]) {
+    const way = steps(this.list()), n = way.findIndex((_, i) => !isObject(valueAt(root, way.slice(0, i + 1).map(step).join(''))));
+    if (n < 0) for (const [name, value] of all) t.insert(this.list(), { value }, name);
+    else t.insert(way.slice(0, n).map(step).join(''), { value: way.slice(n + 1).reduceRight<unknown>((v, k) => ({ [k]: v }), Object.fromEntries(all)) }, way[n]);
+  }
   private remove(d: Definition) {
     const [at] = this.input.links[d.id] ?? [], way = at ? steps(at.pointer) : [];
     if (!at) return;
     if (!way.length) unsupported('It is the file itself, so it cannot be taken out of it', at);
     // It is only a part of something else, which says itself what becomes of it.
-    if (!LISTS.includes(way.at(-2)!)) return;
+    if (!this.surround.defines(way)) return;
     this.free(at, d.id);
     this.gone.push(at);
   }
@@ -963,7 +972,7 @@ export class Planner {
     // It has to lead where it should, whatever addresses the files have.
     if (known) { let ok = false; try { const t = sources.target(from.file, from.pointer, text); ok = t.place === to.file && t.pointer === to.pointer; } catch { /* It does not. */ } if (!ok) unsupported(`There is no certain way to refer to "${d!.name}" from here`, from); }
     const name = known && this.renamed.find(r => r.file === to.file && r.pointer === to.pointer)?.name;
-    return known && d!.name !== this.before.get(id)!.name && LISTS.includes(steps(to.pointer).at(-2)!) ? `${path}#${code(to.pointer.slice(b.pointer.length, to.pointer.lastIndexOf('/')) + step(name ?? d!.name!))}` : text;
+    return known && d!.name !== this.before.get(id)!.name && this.surround.defines(steps(to.pointer)) ? `${path}#${code(to.pointer.slice(b.pointer.length, to.pointer.lastIndexOf('/')) + step(name ?? d!.name!))}` : text;
   }
   private beside(s: Shape): boolean { return s.form === 'ref' ? s.limits.size > 0 : s.form === 'list' && this.beside(shapeOf(this.after, s.items)); }
   /** A schema for something that the original does not have yet. */
@@ -1038,7 +1047,7 @@ export class Planner {
         else if (others.length) this.refuse(id, { kind: 'conflict', text: `The same place of the original is used in ${count(others.length, 'other place')} too, which would change as well`, place: w.spot, also: others.map(this.nameOf), ways });
       }
     }
-    for (const r of this.renamed.filter(r => LISTS.includes(steps(r.pointer).at(-2)!))) { const id = this.at.get(spotKey(r))?.find(k => this.after.get(k)?.name); if (id) this.loose(id, this.before.get(id)!.name!); }
+    for (const r of this.renamed.filter(r => this.surround.defines(steps(r.pointer)))) { const id = this.at.get(spotKey(r))?.find(k => this.after.get(k)?.name); if (id) this.loose(id, this.before.get(id)!.name!); }
     const names = new Map(this.input.now.flatMap(d => 'object' in d.type ? d.type.object.elements.map(e => [e.id, e.name] as const) : []));
     for (const d of this.input.was) if ('object' in d.type) for (const e of d.type.object.elements) if (names.has(e.id) && names.get(e.id) !== e.name) this.loose(e.id, e.name);
     const plan: Plan = { reasons: this.reasons, notes: new Map([...this.notes].map(([k, v]) => [k, [...v]])), texts: new Map(), moved: at => this.moved(at), added: this.fresh.map(f => this.list() + step(f.definition.name!)), named: [], touched: all.map(({ w }) => ({ at: w.spot, ids: [...w.why] })), taken: this.taken, emptied: this.emptied, cut: this.cuts.flatMap(c => c.ids), closes: this.closes };
@@ -1049,7 +1058,7 @@ export class Planner {
     try {
       const done = new Set<string>();
       for (const { w } of all) { last = [...w.why]; const t = open(w.spot.file); if (!done.has(spotKey(w.spot))) { done.add(spotKey(w.spot)); this.put(t, w); } }
-      for (const r of this.renamed) if (LISTS.includes(steps(r.pointer).at(-2)!)) { last = this.at.get(spotKey(r)) ?? []; open(r.file).rename(r.pointer, r.name); }
+      for (const r of this.renamed) if (this.surround.defines(steps(r.pointer))) { last = this.at.get(spotKey(r)) ?? []; open(r.file).rename(r.pointer, r.name); }
       const inGone = (at: At) => this.gone.some(g => g.file === at.file && (at.pointer === g.pointer || at.pointer.startsWith(`${g.pointer}/`)));
       for (const g of this.gone) { last = this.at.get(spotKey(g)) ?? []; open(g.file).remove(g.pointer); }
       last = this.renamed.flatMap(x => this.at.get(spotKey(x)) ?? []);
@@ -1059,10 +1068,9 @@ export class Planner {
         open(r.file).replace(`${r.at}/${r.key}`, next);
       }
       if (this.fresh.length) {
-        const { main } = sources, t = open(main), [, key] = this.list().split('/');
+        const { main } = sources, t = open(main);
         last = this.fresh.map(f => f.definition.id);
-        if (isObject(valueAt(sources.placed.get(main)!.parsed.value, this.list()))) for (const f of this.fresh) t.insert(this.list(), { value: f.value }, f.definition.name!);
-        else t.insert('', { value: Object.fromEntries(this.fresh.map(f => [f.definition.name!, f.value])) }, key);
+        this.define(t, sources.placed.get(main)!.parsed.value, this.fresh.map(f => [f.definition.name!, f.value]));
       }
       if (!this.reasons.size) for (const [file, t] of texts) { this.file = file; last = [...new Set(all.filter(x => x.w.spot.file === file).flatMap(x => [...x.w.why]))]; if (!last.length) last = plan.touched[0]?.ids ?? this.input.now.filter(d => d.name && d.name !== this.before.get(d.id)?.name).map(d => d.id); try { plan.texts.set(file, t.write()); } catch (e) { if (e instanceof Clash && e.pointer.startsWith('/')) { const ids = nearest(plan.touched, { file, pointer: e.pointer }); if (ids.length) last = ids; } throw e; } }
       if (!this.reasons.size) for (const m of this.moves) { last = [m.id]; this.move(plan, m); }
@@ -1148,7 +1156,7 @@ export class Planner {
     const text = JSON.stringify(name), hits = new Set<string>();
     if (!this.unknown) {
       const all: [string, string][] = this.unknown = [];
-    for (const [, { parsed }] of this.input.sources.placed) visit(parsed.value, s => { for (const [k, v] of Object.entries(s)) if (!RULES.has(k) && !LISTS.includes(k) && !NAMES.includes(k) && !ADDRESS.includes(k) && !['title', 'description', 'properties', 'required'].includes(k) ) all.push([k, JSON.stringify(v) ?? '']); });
+    for (const [, { parsed }] of this.input.sources.placed) visit(parsed.value, s => { for (const [k, v] of Object.entries(s)) if (!RULES.has(k) && !LISTS.includes(k) && !NAMES.includes(k) && !ADDRESS.includes(k) && !['title', 'description', 'properties', 'required'].includes(k) ) all.push([k, JSON.stringify(v) ?? '']); }, this.surround.maps);
     }
     for (const [k, v] of this.unknown) if (v.includes(text)) hits.add(k);
     for (const k of hits) this.note(id, `"${k}" in the original contains the text ${text}. It was not changed.`);
@@ -1166,7 +1174,7 @@ export class Planner {
     const t = this.input.open(from.file, plan.texts.get(from.file)?.text, known), stays = value.endsWith(' item') || this.after.has(value) ? [] : ['description', 'default'], types = [schema.type].flat(), empty = types.includes('null') || list_(schema.enum).includes(null), $ref = `#${encodeURI(list + step(name)).replaceAll('#', '%23')}`;
     const inner = Object.fromEntries(Object.entries(schema).filter(([k]) => !stays.includes(k)).map(([k, v]) => [k, empty && k === 'type' ? types.length === 2 ? types.find(x => x !== 'null') : types.filter(x => x !== 'null') : empty && k === 'enum' ? list_(v).filter(x => x !== null) : v]));
     t.replace(to.pointer, { ...empty ? { anyOf: [{ $ref }, { type: 'null' }] } : { $ref }, ...Object.fromEntries(stays.filter(k => k in schema).map(k => [k, schema[k]])) });
-    if (isObject(valueAt(known, list))) t.insert(list, { value: inner }, name); else t.insert('', { value: { [name]: inner } }, list.slice(1));
+    this.define(t, known, [[name, inner]]);
     const w = t.write(), old = plan.texts.get(from.file);
     plan.texts.set(from.file, old ? { ...w, edits: undefined } : w);
     plan.added.push(list + step(name));

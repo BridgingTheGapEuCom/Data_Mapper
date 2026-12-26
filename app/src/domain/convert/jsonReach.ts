@@ -1,9 +1,10 @@
 import type { Definition, Type, Union } from '../formats';
 import { allParts } from '../project';
 import type { Owners } from './adapter';
-import { LISTS, means, REFERENCES, RULES, visit } from './jsonDrafts';
+import { means, REFERENCES, RULES, visit } from './jsonDrafts';
 import { isObject, step, steps, valueAt } from './read';
 import type { Sources } from './sources';
+import { JSON_SCHEMA, type Surround } from './surround';
 
 // Everything in the files that says something about a value of UDM. An import only needs what it takes over. A change
 // also has to know the rest: conditions, alternatives that were not chosen, and things that were not imported.
@@ -70,7 +71,7 @@ export class Reach {
   }
   /** What is used by something that was not imported, with the name of it. */
   private readonly outside = new Map<string, { pointer: string; by: string }[]>();
-  constructor(private readonly sources: Sources, definitions: Definition[], readonly owners: Owners, private readonly home: (id: string) => { file: string; pointer: string } | undefined, private readonly picked: Record<string, number>) {
+  constructor(private readonly sources: Sources, definitions: Definition[], readonly owners: Owners, private readonly home: (id: string) => { file: string; pointer: string } | undefined, private readonly picked: Record<string, number>, private readonly surround: Surround = JSON_SCHEMA) {
     const all = new Map(definitions.map(d => [d.id, d]));
     const shape = (value: string, s: Shape) => {
       if (this.shapes.has(value)) return;
@@ -166,10 +167,10 @@ export class Reach {
         if (typeof text !== 'string') continue;
         const target = this.target({ file, pointer: at }, key, text);
         this.references.push({ file, at, key, text, target });
-        // The start of a file that only says where to start uses nothing.
-        if (target && !seen.has(`${file}#${at}`) && !(at === '' && onlyRefers(s))) open.push({ ...target, by: nameOf(file, way) });
+        // The start of a file that only says where to start uses nothing. An operation is no schema that was forgotten: "api" has its uses.
+        if (target && !seen.has(`${file}#${at}`) && !(at === '' && onlyRefers(s)) && !this.surround.api?.belongs({ file, pointer: at })) open.push({ ...target, by: this.surround.called(file, way) });
       }
-    });
+    }, this.surround.maps);
     for (let x = open.shift(); x; x = open.shift()) {
       const { file, pointer, by } = x, all = this.outside.get(file) ?? [];
       if (all.some(o => pointer === o.pointer || pointer.startsWith(`${o.pointer}/`))) continue;
@@ -191,8 +192,8 @@ export class Reach {
       seen.add(spotKey(s));
       for (const p of ups(s.pointer)) for (const r of index.get(`${s.file}#${p}`) ?? []) {
         if (r.at === '' && onlyRefers(parsed(r.file).value)) { open.push({ file: r.file, pointer: '', over: s.over }); continue; }
-        const at = { file: r.file, pointer: r.at }, how = known(at), name = nameOf(r.file, steps(r.at));
-        if (how === undefined || how === 'foreign' || how === 'condition') add(at, name, how === undefined ? 'apart' : how === 'foreign' ? 'alternative' : 'condition', s.over);
+        const at = { file: r.file, pointer: r.at }, how = known(at), name = this.surround.called(r.file, steps(r.at));
+        if ((how === undefined && !this.surround.api?.belongs(at)) || how === 'foreign' || how === 'condition') add(at, name, how === undefined ? 'apart' : how === 'foreign' ? 'alternative' : 'condition', s.over);
         open.push({ ...at, over: name });
       }
     }
@@ -212,4 +213,3 @@ export class Reach {
 export const isNull = (o: unknown) => isObject(o) && (o.type === 'null' || ('const' in o && o.const === null) || (Array.isArray(o.enum) && o.enum.length === 1 && o.enum[0] === null));
 /** A pattern that cannot be read could fit everything. */
 export const matches = (pattern: string, name: string) => { try { return new RegExp(pattern, 'u').test(name); } catch { return true; } };
-function nameOf(file: string, way: string[]) { const i = way.findLastIndex(s => LISTS.includes(s)); return i >= 0 && way[i + 1] !== undefined ? way[i + 1] : way.length ? `${file} ${way.filter(s => s !== 'properties').slice(0, 3).join(' / ')}` : file; }

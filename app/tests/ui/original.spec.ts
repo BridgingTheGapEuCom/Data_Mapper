@@ -78,6 +78,27 @@ test('an original comes back byte for byte, in any encoding, also after it was r
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
 });
 
+test('a change in an OpenAPI file is refused with the reason and the line, and without it the file comes back byte for byte', async ({ page }) => {
+  const api = path.resolve(import.meta.dirname, '../fixtures/openapi-2.0/petstore-expanded.yaml'), result = page.getByRole('region', { name: 'Exported schema' });
+  await simple(page, api);
+  await page.getByRole('treeitem', { name: /^Error\b/ }).first().press('ArrowRight');
+  await rename(page, 'message', 'words');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  await expect(page.getByRole('radio', { name: /^Updated original: OpenAPI/ })).toBeChecked();
+  const report = page.getByRole('region', { name: 'Report' });
+  await expect(report).toContainText('Changing a named schema in an OpenAPI file is not possible yet');
+  await expect(report).toContainText(/line \d+/);
+  await expect(save(page)).toBeDisabled();
+  await expect(result).toHaveCount(0);
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await page.getByRole('tab', { name: /petstore/ }).first().click();
+  await page.getByRole('button', { name: /^Undo/ }).click();
+  await page.getByRole('tab', { name: /^Export/ }).click();
+  await expect(report).toContainText('byte for byte');
+  expect((await saved(page)).bytes.equals(fs.readFileSync(api))).toBe(true);
+});
+
 test('several files come back as one archive with their folders', async ({ page }) => {
   await open(page);
   await page.getByRole('button', { name: 'Import', exact: true }).click();

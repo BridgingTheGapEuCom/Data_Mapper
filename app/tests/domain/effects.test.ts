@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { areApart } from '../../src/domain/convert/jsonEffects';
+import { areApart, effects } from '../../src/domain/convert/jsonEffects';
 import { readSchema } from '../../src/domain/convert/convert';
 import { judge, message, near, Random, randomSchema } from './random';
 import { bytes } from './updating';
@@ -45,4 +45,9 @@ describe('two alternatives that never fit the same message', () => {
     if (process.env.SHOW) console.log('apart', yes);
     expect(yes).toBeGreaterThan(200);
   }, 60_000);
+});
+
+test.each(['x', 'default', 'examples', 'enum', 'const'])('alternatives are looked at in a field that is called "%s"', async name => {
+  const at = async (a: object) => (await readSchema({ files: [{ path: 'a.json', bytes: bytes(JSON.stringify({ $schema: S, $defs: { A: o({ [name]: { oneOf: [o({ a }), o({ b: {} })] } }) } })) }], main: 'a.json', used: [] })).sources!;
+  expect(effects(await at({ type: 'string' }), await at({ type: 'integer' })).map(e => [e.rule, e.place.pointer])).toEqual([['oneOf', `/$defs/A/properties/${name}/oneOf`]]);
 });

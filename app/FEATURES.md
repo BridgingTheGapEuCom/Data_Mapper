@@ -377,7 +377,7 @@ The application understands more of a JSON Schema or OpenAPI file, or of an XSD,
 
 | Way | Result |
 | --- | --- |
-| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI and XSD, this works only while the schema is not changed |
+| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI and XSD, this works only while the schema is not changed. For OpenAPI, the report says for each change why it is not written, and in which line it is |
 | **Another format** | A new file, made only from UDM, with the same kind of report as an import |
 
 **Updated original with changes** (JSON Schema, as JSON or YAML):

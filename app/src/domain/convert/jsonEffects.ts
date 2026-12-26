@@ -1,4 +1,4 @@
-import { means, RULES } from './jsonDrafts';
+import { DATA, means, RULES, SCHEMA_MAPS } from './jsonDrafts';
 import { isNull, matches } from './jsonReach';
 import { isObject, step, valueAt } from './read';
 import type { Sources } from './sources';
@@ -89,7 +89,7 @@ function outside(v: unknown, kind: string, all: Record<string, unknown>[]): bool
 }
 
 /** "before" already has the new names: a name that is new everywhere changes no meaning. */
-export function effects(before: Sources, after: Sources): Effect[] {
+export function effects(before: Sources, after: Sources, maps = SCHEMA_MAPS): Effect[] {
   const [a, b] = [new Side(before), new Side(after)], out: Effect[] = [];
   /** What says something else about a message, also behind references. Remarks and unknown keywords say nothing. */
   function different(p: At, q: At, seen: Set<string>, but?: { fields: Set<string>; required: Set<string> }): At[] {
@@ -122,7 +122,7 @@ export function effects(before: Sources, after: Sources): Effect[] {
     const unsure = changed.flatMap((c, i) => c.length && m.some((_, j) => j !== i && !(a.apart(m[i].at, m[j].at) && b.apart(n[i].at, n[j].at))) ? c : []);
     if (unsure.length) out.push({ rule: k, place: under(p, `/${k}`), changed: unsure, text: k === 'oneOf' ? 'Exactly one of several alternatives of the original has to fit. It cannot be shown that a message never fits two of them, so messages of another alternative could be allowed or refused by this change' : 'One of several alternatives of the original is recognized by what it requires. Without this, the others would have no effect any more' });
   };
-  const seen = new Set<string>(), open: At[] = [...after.placed.keys()].map(file => ({ file, pointer: '' }));
+  const seen = new Set<string>(), open: (At & { /** The names in it are free, so one can be "default". */ names?: boolean })[] = [...after.placed.keys()].map(file => ({ file, pointer: '' }));
   for (let p = open.pop(); p; p = open.pop()) {
     const v = a.value(p), w = b.value(p);
     if (typeof v !== 'object' || v === null || typeof w !== 'object' || w === null || seen.has(keyOf(p))) continue;
@@ -132,7 +132,7 @@ export function effects(before: Sources, after: Sources): Effect[] {
       for (const k of ['oneOf', 'anyOf'] as const) if (k in r && k in s) alternatives(p, k);
       for (const k of ['if', 'not', 'contains', 'propertyNames']) if (k in r) { const c = k in s ? different(under(p, `/${k}`), under(p, `/${k}`), new Set()) : []; if (c.length) out.push({ rule: 'condition', place: under(p, `/${k}`), changed: c, text: `A condition of the original ("${k}") depends on this, so it would mean something else` }); }
     }
-    for (const k of Object.keys(v)) if (!['enum', 'const', 'default', 'examples'].includes(k)) open.push(under(p, step(k)));
+    for (const k of Object.keys(v)) if (p.names || !DATA.includes(k)) open.push({ ...under(p, step(k)), names: !p.names && isObject(v[k as never]) && maps.includes(k) });
   }
   return out;
 }

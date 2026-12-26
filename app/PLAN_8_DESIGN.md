@@ -1,0 +1,395 @@
+# Phase D: changes in the original of an OpenAPI file
+
+**Status:** the direction and the five recommendations are approved. [Checkpoint D1](#16-what-checkpoint-d1-has) is built and waits for its review. D2 is not started.
+
+**Still true after D1:** no change is written into an OpenAPI file. The application gives the file out unchanged, or says why a change is not written.
+
+Today, an OpenAPI file can be imported, and its original can be exported again without changes. A change in UDM cannot be written into it. Phase D adds this, in the way it works for JSON Schema.
+
+1. [The proposal in short](#1-the-proposal-in-short)
+2. [What a trial has shown](#2-what-a-trial-has-shown)
+3. [What is used again, and what is new](#3-what-is-used-again-and-what-is-new)
+4. [The three versions](#4-the-three-versions)
+5. [Where a schema can stand](#5-where-a-schema-can-stand)
+6. [Parameters and headers](#6-parameters-and-headers)
+7. [Shared schemas, and the effect on the API](#7-shared-schemas-and-the-effect-on-the-api)
+8. [What names a schema or a field without a reference](#8-what-names-a-schema-or-a-field-without-a-reference)
+9. [JSON, YAML and several files](#9-json-yaml-and-several-files)
+10. [Decisions and refusals](#10-decisions-and-refusals)
+11. [Projects that exist](#11-projects-that-exist)
+12. [Checks and tests](#12-checks-and-tests)
+13. [Checkpoints](#13-checkpoints)
+14. [Risks](#14-risks)
+15. [Decisions](#15-decisions)
+16. [What checkpoint D1 has](#16-what-checkpoint-d1-has)
+
+## 1. The proposal in short
+
+- **One planner.** The planner of JSON Schema also plans the schemas in OpenAPI. There is no second one. What is around the schemas gets a small part of its own.
+- **The effect on the API is shown.** One schema is often used by many operations. Before a change is accepted, every operation that it reaches is listed.
+- **UDM stays as it is.** Methods, addresses, status codes, security, servers and extensions stay in the original only. UDM, BMDL and the file with the links do not change.
+- **Six checkpoints.** Each one can be reviewed, and is useful without the next one.
+- **Refuse rather than guess.** Changing the name of a path parameter, or adding a parameter, is refused in this phase.
+
+## 2. What a trial has shown
+
+The check that refuses OpenAPI was taken out in a copy of the application, outside the project. Then small changes were tried with the 44 OpenAPI files that were used for [the coverage of UDM](./PLAN_6_DESIGN.md): another name, "required", description and type. This is no result of a finished function. It shows what is missing.
+
+| Question | Result |
+| --- | --- |
+| Without a change, is the file the same, byte for byte? | Yes, in all 44 files |
+| Changes in `components/schemas` and `definitions` | 108 of 462 written |
+| The same, if a use by an operation is not taken for "was not imported" | **292 of 465 written** |
+| Changes in parameters, headers, and schemas inside of a response | None written |
+| Was a wrong file given out? | None was seen. The checks that are there stopped each one that they found wrong. They do not know OpenAPI yet, so this is no proof |
+
+There was a time limit for each file, so the two rows for schemas do not have exactly the same changes.
+
+The trial found four causes. They decide the order of the work.
+
+| Cause | What it means | Where it is solved |
+| --- | --- | --- |
+| **Operations count as something that was not imported** | A schema that an operation uses is refused, although the operation was imported too | [Section 7](#7-shared-schemas-and-the-effect-on-the-api) |
+| **The path and query parameters of an operation have the same link** | Both groups say "this operation". After reading the file again, they are mixed up. This stopped 160 of the 173 changes that were left | Checkpoint D1. They are told apart by their kind and by the links of their fields. The file with the links does not change |
+| **The check for lost information does not know what is around a schema** | It compares `paths` as one value. So each change inside of it looks like a loss | Checkpoint D1 |
+| **A parameter is not a field of an object** | Its name is a value, and "required" is its own. The planner looks for `properties` and a list | Checkpoint D4 |
+
+### What real files have
+
+| | Operations | Schemas | Used by more than one operation | The most for one schema |
+| --- | --- | --- | --- | --- |
+| SendGrid, 3.1 | 334 | 145 | 95 | 114 operations |
+| Docker Engine, 2.0 | 108 | 160 | 78 | 108 operations |
+| OOXML Automation, 3.0 | 148 | 113 | 67 | 87 operations |
+
+- Schemas inside of an operation are common too: 394 places in SendGrid have one.
+- 76 places offer more than one type of content, such as JSON and XML, in the real files with this. In all but one, the schema is the same. 12 of them have it written twice.
+- SendGrid has 384 examples beside a schema.
+- No file has a discriminator or links. Only our own example has a callback. These need tests that we write.
+
+## 3. What is used again, and what is new
+
+| Used as it is | Has to learn OpenAPI | New |
+| --- | --- | --- |
+| Changes in JSON and YAML text | The planner: where schemas have their names, and which keywords a version has | Which operations use a schema, and how |
+| Links, imported state, finding changes | What was not imported, and what uses a place | Writing a parameter or a header |
+| Conflicts, decisions, taking back, undo | The check for lost information | The checks for what [has a name but no reference](#8-what-names-a-schema-or-a-field-without-a-reference) |
+| The comparison before and after, the `.zip` for several files | *Change for all uses*: a part for operations | An independent check of the whole file |
+| The effects on mappings and integrations | | |
+
+The rules of OpenAPI go into one new file beside the importer. The planner asks it where names and schemas are. It does not get "if this is OpenAPI" in many places.
+
+## 4. The three versions
+
+A file always keeps its version. Nothing is written that this version does not know.
+
+| | 2.0 | 3.0 | 3.1 |
+| --- | --- | --- | --- |
+| Named schemas | `definitions` | `components/schemas` | `components/schemas`, and `$defs` inside of a schema |
+| Null | Cannot be said. **Refused.** `x-nullable` is an extension, and is never written | `nullable: true` beside a type | A list of types |
+| "More than" and "less than" | True or false beside the limit | True or false beside the limit | A number |
+| Beside a `$ref` | Has no effect | Has no effect | Counts |
+| A new description or limit for a field that is a `$ref` | `allOf` around the reference | `allOf` around the reference | Beside the reference |
+| "One of", "any of" | Not there. Refused | There | There |
+| One fixed value | A list with one entry | A list with one entry | `const` |
+| Examples of a field | One. More than one is refused | One. More than one is refused | A list |
+| "Deprecated" for a field | Not there. Refused | There | There |
+| Fields with free names, with a rule for the names | Not there. Refused | Not there. Refused | There |
+| Another language for schemas | No | No | `jsonSchemaDialect`. A known draft is used. An unknown one is refused, as in the import |
+
+The importer has most of these rules already. The planner uses the same list, so reading and writing cannot say different things.
+
+## 5. Where a schema can stand
+
+| Place | In phase D |
+| --- | --- |
+| `components/schemas`, `definitions` | Changed in place |
+| Inside of a request or a response | Changed in place. The definition in UDM got its name from the application. Giving it another name is refused, because the original has no place for it |
+| `components/requestBodies`, `components/responses`, `responses` | A shared place. All operations that use it are listed |
+| `components/parameters`, `components/headers`, `parameters` | The same |
+| The body parameter of 2.0 | Its schema is changed as any other |
+| Callbacks and webhooks | Not imported, so not changed there. If they use a schema that changes, they are listed |
+| Forms, files, cookies | Not imported. They stay as they are. They are listed if they use a changed schema |
+
+**Several types of content.** The import takes one, normally JSON.
+
+| The other one | What happens |
+| --- | --- |
+| Refers to the same schema | It changes too, and is listed |
+| Has the same schema, written twice | A question: change both, or only the one that was imported. **The import says nothing about this today**, so without a question the two would differ from then on, and nobody would know |
+| Has another schema | It stays. The report says so |
+
+**New and removed definitions.** A new definition that is used goes into the list of schemas of this version. A removed one is taken out only if nothing uses it any more, as with JSON Schema.
+
+## 6. Parameters and headers
+
+UDM has one object for the path, one for the query and one for the headers of an operation. The original has a list, or, for the headers of a response, names with a value.
+
+| Change in UDM | In the original |
+| --- | --- |
+| Description | At the parameter, where the import reads it. If it stands at the schema, it is changed there |
+| Required | `required: true` or `false` at the parameter. A path parameter is always required, so this is refused |
+| Limits, formats, default, examples | At the parameter in 2.0. In its schema in 3.0 and 3.1, or where the import found it |
+| Type, one simple type for another | Written, if default and examples still fit |
+| Type, to a list or an object | **Refused.** `style`, `explode` and `collectionFormat` say how it looks in the address. This would have to be decided too |
+| Name, in the query or a header | Written, if no other parameter of this operation has it. Upper and lower case do not count in headers |
+| Name, in the path | **Refused.** The name is also a part of the address, and in other operations of the same address |
+| Add, remove, or put into another group | **Refused** in this phase |
+
+**A shared parameter** can stand in `components`, or once for all operations of an address. Then *Change for everything that uses it* lists all of them. *Only here* would need a copy in the operation. This is not in this phase.
+
+## 7. Shared schemas, and the effect on the API
+
+### An operation is not "not imported"
+
+A use has one of three kinds. Today there are only two.
+
+| Kind | Example | What happens |
+| --- | --- | --- |
+| **Shown in UDM** | Another field has the same place | As today: a decision |
+| **A use in the API** | The answer of `GET /orders` | **New.** It is listed, with method, address, line, and where it is used |
+| **Not known in UDM** | A schema that was not chosen, a callback, a form | As today: it is listed and has to be confirmed |
+
+### What the architect sees
+
+The preview of *Change for all uses* gets one more part. It is the same for a schema that only one field of UDM has. This example is made up:
+
+```text
+Order / total is called amount now
+
+  Operations that use it (3)
+    GET  /orders              response 200      line 24
+    POST /orders              request           line 33
+    GET  /orders/{orderId}    response 200      line 52
+  Not in this schema (1)
+    callback "done" of POST /orders             line 44
+  [ ] I have seen that this changes the API for these 4 uses
+```
+
+- The list is complete. The number is always the number of the whole list, also if only the first entries are shown.
+- Operations that were not chosen in the import are listed too, and marked.
+- For a description or an example, the operations are listed, but there is nothing to confirm.
+- The answer is stored as the decision *for all* of today. If later another operation uses the schema, the original is another one, and the decision does not count any more. This works today already.
+
+### What is said about callers
+
+A sentence is only given where a rule is certain. **There is never "compatible" or "safe".**
+
+| Change | In a request | In a response |
+| --- | --- | --- |
+| Another name or type | Calls of today can fail | Who reads it may not find it |
+| Required now | Calls without it can fail | No sentence |
+| Not required any more | No sentence | Who reads it may miss it |
+| A stricter limit | Calls of today can fail | No sentence |
+| A looser limit | No sentence | A reader may get values that it does not expect |
+
+Everything else says: *It is not known what this means for callers.* A full comparison of two versions of an API is a function of its own, and is not in this phase.
+
+**Mappings and integrations** are shown as today, in a part of their own. An integration has a copy of the method and the address. Phase D does not change either of them, so the copy stays right.
+
+## 8. What names a schema or a field without a reference
+
+A `$ref` is followed today. These are only text, and would be wrong after a change of a name.
+
+| | Example | What happens |
+| --- | --- | --- |
+| **Discriminator, the field** | `propertyName: kind` | Changed with the field, if all alternatives change. If not, refused |
+| **Discriminator, the schema** | Without a `mapping`, the name of the schema is a value in the message | A new name of the schema is **refused**, because messages would change. With a `mapping` for it, the mapping is changed, and the value stays |
+| **Links between operations** | `$response.body#/id` | A new name of a field that is named there is refused, with the line |
+| **Callbacks** | `{$request.body#/url}` | The same |
+| **Form encoding** | `encoding: { photo: … }` | The same |
+| **Examples and defaults** | An example has the old name, or a value of the old type | It stays as it is. The report names each one that does not fit any more, with its line. The application does not write examples again |
+| **Extensions** | `x-…` | They stay. If one contains the old name as a text, the report says so |
+
+An entry that is not understood is never passed over: a new name is refused if something could mean it and this is not certain.
+
+## 9. JSON, YAML and several files
+
+**YAML** is changed in place with what is there for JSON Schema: comments, order, anchors and the way values are written stay. OpenAPI adds cases that need tests:
+
+- status codes such as `200:`, which YAML reads as a number;
+- addresses as names, with `/`, `{` and `~`;
+- anchors for whole responses or lists of parameters;
+- names such as `on` and `no`, and versions such as `2.0`.
+
+**Several files.** A reference can lead to a schema, a parameter, a response or a whole path in another file.
+
+| Case | What happens |
+| --- | --- |
+| The place is in another file that was chosen | This file is changed. All changed files are named, and come as `.zip` |
+| The other file is no OpenAPI file, but only has a schema | It gets the version of the main file, as in the import. If its `$schema` says another draft, this counts |
+| A file is missing | Nothing is downloaded. What needs it cannot be imported, as today. If a missing file could use the changed place, this is listed as *not known* |
+| An address on the internet | The same |
+| Another API, outside of the project, uses the file | This cannot be known. The preview says that only the chosen files were looked at |
+
+**One file, two schemas.** If parts of one file were imported as two schemas, each export has only its own changes. The export names the other schema. They are not put together, because this could hide a conflict.
+
+## 10. Decisions and refusals
+
+The decisions stay the same: *for everything that uses it*, *only here*, and *undo this change*. There is one new question, for a schema that is written twice for two types of content.
+
+*Only here* makes a copy of the schema for one operation. The copy gets its name in the list of schemas of this version.
+
+**Refused in phase D, each with its reason:**
+
+- the name of a path parameter; adding or removing a parameter; a parameter that becomes a list or an object;
+- null, "one of" and everything else that [the version](#4-the-three-versions) does not know;
+- a new name for a schema that is a value in a message;
+- a new name for a field that a link, a callback or an encoding names;
+- a change of the method, address, status code or type of content. UDM does not have them;
+- everything that is refused for JSON Schema today.
+
+Nothing is refused by exporting something else. *Another format* stays a separate choice.
+
+## 11. Projects that exist
+
+| | |
+| --- | --- |
+| UDM 0.1 and 0.2, BMDL | Do not change |
+| The file with the links | Does not change, so there is no new version of it. All that is needed can be read from the original |
+| Imports of readings 1 to 6 | Each is read in its own way. If a link is not certain, the change is refused, and *Read the original again* is offered as today. Never by itself |
+| Schemas without an original | As today: *Connect with the original* first |
+| Path and query groups with the same link | They are told apart while reading. Old files with links need no change. This is tested with an import of today, before anything is changed |
+
+If a checkpoint finds that the file with the links does have to change, the work stops for a review.
+
+**Why nothing of OpenAPI goes into UDM.** A mapping needs to know what a message contains. The method, the address and the status belong to an interface of an integration, and are there already. The rest is only needed to write the original, and the original has it. No reason for a change was found.
+
+## 12. Checks and tests
+
+**Before a file is given out:**
+
+1. Read again, it gives the schema as it is now, with the same links.
+2. Outside of the planned places, each byte is the same.
+3. Everything that UDM does not know is still there: paths, security, servers, extensions, examples.
+4. Every reference that led somewhere still does.
+5. The list of operations is the same, with the same methods and addresses.
+
+**Tests:**
+
+| Test | How |
+| --- | --- |
+| Is the file valid? | The official description of 3.0 and 3.1 is in the validator that the tests use already. A file may have mistakes from before, but no new one |
+| 2.0 | Its official description is in [the tests](./tests/fixtures/openapi-2.0/README.md) |
+| Does the schema mean what was asked for? | Random messages, checked with an independent validator before and after. Schemas of 2.0 are checked as draft 4, after what is only in OpenAPI was replaced |
+| Real files | All 44 files, with changes in each kind of place. Each result is written, or refused with a reason |
+| Random files | Small API files with shared schemas, parameters and several types of content, in all three versions, as JSON and YAML |
+| The list of operations | A second, simple program finds the uses too, and both lists have to be the same |
+| The checks themselves | Some tests damage the result on purpose. It has to be noticed |
+| JSON Schema | The results for all 153 schemas stay the same. The 1,851 trial changes that are written today still are |
+| The page | Keyboard, both themes, automatic accessibility checks, and the longest list with 114 operations |
+
+## 13. Checkpoints
+
+Each one ends with a report and a review. A later one is not started before.
+
+| | Content | Done when |
+| --- | --- | --- |
+| **D1. Foundation** | The links are certain. The list of uses in the API. The checks know OpenAPI. **Still nothing is written** | Without a change, all 44 files come back the same. The second program finds the same uses. The results for JSON Schema are the same |
+| **D2. Named schemas** | Changes in `components/schemas` and `definitions`, in one file, for 2.0, 3.0 and 3.1, as JSON and YAML. The list of operations in the preview. [What has a name but no reference](#8-what-names-a-schema-or-a-field-without-a-reference) | Each trial change is written or refused with a reason. Paths, security and extensions are the same after each one |
+| **D3. Requests and responses** | Schemas inside of operations, shared requests and responses, several types of content | The same. No second copy of a schema is forgotten without a question |
+| **D4. Parameters and headers** | [Section 6](#6-parameters-and-headers) | The same, for each kind of parameter in each version |
+| **D5. Several files** | References over files, changed files as `.zip`, one file with two schemas | The same. No file is changed that is not named before |
+| **D6. Validation** | Real files, random files, old projects, speed, the page, documents | All tests of section 12. A list of what stays refused, with numbers |
+
+Until D5, a change in an API with several files is refused with this reason.
+
+**D1 and D2 bring the most.** Together, they cover the named schemas, which is where the trial wrote 292 changes. If the work has to stop early, it can stop after each one.
+
+## 14. Risks
+
+| Risk | What is done |
+| --- | --- |
+| A change of a common schema reaches a hundred operations, and nobody reads the list | Grouped by request and response, with the number first. The confirmation names the number |
+| A change for OpenAPI breaks JSON Schema | The comparison of all 153 schemas is a part of every checkpoint |
+| A use is missed, because it is only a text | [Section 8](#8-what-names-a-schema-or-a-field-without-a-reference), and a second program for the list |
+| The trial files are too similar | 35 of the 44 come from one tool. Real files from your integrations would help. They stay on your computer |
+| Very large files | The largest here has 1.5 MB, and some of its trial changes ran into the time limit. It is measured in D1, before more is built on it |
+
+## 15. Decisions
+
+All five were approved as recommended.
+
+| | Question | Decision |
+| --- | --- | --- |
+| 1 | Has a use by an operation to be confirmed, also if the operation was imported? | **Yes**, once for each change that is more than a description or an example. An imported operation has callers too |
+| 2 | Refuse the name of a path parameter, and adding or removing parameters? | **Yes**, in this phase. They change the address or the shape of a call |
+| 3 | If the same schema is written twice for two types of content: ask? | **Yes.** Without an answer, nothing is written |
+| 4 | The official description of OpenAPI 2.0, for the tests | Added, with the licence (Apache 2.0) and where it comes from. The tests never download anything |
+| 5 | Start with D1 and D2 only, and decide about the others afterwards? | **Yes**. D2 starts after the review of D1 |
+
+Added with the approval: that every link is still certain does not mean that callers are not concerned. Both are said apart, and it is never said that a change is compatible if this is not known.
+
+## 16. What checkpoint D1 has
+
+### What is new
+
+| Part | What it does |
+| --- | --- |
+| [openapiPlaces.ts](./src/domain/convert/openapiPlaces.ts) | One table of what 2.0, 3.0 and 3.1 can say. Reading and writing use the same one. It knows every place of a schema in an API, and which operations use it: method, address, part of the message, status, type of content, line |
+| [surround.ts](./src/domain/convert/surround.ts) | What the planner has to know about a file around its schemas: where names are, and where definitions go. It also has **the switch** that says which formats are written. OpenAPI is not switched on |
+| [openapiRefuse.ts](./src/domain/convert/openapiRefuse.ts) | Why a change is not written, for each kind of change |
+
+The planner, the text changes, the decisions, taking back, and reading the result again are those of JSON Schema. The check for lost information now also compares everything around the schemas exactly.
+
+### What the four causes of the trial are now
+
+| Cause | Now |
+| --- | --- |
+| Operations count as something that was not imported | Solved. A use by an operation is known as such |
+| Path, query and header groups have the same link | Solved. They are told apart by the links of their fields. If this is not certain, nothing is found |
+| The check does not know what is around a schema | Solved. A changed operation, status, parameter, security or extension is noticed |
+| A parameter is not a field of an object | As planned, D4 |
+
+### Where schemas are found
+
+| Place | Found | Its uses are listed |
+| --- | --- | --- |
+| Named schemas; `$defs` in 3.1 | Yes | Yes |
+| Inside of a request or a response, also a shared one | Yes | Yes |
+| Parameters and headers, of an operation, an address, or shared | Yes | Yes |
+| Callbacks, webhooks (3.1), forms, cookies, headers of a form part | Yes, but they are not imported | Yes |
+| Several types of content | Yes, and whether the others are a reference, a copy, or different | Yes |
+| Other chosen files | Yes | Yes |
+| A file that is missing, an address on the internet | No | It is said that this is not certain |
+
+### Results
+
+| Check | Result |
+| --- | --- |
+| 44 real OpenAPI files, without a change | All come back byte for byte |
+| 30,786 places in these files, with 85,223 uses, compared with a second program | No difference |
+| 784 trial changes in these files | All refused, each with its reason |
+| JSON Schema and all other formats: 166 files imported by the version before and by this one | The same |
+| 1,509 trial changes in JSON Schema, by both versions | The same. 1,215 are written by both. Two very large files were stopped at the time limit, so not all of their changes were tried |
+| The largest API here, with 334 operations | The list of uses takes 0.12 seconds |
+
+**Is it ready for D2?** In the tests only, the switch was turned on, to see what the planner can do. This is no function of the application.
+
+| Change in the 44 files, only in this trial | Written | Decision needed | Refused |
+| --- | --- | --- | --- |
+| Named schemas (468) | 446 | 15 | 7 |
+| Content of a response (36) | 29 | 0 | 7 |
+| Parameters (216) and headers (8) | 17 | 39 | 168 |
+
+- In the tests with small APIs, each result that was written is valid by the official description of its version, and means what was asked for.
+- The refused changes of parameters are the missing D4. The checks stopped each one that was found wrong. The 17 written ones were not looked at one by one.
+
+### What was found and corrected
+
+- **Forms that a version does not have.** The planner wrote null as a list of types into 3.0, which is not valid. In 2.0, the official description even accepts it, but the text of 2.0 does not have it. The checks did not notice, because the import is patient. They do now: such a result is not given out.
+- **A field that is called "default", "examples", "enum" or "const".** The check for alternatives did not look into it, also in JSON Schema. It could miss that a change concerns other alternatives. It looks now.
+
+### What D2 has to decide or build
+
+| | |
+| --- | --- |
+| **Writing in the way of each version** | Null in 3.0 as `nullable`; a description beside a reference in 2.0 and 3.0 with `allOf`; one example as `example`; `byte`, `float` and `double` as `format`. Until then, these are refused |
+| **Taking null away in 3.0** | The planner does not know `nullable` yet. Refused |
+| **The list of operations** | The data is there. The part in the preview and the confirmation are not |
+| **Names without a reference** | [Section 8](#8-what-names-a-schema-or-a-field-without-a-reference). A discriminator is followed for the uses. Links, callbacks and encodings that name a field are not checked yet |
+| **A remark about a name** | *This name is still in the original* comes too often in an API, because names there are common words |
+
+Also open, for later checkpoints: the question for a content that is written twice (D3; it is recognized and refused today), parameters and headers (D4), and changes in another file (D5).
+
+No reason was found to change UDM, BMDL, the file with the links, or the way older imports are read.

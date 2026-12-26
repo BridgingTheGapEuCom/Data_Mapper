@@ -39,10 +39,12 @@ const KNOWN: Record<string, [Draft, Draft?]> = {
 const OPENAPI: Record<string, Draft[]> = { readOnly: [2, 3], writeOnly: [3], deprecated: [3], nullable: [3], oneOf: [3], anyOf: [3], not: [3], patternProperties: [], additionalItems: [], dependencies: [] };
 export const means = (key: string, draft: Draft) => { if (draft < 4 && Object.hasOwn(OPENAPI, key)) return OPENAPI[key].includes(draft); const k = Object.hasOwn(KNOWN, key) ? KNOWN[key] : undefined; return !k || (draft >= k[0] && draft <= (k[1] ?? 2020)); };
 
-/** Properties whose names are free, and values that are no schemas. */
-const MAPS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies'], DATA = ['enum', 'const', 'default', 'examples', 'example'];
+/** Properties whose names are free. */
+export const SCHEMA_MAPS = ['properties', 'patternProperties', '$defs', 'definitions', 'dependentSchemas', 'dependencies'];
+/** Values that are no schemas. */
+export const DATA = ['enum', 'const', 'default', 'examples', 'example'];
 /** In an OpenAPI file, these have free names too. A response can be called "default". */
-export const OPENAPI_MAPS = [...MAPS, 'schemas', 'responses', 'parameters', 'requestBodies', 'headers', 'paths', 'pathItems', 'content', 'callbacks', 'links', 'webhooks', 'securitySchemes', 'securityDefinitions', 'encoding'];
+export const OPENAPI_MAPS = [...SCHEMA_MAPS, 'schemas', 'responses', 'parameters', 'requestBodies', 'headers', 'paths', 'pathItems', 'content', 'callbacks', 'links', 'webhooks', 'securitySchemes', 'securityDefinitions', 'encoding'];
 export type Kind = 'string' | 'integer' | 'decimal' | 'boolean' | 'object' | 'array';
 /** The keywords that only say something about one kind of value. */
 export const ABOUT: Record<string, Kind> = {
@@ -71,7 +73,7 @@ export function sameInAll(value: unknown): boolean {
   return same && !(addresses && refers);
 }
 /** Visits every object that can be a schema, also in files that have another structure around them. */
-export function visit(value: unknown, see: (schema: Record<string, unknown>, pointer: string[]) => void, maps = MAPS) {
+export function visit(value: unknown, see: (schema: Record<string, unknown>, pointer: string[]) => void, maps = SCHEMA_MAPS) {
   const open: { x: unknown; named: boolean; at: string[] }[] = [{ x: value, named: false, at: [] }];
   for (let o = open.pop(); o; o = open.pop()) {
     if (typeof o.x !== 'object' || o.x === null) continue;
@@ -80,14 +82,14 @@ export function visit(value: unknown, see: (schema: Record<string, unknown>, poi
   }
 }
 
-export function references(value: unknown, maps = MAPS): Reference[] {
+export function references(value: unknown, maps = SCHEMA_MAPS): Reference[] {
   const all: Reference[] = [];
   visit(value, (s, at) => { for (const k of REFERENCES) { const reference = s[k]; if (typeof reference === 'string') all.push({ reference, at: at.map(step).join('') }); } }, maps);
   return all;
 }
 
 /** The parts of a file that have an address of their own, and the names in them. How both are written depends on the draft. Without one, every way counts. */
-export function areas(value: unknown, fallback?: Draft, maps = MAPS): Area[] {
+export function areas(value: unknown, fallback?: Draft, maps = SCHEMA_MAPS): Area[] {
   const all = new Map<string, Area>();
   visit(value, (s, at) => {
     const root = !at.length, text = (k: string) => typeof s[k] === 'string' ? s[k] as string : undefined;
