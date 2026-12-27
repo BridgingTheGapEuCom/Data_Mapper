@@ -33,10 +33,13 @@ public class Judge {
             Validator v = schema.newValidator();
             v.setProperty("http://javax.xml.XMLConstants/property/accessExternalDTD", "");
             v.setProperty("http://javax.xml.XMLConstants/property/accessExternalSchema", "file");
-            try { v.validate(new StreamSource(new File(files[i]))); said.append("\tyes"); } catch (SAXException e) { said.append("\tno"); }
+            try { v.validate(new StreamSource(new File(files[i]))); said.append("\tyes"); }
+            catch (SAXException e) { said.append("\tno"); }
+            // Java 18 has no text for some of its own errors, and stops while it wants to say one. The message is still refused.
+            catch (MissingResourceException e) { if (!String.valueOf(e.getMessage()).contains("key cvc-")) throw e; said.append("\tno"); }
           }
         }
-      } catch (Exception e) { said.append("failed\t").append(e); }
+      } catch (Exception e) { said.setLength(0); said.append("failed\t").append(e); }
       System.out.println(said);
     }
   }

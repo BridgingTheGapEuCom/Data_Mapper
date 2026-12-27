@@ -382,6 +382,21 @@ export class XsdPlaces {
     if (w.node.attrs.notNamespace !== undefined) return true;
     return words.includes('##any') || (words.includes('##other') ? uri !== own && uri !== '' : words.some(x => (x === '##targetNamespace' ? own : x === '##local' ? '' : x) === uri));
   }
+  /** If a type also takes an element or an attribute that nobody has described, and that has this namespace. */
+  takes(type: Declaration, uri: string, attribute: boolean, seen = new Set<Declaration>()): boolean {
+    if (seen.has(type)) return false;
+    seen.add(type);
+    const by = this.derivation(type.node), [base] = by ? this.used(by, type.source) : [];
+    if (base?.to?.what === 'complexType' && isXs(by!, 'extension') && this.takes(base.to, uri, attribute, seen)) return true;
+    if (by && base?.name?.local === 'anyType' && base.state === 'built-in' && isXs(by, 'extension')) return true;
+    const go = (n: Node): boolean => n.nodes.some(x => {
+      if (isXs(x, attribute ? 'anyAttribute' : 'any')) return x.attrs.maxOccurs?.trim() !== '0' && this.admits({ node: x, file: type.source }, uri);
+      if (!isXs(x) || isXs(x, 'element', 'attribute', 'annotation', 'simpleType')) return false;
+      if (isXs(x, 'group', 'attributeGroup')) { const [ref] = this.used(x, type.source, 'ref'); return ref?.to ? this.takes(ref.to, uri, attribute, seen) : false; }
+      return go(x);
+    });
+    return go(by ?? type.node);
+  }
   /** Everything that a change of this declaration has to do with, and everything where nobody can say it. */
   affected(d: Declaration): Affected {
     const near = new Set<Declaration>(), sure = this.containers(d, false), all = this.containers(d, true), roots = (s: Set<Declaration>) => [...s].filter(x => x.global && x.what === 'element'), name = d.name?.local, concerns = (u: Unclear) => (!u.within && !u.words) || (u.within !== undefined && (u.near ? near : all).has(u.within)) || (u.words !== undefined && name !== undefined && u.words.has(name));

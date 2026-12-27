@@ -1,6 +1,6 @@
 # Phase E: changes in the original of an XSD
 
-**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). Nothing is written into an XSD yet, and E2 to E6 are not started.
+**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is next. E4 to E6 are not started.
 
 Today, an XSD can be imported, and its original can be exported again if nothing was changed. A change in UDM cannot be written into it. Phase E adds this, in the way it works for JSON Schema and OpenAPI.
 
@@ -20,6 +20,7 @@ Today, an XSD can be imported, and its original can be exported again if nothing
 14. [Decisions](#14-decisions)
 15. [What phase E does not do](#15-what-phase-e-does-not-do)
 16. [What E1 has shown](#16-what-e1-has-shown)
+17. [What E2 has shown](#17-what-e2-has-shown)
 
 ## 1. The proposal in short
 
@@ -421,4 +422,133 @@ So this check is a help, and no proof. In E2, Java and `xmllint` have to judge e
 
 - **Safe to write:** what is in one place in one file, if nothing uncertain concerns it. Descriptions, limits, allowed values, how often something is there, and local names together with the paths of keys.
 - **Has to be refused:** a change where a key, a reference or a missing file is not certain. A path where one step leads to several elements, if only one of them is renamed.
-- **Always the same places:** a name is changed without its prefix, and never written with `&#x…;`.
+- **Always the same places:** a name is changed without its prefix. In a path of a key, it is never written with `&#x…;`. Where it is declared (`name="…"`), this is allowed: every program reads it as the letter itself.
+
+## 17. What E2 has shown
+
+### What is built
+
+| File in `src/domain/convert` | What it does |
+| --- | --- |
+| `xsdUpdate.ts` | The planner for XSD: which change can be written, where, and why not |
+| `xmlEdit.ts` | Several small changes of one XML file. Afterwards, the new file is compared with the plan, element by element |
+| `xsdResult.ts` | Writes the file, and makes the checks of [section 10](#10-checks-before-a-file-is-given-out) |
+
+### What can be written
+
+Only in one place, in an original with one file:
+
+| Change | How |
+| --- | --- |
+| Description | Of a field, and of a definition. A field that uses a global element gets a description of its own |
+| Name of a local element or attribute | With all paths of keys that lead to it |
+| Required, optional, number of entries, one value or a list | `minOccurs`, `maxOccurs`, `use` |
+| Null | `nillable` |
+| Simple type | Another type of XSD, or a type of the file that has a name |
+| Limits, pattern, allowed values | Where they are. A field with a named type gets a small type of its own, made from the named one. So it can only be stricter |
+| Default, and another value for `fixed` | Only if it is certain that the value fits |
+
+### What is refused
+
+| Case | Later |
+| --- | --- |
+| Several files | E4 |
+| A place that several fields or parts use: types with a name, groups, base types, global elements | E3 |
+| New and removed fields | E5 |
+| A field of a key that would be optional, null, a list, or have another type | Needs a decision |
+| A path of a key with `*`, with several ways, to several elements, or beside `xs:any` | Only for reading |
+| How often something is there, in a choice or in a group that repeats | Only for reading |
+| Restricted complex types, substitution groups, lists in one text, `xs:union`, several patterns | Only for reading |
+| Text beside attributes; descriptions with several texts, languages or elements | Not planned yet |
+| A missing file that could use the place | Only descriptions are written. The file for `xml:` is no problem |
+| What XSD cannot say | Never |
+
+### The 30 mistakes that only Java found in E1
+
+| Number | Construct | Edit that caused it | Can E2 do it | Uncertain before | What finds it now |
+| --- | --- | --- | --- | --- | --- |
+| 13 | Global attributes of the `xml:` namespace, such as `xml:lang` | Another name for one that `ref` leads to | No. It is global, and these files have nothing to import | Yes | Names of global parts are refused |
+| 8 | Attribute group of the same files | A second attribute with the type `xs:ID` | No. UDM has no `xs:ID` | Yes | Groups are refused |
+| 3 | Default of an element: `xs:base64Binary`, a pattern with `\i` and `\c`, a complex type | A default that does not fit | Yes, the first two | No | **New rule:** a default is only written if it is certain that it fits |
+| 1 | Default of an attribute with a union or list | The same | Yes | No | The same rule |
+| 1 | Allowed values of a type in `XMLSchema.xsd` | A value was taken away that is a default somewhere | Yes, for a type inside of an element | No | The same rule, also when only the type or a limit changes |
+| 4 | Type with a name and allowed values (`devices-1.xsd`, `devices-3.xsd`) | Another base type. 1 became a circle, 3 a list | No | No | Types with a name are refused. In E3, this needs a rule |
+
+Each case that E2 could make has a test, and so do the refusals.
+
+### Java and xmllint
+
+Neither of them is a proof. In the 98 cases of E1 where they do not agree, only Java refuses the schema. The application refuses all 98 too:
+
+| Reason | Cases | What it means |
+| --- | --- | --- |
+| The same element with two types in one content | 77 | `xmllint` does not look at this |
+| It is not clear what an element belongs to | 16 | `xmllint` misses some cases |
+| A restriction that is no restriction | 4 | `xmllint` does not look at it. Restrictions are not changed |
+| A default that does not fit its type | 1 | See the new rule above |
+
+- `xmllint` also refuses one valid case: exactly two of an element, and then the same element again.
+- One case in the tests of E2 looked like a new disagreement. It was a mistake of Java 18: it has no text for one of its errors, and stops. The test program then counted all later messages as refused. This is repaired, and has a test.
+- For the messages of written edits, the two agree 28,974 times and do not agree 7 times, before and after the edit. The 7 are in `pattern.xsd`: `xmllint` does not check if an `xs:IDREF` leads to something. E2 does not change such types.
+
+### The real files
+
+Each of the 184 schemas that can be imported was tried. For each kind of change, up to 10 fields per schema were changed.
+
+| | |
+| --- | --- |
+| Exported without a change | All 184, byte for byte |
+| With several files | 106. All 212 trial edits are refused with the reason |
+| With one file | 78. In 64 of them, at least one edit was written |
+| Trial edits in one file | 3,855. **1,767 written (46%)**, 2,088 refused with a reason |
+| Refused because something else uses the place | About 1,130, more than half of them. This is E3 |
+| Schemas that were valid | None became invalid, for Java and for `xmllint` |
+| Schemas that were not valid for one of them | 97 written edits. The messages of both are the same as before |
+
+| Change | Written | Refused |
+| --- | --- | --- |
+| New description | 396 | 172 |
+| Description away | 41 | 133 |
+| Name | 275 | 293 |
+| Optional | 94 | 65 |
+| Required | 152 | 257 |
+| A list | 57 | 83 |
+| Number of entries | 30 | 64 |
+| Null | 148 | 86 |
+| Type | 173 | 247 |
+| Longest text | 121 | 174 |
+| Pattern | 113 | 182 |
+| Largest number | 17 | 19 |
+| Allowed values | 26 | 29 |
+| Default | 124 | 284 |
+
+The 69% of section 2 is about places, over all schemas. The 46% is about edits, and also counts what XSD does not allow.
+
+### Messages
+
+For 1,697 of the written edits, messages were made: valid ones, wrong ones, and values just inside and outside of a limit. Both validators judged them before and after.
+
+| | |
+| --- | --- |
+| Judgements that can be compared with UDM | 50,386 |
+| Different from UDM | 266 |
+| Of these, an original with `xs:anyAttribute` | 244. After a new name, the old one still fits, because any name is taken. The report said that it does not fit. **This is corrected** |
+| Of these, messages that had another mistake | 22 |
+
+In the project, the same is done with random schemas and changes. In larger runs with about 100,000 judgements, nothing was different.
+
+### What this does not prove
+
+- Keys, `xs:any` and the order of elements are not in UDM. They are compared in the original, not with UDM.
+- Messages are samples. That they are judged as wanted is no proof for all messages.
+- Without Java or `xmllint`, their tests are left out, and the test run lists them as skipped.
+
+### The last check, with faults on purpose
+
+For a limit, a number of entries, *required*, an allowed value and a type, a test makes the application write something else than what was wanted. The wrong file is a valid XSD, and it is what the plan says. For the first four, only the last check can see it: the file is imported again and compared with UDM. No file is given out, the reason names the field and both values, the other changes are not blamed, and nothing that was given in is different.
+
+### What it means for E3
+
+- Shared parts are the largest reason for a refusal in schemas with one file.
+- A new base for a type with a name needs the rule from the 4 cases above.
+- 106 of the 184 schemas get nothing before E4.

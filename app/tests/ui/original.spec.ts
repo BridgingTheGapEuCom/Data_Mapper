@@ -546,3 +546,60 @@ test('a YAML original keeps its comments, and a change that somebody made outsid
   await expect(save(page)).toBeEnabled();
   expect((await saved(page)).bytes.toString()).toBe(yaml.replace('note:', 'remark:'));
 });
+
+const KEYED = '<?xml version="1.0" encoding="ISO-8859-1"?>\r\n<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:o="urn:o" targetNamespace="urn:o" elementFormDefault="qualified">\r\n  <!-- Größe -->\r\n  <xs:element name="orders">\r\n    <xs:complexType>\r\n      <xs:sequence>\r\n        <xs:element name="order" maxOccurs="unbounded">\r\n          <xs:complexType>\r\n            <xs:sequence>\r\n              <xs:element name="note" type="xs:string"/>\r\n              <xs:element name="remark" type="xs:string"/>\r\n            </xs:sequence>\r\n            <xs:attribute name="nr" type="xs:string" use="required"/>\r\n          </xs:complexType>\r\n        </xs:element>\r\n      </xs:sequence>\r\n    </xs:complexType>\r\n    <xs:key name="byNumber">\r\n      <xs:selector xpath="o:order"/>\r\n      <xs:field xpath="@nr"/>\r\n    </xs:key>\r\n  </xs:element>\r\n</xs:schema>\r\n', latin = (s: string) => Buffer.from(s, 'latin1');
+/** Opens the fields of an order with the keyboard. */
+async function toFields(page: Page) { await page.getByRole('treeitem', { name: /^orders\b/ }).last().press('ArrowRight'); await page.getByRole('treeitem', { name: /^order\b(?!s)/ }).first().press('ArrowRight'); }
+test('an XSD: a new name goes into the field and the path of its key, with the keyboard, and undo, redo and opening again keep it right', async ({ page }) => {
+  await simple(page, { name: 'keyed.xsd', mimeType: 'application/xml', buffer: latin(KEYED) }, true);
+  await toFields(page);
+  await rename(page, 'nr', 'number');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).press('Enter');
+  const report = form(page).getByRole('region', { name: 'Report' }), changed = page.getByRole('region', { name: 'What changed' });
+  await expect(page.getByRole('radio', { name: 'Updated original: XSD, 1 file, 1 changed' })).toBeChecked();
+  await expect(report).toContainText('1 change since the import · 1 updated');
+  await expect(report).toContainText('Messages with the name "nr" do not fit any more');
+  await expect(report).toContainText('The new name is written into the paths of the rule "byNumber" (key, line 18) too');
+  await expect(report).not.toContainText(/\bAPI\b|operation|compatible/);
+  await expect(changed).toContainText('<xs:field xpath="@number"/>');
+  for (const colorScheme of ['light', 'dark'] as const) { await page.emulateMedia({ colorScheme }); expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]); }
+  const want = latin(KEYED.replace('name="nr"', 'name="number"').replace('"@nr"', '"@number"')), first = await saved(page);
+  expect([first.name, first.bytes.equals(want)]).toEqual(['keyed.xsd', true]);
+  await page.getByRole('tab', { name: /^keyed/ }).first().click();
+  await page.getByRole('button', { name: /^Undo/ }).press('Enter');
+  await page.getByRole('tab', { name: 'Export: keyed' }).click();
+  await expect(report).toContainText('Nothing is changed');
+  expect((await saved(page)).bytes.equals(latin(KEYED))).toBe(true);
+  await page.getByRole('tab', { name: /^keyed/ }).first().click();
+  await page.getByRole('button', { name: /^Redo/ }).press('Enter');
+  await page.getByRole('button', { name: /^Save/ }).filter({ hasNotText: 'copy' }).first().click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.getByRole('tab', { name: /^Export/ }).click();
+  await expect(report).toContainText('1 change since the import · 1 updated');
+  expect((await saved(page)).bytes.equals(want)).toBe(true);
+});
+
+test('an XSD: a change that its key does not allow is refused with the line, looked at, cancelled, and then taken back. The others stay', async ({ page }) => {
+  await simple(page, { name: 'keyed.xsd', mimeType: 'application/xml', buffer: latin(KEYED) }, true);
+  await toFields(page);
+  await rename(page, 'note', 'text');
+  await page.getByRole('treeitem', { name: /^nr\b/ }).first().click();
+  await page.getByLabel('Required', { exact: true }).selectOption('No');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  const report = form(page).getByRole('region', { name: 'Report' }), look = report.getByRole('button', { name: 'Undo this change…' });
+  await expect(report).toContainText('2 changes since the import · 1 conflict · 1 no problem');
+  await expect(report).toContainText('Messages without this would still be refused by the rule "byNumber" (key, line 18)');
+  await expect(save(page)).toBeDisabled();
+  await expect(page.getByRole('region', { name: /^(Exported schema|What changed)$/ })).toHaveCount(0);
+  await look.press('Enter');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await report.getByRole('button', { name: 'Cancel' }).press('Enter');
+  await expect(save(page)).toBeDisabled();
+  await look.press('Enter');
+  await report.getByRole('button', { name: 'Apply' }).press('Enter');
+  await expect(save(page)).toBeEnabled();
+  expect((await saved(page)).bytes.equals(latin(KEYED.replace('name="note"', 'name="text"')))).toBe(true);
+});

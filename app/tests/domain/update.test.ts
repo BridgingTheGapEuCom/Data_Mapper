@@ -253,10 +253,6 @@ describe('what goes with a change', () => {
       expect([...answer.files![0].bytes]).toEqual([...mark, ...Buffer.from(text.replace('"a"', '"ą"'), make)]);
     }
   });
-  test('other formats are refused for now', async () => {
-    const xsd = (await imported([{ path: 'o.xsd', bytes: bytes('<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="O"><xs:complexType><xs:sequence><xs:element name="a" type="xs:string"/></xs:sequence></xs:complexType></xs:element></xs:schema>') }]))!, b = (await update(xsd, u => { u.field('O/a').name = 'b'; })).answer;
-    expect([b.files, b.rows[0].reasons[0].text]).toEqual([undefined, 'Writing changes into this format is not possible yet']);
-  });
 });
 
 test('many changes in a large schema', async () => {

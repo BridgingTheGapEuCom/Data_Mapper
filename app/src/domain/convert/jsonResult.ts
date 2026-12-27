@@ -210,7 +210,7 @@ function copied(s: Stage, at: At, open: (file: string) => Text): { file: string;
 }
 
 /** A limit beside a reference: the import reads both together as one type. So that is what has to come back. */
-function withLimits(all: Definition[]): Definition[] {
+export function withLimits(all: Definition[]): Definition[] {
   const byId = new Map(all.map(d => [d.id, d]));
   const flat = (d: Definition, depth = 0): Definition => {
     const to = 'ref' in d.type ? byId.get(d.type.ref.definition) : undefined;

@@ -1,6 +1,7 @@
 import type { UdmDocument } from '../formats';
 import { changesSince, placesIn, type Companion } from './companion';
 import { isObject, parse, step, valueAt } from './read';
+import { isXml, type Node } from './xml';
 
 // One file can be the original of several schemas. Each of them is exported with its own changes, and they are never put
 // together: only the architect knows which of two wishes counts. But when both want to change the same part of the file in
@@ -20,6 +21,9 @@ export interface Beside {
 const plain = (v: unknown): string => JSON.stringify(v, (_, x: unknown) => isObject(x) ? Object.fromEntries(Object.keys(x).sort().map(k => [k, x[k]])) : x) ?? 'nothing', equal = (a: unknown, b: unknown) => plain(a) === plain(b);
 export const sameBytes = (a: Uint8Array, b: Uint8Array) => a.length === b.length && a.every((x, i) => x === b[i]);
 
+/** An element without what follows from its place: another line is no change. The text of an element with others in it is theirs. */
+const said = (n: Node): unknown => ({ name: `{${n.uri}}${n.local}`, attrs: { ...n.attrs }, nodes: n.nodes.map(said), ...!n.nodes.length && { text: n.text } }), content = (v: unknown) => isXml(v) ? said(v) : v;
+
 /** The places that two results of one file have changed in different ways. What only one of them has changed is no conflict. */
 export function clashes(was: unknown, a: unknown, b: unknown, at = ''): string[] {
   if (equal(a, b) || equal(was, a) || equal(was, b)) return [];
@@ -33,10 +37,12 @@ export function clashes(was: unknown, a: unknown, b: unknown, at = ''): string[]
   if (m.length && n.length && m.join('\n') !== n.join('\n')) return [at];
   return all.flatMap(k => clashes(was[k], a[k], b[k], at + step(k)));
 }
-/** All places that are different. */
-function different(a: unknown, b: unknown, at = ''): string[] {
+/** All places that are different. "xml": the lists are elements. */
+function different(a: unknown, b: unknown, xml: boolean, at = ''): string[] {
   if (equal(a, b)) return [];
-  return isObject(a) && isObject(b) ? [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => different(a[k], b[k], at + step(k))) : [at];
+  // Elements of XML. A list in JSON is one place, because its entries often belong together.
+  if (xml && Array.isArray(a) && Array.isArray(b) && a.length === b.length) return a.flatMap((x, i) => different(x, b[i], xml, `${at}/${i}`));
+  return isObject(a) && isObject(b) ? [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap(k => different(a[k], b[k], xml, at + step(k))) : [at];
 }
 
 /** What another schema wants to do with the same files. "next" gives its originals with its changes, or nothing if they cannot be written now. */
@@ -51,12 +57,12 @@ export async function compared(mine: { was: File[]; now?: File[] }, other: Neigh
   if (!changes.length || !mineToo.length) return out;
   const theirs = await next(), places = placesIn(companion);
   for (const { i, j, path } of mineToo) {
-    const base = await parse(path, mine.was[i].bytes), a = (await parse(path, now![i].bytes)).value;
+    const base = await parse(path, mine.was[i].bytes), xml = isXml(base.value), before = content(base.value), a = content((await parse(path, now![i].bytes)).value);
     // Something new has no place yet. The nearest thing around it that is there has the line.
-    const line = (p: string) => { let q = p; while (q && valueAt(base.value, q) === undefined) q = q.slice(0, q.lastIndexOf('/')); return base.line(q); };
-    if (theirs) { for (const p of clashes(base.value, a, (await parse(path, theirs[j].bytes)).value)) out.conflicts.push({ file: path, line: line(p), text: `"${other.name}" changes the same part of this file in another way` }); continue; }
+    const line = (p: string) => { let q = xml ? p.replace(/\/(attrs|text|name)(\/.*)?$|\/nodes$/, '') : p; while (q && valueAt(base.value, q) === undefined) q = q.slice(0, q.lastIndexOf('/')); return base.line(q); };
+    if (theirs) { for (const p of clashes(before, a, content((await parse(path, theirs[j].bytes)).value))) out.conflicts.push({ file: path, line: line(p), text: `"${other.name}" changes the same part of this file in another way` }); continue; }
     // What the other one wants is not finished, so it is only known where it is.
-    const touched = different(base.value, a), near = (p: string) => touched.some(t => t === p || t.startsWith(`${p}/`) || p.startsWith(`${t}/`)), own = other.doc.definitions, seen = new Set<string>();
+    const touched = different(before, a, xml), near = (p: string) => touched.some(t => t === p || t.startsWith(`${p}/`) || p.startsWith(`${t}/`)), own = other.doc.definitions, seen = new Set<string>();
     for (const c of changes) {
       const home = places[c.id] ?? places[own.find(d => 'object' in d.type && d.type.object.elements.some(e => e.id === c.id))?.id ?? ''] ?? [];
       if (!home.length && !out.conflicts.some(x => x.text.includes(`(${c.at}:`))) out.conflicts.push({ file: path, text: `"${other.name}" has a change without a place in this file yet (${c.at}: ${c.text}), and it cannot be written yet. So it is not known if both fit together` });

@@ -37,6 +37,9 @@ const names = (fs: { name: string }[]) => { const all = [...new Set(fs.map(f => 
 const equal = (a: Node, b: Node): boolean => a === b || (a.uri === b.uri && a.local === b.local && a.text === b.text && a.nodes.length === b.nodes.length && Object.keys(a.attrs).length === Object.keys(b.attrs).length
   && Object.entries(a.attrs).every(([k, v]) => b.attrs[k] === v) && a.nodes.every((n, i) => equal(n, b.nodes[i])));
 
+/** A description as UDM has it: the spaces at the start of each line belong to the layout of the file. */
+export const tidy = (text: string) => text.split('\n').map(l => l.trim()).join('\n').trim();
+
 export class XsdReader {
   readonly origins = new Origins();
   private count = 0;
@@ -117,7 +120,7 @@ export class XsdReader {
     return look;
   }
   private words(n: Node): string | undefined {
-    const text = n.nodes.filter(x => isXs(x, 'annotation')).flatMap(a => a.nodes.filter(x => isXs(x, 'documentation'))).map(d => d.text.split('\n').map(l => l.trim()).join('\n').trim()).filter(Boolean).join('\n\n');
+    const text = n.nodes.filter(x => isXs(x, 'annotation')).flatMap(a => a.nodes.filter(x => isXs(x, 'documentation'))).map(d => tidy(d.text)).filter(Boolean).join('\n\n');
     return text || undefined;
   }
   /** Follows something that can lead back to itself. */

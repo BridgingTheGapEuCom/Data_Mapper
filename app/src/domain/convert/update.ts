@@ -8,6 +8,7 @@ import type { At, Reason, Way } from './jsonUpdate';
 import { callers, type Callers, type Side } from './openapiNames';
 import type { ApiUse } from './openapiPlaces';
 import { WRITES } from './surround';
+import { xsdResult } from './xsdResult';
 import { compared, type Beside } from './together';
 import { asImported, equal, used, type Impact, type Occurs, type Option, type Outcome, type Row, type UpdateAnswer, type UpdateRequest, type Why, type Writer } from './updateParts';
 
@@ -20,7 +21,7 @@ export type { Changed, Impact, Occurs, Option, Row, UpdateAnswer, UpdateRequest,
 // These checks do not know the plan. That a file can be read, or that UDM is right, is not taken as a proof of the rest.
 // How a change is written, and most of the checks, belong to the format.
 
-const WRITERS: Partial<Record<FormatId, Writer>> = { 'json-schema': jsonResult, openapi: jsonResult };
+const WRITERS: Partial<Record<FormatId, Writer>> = { 'json-schema': jsonResult, openapi: jsonResult, xsd: xsdResult };
 interface Answered { got: Outcome; /** The next question, and what it can be answered with. */ further?: { text: string; ways: Way[] }; step: Step; now: { alone: UdmDocument; doc: UdmDocument; companion: Companion } }
 const doubt = (unsure: string[]): Why[] => unsure.slice(0, 3).map(text => ({ text: `It cannot be changed for everything that uses it, because it is not certain what that is: ${text}` }));
 /** So many places of the original are followed for one answer. */

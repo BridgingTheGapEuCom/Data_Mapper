@@ -63,8 +63,19 @@ test('a type that is too large to check is said, and not passed over', async () 
   const deep = (n: number): string => n ? `<xs:sequence minOccurs="0" maxOccurs="9">${deep(n - 1)}${deep(n - 1)}</xs:sequence>` : el('a');
   expect(problems(await graph(body(deep(9)))).map(p => p.rule)).toContain('too-large');
 });
+test('days and times: only what exists, and nothing is said where programs do not agree', async () => {
+  const g = await graph(xt(`<xs:element name="e" type="xs:string"/>`)), t = (b: string, ...v: string[]) => v.map(x => fits(g, x, { builtIn: b })), all = (n: number, x: boolean | undefined) => Array.from({ length: n }, () => x);
+  expect(t('date', '2024-02-29', '2000-02-29', ' 2026-12-31Z ', '2026-01-01+14:00')).toEqual(all(4, true)); expect(t('date', '2023-02-29', '1900-02-29', '2026-04-31', '2026-13-01', '2026-00-10', '2026-01-01+14:30', '2026-01-01T00:00:00', '10:00:00')).toEqual(all(8, false));
+  expect(t('date', '0000-01-01', '-0044-03-15', '12026-01-01')).toEqual(all(3, undefined)); expect(t('time', '24:00:00', '10:00:60')).toEqual(all(2, undefined));
+  expect(t('time', '23:59:59.999', '00:00:00Z')).toEqual(all(2, true)); expect(t('time', '25:00:00', '10:60:00', '10:00', 'T10:00:00')).toEqual(all(4, false));
+  expect(t('dateTime', '2026-01-31T10:00:00-05:00')).toEqual([true]); expect(t('dateTime', '2026-01-31', '2026-01-31 10:00:00', '2026-02-31T10:00:00')).toEqual(all(3, false));
+});
 test('values, compared without losing a digit', async () => {
   expect([compareNumbers('9007199254740993', '9007199254740992'), compareNumbers('0.10', '.1'), compareNumbers('-1', '-0.5'), compareNumbers('+5', '5.'), compareNumbers('x', '1'), compareNumbers('.', '1')]).toEqual([1, 0, -1, 0, undefined, undefined]);
   const g = await graph(xt(`<xs:element name="e" type="xs:string"/>`)), t = (v: string, b: string) => fits(g, v, { builtIn: b });
-  expect([t('1', 'byte'), t('200', 'byte'), t('1.5', 'integer'), t('true', 'boolean'), t('yes', 'boolean'), t('2020-01-01', 'date'), t('today', 'date'), t('a b', 'NMTOKEN'), t('1a', 'NCName'), t('INF', 'double')]).toEqual([true, false, false, true, false, undefined, false, false, false, true]);
+  expect([t('1', 'byte'), t('200', 'byte'), t('1.5', 'integer'), t('true', 'boolean'), t('yes', 'boolean'), t('2020-01-01', 'date'), t('today', 'date'), t('a b', 'NMTOKEN'), t('1a', 'NCName'), t('INF', 'double')]).toEqual([true, false, false, true, false, true, false, false, false, true]);
+});
+test.skipIf(!hasJava)('Java stops at some of its own errors: this counts for one message, and not for the ones after it', () => {
+  const of = seq(el('a', 'xs:string', opt), el('b', 'xs:string', 'minOccurs="0" maxOccurs="2"'), el('c'), `<xs:choice minOccurs="0" maxOccurs="2">${el('d', 'xs:string', 'minOccurs="0" maxOccurs="unbounded"')}</xs:choice>`, el('e', 'xs:string', 'maxOccurs="unbounded"')), m = (names: string) => `<r xmlns="urn:t">${[...names].map(x => `<${x}/>`).join('')}</r>`;
+  expect(judged([{ files: { 'a.xsd': of }, messages: ['bbbcde', 'ce', 'cc', 'bbce'].map(m) }])[0].java!.messages).toEqual([false, true, false, true]);
 });

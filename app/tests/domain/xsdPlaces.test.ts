@@ -179,11 +179,11 @@ describe('the import of an XSD', () => {
     }
     expect(graphs).toBeGreaterThan(100);
   });
-  test('nothing can be written into an XSD yet, and an original without changes comes back byte for byte', async () => {
+  test('an original without changes comes back byte for byte, and only a change of the description is written for one', async () => {
     const b = bytes('\uFEFF' + ORDERS.replaceAll('\n', '\r\n')), a = await importSchema({ files: [{ path: 'a.xsd', bytes: b }], main: 'a.xsd', used: [] }), definitions = a.conversion.result!;
     const doc = { udmVersion: '0.2', id: 'udm_x', version: '1', name: 'X', source: { format: 'xsd', main: 'a.xsd', links: 'l' }, definitions } as Parameters<typeof updateOriginal>[0]['doc'], companion = companionOf(doc, [{ path: 'a.xsd', sha256: sha256(b) }], { links: a.links, definitions, import: { chosen: a.choices.map(c => c.key), reading: a.reading } }), files = [{ path: 'a.xsd', bytes: b }];
     const same = await updateOriginal({ doc, companion, files }); expect(same.files?.map(f => [f.path, sameBytes(f.bytes, b)])).toEqual([['a.xsd', true]]);
-    const other = structuredClone(doc); other.definitions[0].description = 'Other'; const u = await updateOriginal({ doc: other, companion, files }); expect(u.files).toBeUndefined(); expect(u.rows.map(r => [r.state, r.reasons.map(x => x.text)])).toEqual([['unsupported', ['Writing changes into this format is not possible yet']]]);
+    const other = structuredClone(doc); other.definitions[0].description = 'Other'; const u = await updateOriginal({ doc: other, companion, files }); expect(u.rows.map(r => [r.state, r.reasons])).toEqual([['updated', []]]); const [h] = u.files![0].hunks!; expect(u.files![0].hunks).toHaveLength(1); expect(h.now.join('\n')).toContain('<xs:documentation>Other</xs:documentation>');
     expect(exportSchema({ format: 'xsd', doc, start: definitions.find(d => d.name === 'orders')?.id }).result).toBeDefined();
   });
 });

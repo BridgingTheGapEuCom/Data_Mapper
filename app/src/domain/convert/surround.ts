@@ -30,5 +30,5 @@ export function aroundApi(api: ApiPlaces, names?: ApiNames): Surround {
   };
 }
 
-/** The formats whose originals can be changed. In OpenAPI, the schemas, parameters and headers, in all files of the import: the rest is refused with its reason, see "openapiRefuse.ts". */
-export const WRITES = new Set<FormatId>(['json-schema', 'openapi']);
+/** The formats whose originals can be changed. In OpenAPI, the schemas, parameters and headers, in all files of the import: the rest is refused with its reason, see "openapiRefuse.ts". In XSD, what is said in one declaration of one file, see "xsdUpdate.ts". */
+export const WRITES = new Set<FormatId>(['json-schema', 'openapi', 'xsd']);

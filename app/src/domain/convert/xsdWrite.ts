@@ -19,7 +19,8 @@ function print({ tag: name, attrs = {}, kids = [], text }: Tag, out: string[], i
   else { out.push(`${start}>`); for (const k of kids) print(k, out, `${indent}  `); out.push(`${indent}</${name}>`); }
 }
 
-const TYPES: Record<string, string> = { string: 'string', integer: 'integer', decimal: 'decimal', float: 'double', boolean: 'boolean', date: 'date', time: 'time', dateTime: 'dateTime', binary: 'base64Binary', any: 'anyType' };
+/** What a type of UDM is called in XSD. */
+export const TYPES: Record<string, string> = { string: 'string', integer: 'integer', decimal: 'decimal', float: 'double', boolean: 'boolean', date: 'date', time: 'time', dateTime: 'dateTime', binary: 'base64Binary', any: 'anyType' };
 const FACETS: Record<string, string> = { minLength: 'minLength', maxLength: 'maxLength', minimum: 'minInclusive', maximum: 'maxInclusive', exclusiveMinimum: 'minExclusive', exclusiveMaximum: 'maxExclusive' }, NUMBERS = ['integer', 'decimal', 'float'], TEXTS = ['string', 'binary', 'date', 'time', 'dateTime'];
 const NAME = /^[\p{L}_][\p{L}\p{Nd}\p{Mn}\p{Mc}._-]*$/u;
 
@@ -33,7 +34,7 @@ function digits(n: number): string {
 const DAY = '(\\d{4})-(\\d\\d)-(\\d\\d)', CLOCK = '([01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(\\.\\d+)?', ZONE = '(Z|[+-](0\\d|1[0-3]):[0-5]\\d)?';
 const FORMS: Record<string, RegExp> = { date: new RegExp(`^${DAY}${ZONE}$`), time: new RegExp(`^${CLOCK}${ZONE}$`), dateTime: new RegExp(`^${DAY}T${CLOCK}${ZONE}$`), binary: /^([A-Za-z0-9+/]{4})*([A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/ };
 /** A value as XSD writes it. Nothing if the type does not have it. */
-function written(v: unknown, type: string): string | undefined {
+export function written(v: unknown, type: string): string | undefined {
   if (NUMBERS.includes(type)) return typeof v !== 'number' || !Number.isFinite(v) || (type === 'integer' && !Number.isInteger(v)) ? undefined : type === 'float' ? String(v) : digits(v);
   if (type === 'boolean') return typeof v === 'boolean' ? String(v) : undefined;
   if (typeof v !== 'string' || !xmlText(v)) return undefined;

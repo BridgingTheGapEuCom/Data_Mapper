@@ -16,6 +16,16 @@ type Type = ReturnType<XsdPlaces['typeOf']>;
 const PARENT: Record<string, string> = { normalizedString: 'string', token: 'normalizedString', language: 'token', NMTOKEN: 'token', Name: 'token', NCName: 'Name', ID: 'NCName', IDREF: 'NCName', ENTITY: 'NCName', integer: 'decimal', nonPositiveInteger: 'integer', negativeInteger: 'nonPositiveInteger', long: 'integer', int: 'long', short: 'int', byte: 'short', nonNegativeInteger: 'integer', unsignedLong: 'nonNegativeInteger', unsignedInt: 'unsignedLong', unsignedShort: 'unsignedInt', unsignedByte: 'unsignedShort', positiveInteger: 'nonNegativeInteger', anySimpleType: 'anyType' };
 const parent = (b: string) => PARENT[b] ?? (b === 'anyType' ? undefined : 'anySimpleType');
 const NAME = '[\\p{L}_][\\p{L}\\p{M}\\p{N}._\\u00B7-]*', NC = new RegExp(`^${NAME}$`, 'u');
+/** If a day and a time exist. Nothing for what programs read in different ways, such as the year 0, years with more than four digits, and 24:00. */
+function inCalendar(v: string, b: string): boolean | undefined {
+  const m = /^(?:(-?\d{4,})-(\d\d)-(\d\d))?(?:(T?)(\d\d):(\d\d):(\d\d)(?:\.\d+)?)?(?:Z|[+-](\d\d):(\d\d))?$/.exec(v), day = m?.[1] !== undefined, clock = m?.[5] !== undefined;
+  if (!m || day !== (b !== 'time') || clock !== (b !== 'date') || (m[4] === 'T') !== (b === 'dateTime')) return false;
+  const [year, month, date, hour, minute, second, zone, part] = [1, 2, 3, 5, 6, 7, 8, 9].map(i => Number(m[i] ?? 0)), leap = year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
+  if (day && (month < 1 || month > 12 || date < 1 || date > [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][month - 1])) return false;
+  if (minute > 59 || second > 60 || hour > 24 || zone > 14 || part > 59 || (zone === 14 && part > 0)) return false;
+  if ((day && (year < 1 || year > 9999)) || hour === 24 || second === 60) return undefined;
+  return !(day && month === 2 && date === 29 && !leap);
+}
 const FORMS: Record<string, RegExp> = { NCName: NC, ID: NC, IDREF: NC, ENTITY: NC, Name: new RegExp(`^[:\\p{L}_][\\p{L}\\p{M}\\p{N}:._\\u00B7-]*$`, 'u'), NMTOKEN: /^[\p{L}\p{M}\p{N}:._\u00B7-]+$/u, language: /^[a-zA-Z]{1,8}(-[a-zA-Z0-9]{1,8})*$/, QName: new RegExp(`^(${NAME}:)?${NAME}$`, 'u'), date: /^-?\d{4,}-\d\d-\d\d(Z|[+-]\d\d:\d\d)?$/, time: /^\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?$/, dateTime: /^-?\d{4,}-\d\d-\d\dT\d\d:\d\d:\d\d(\.\d+)?(Z|[+-]\d\d:\d\d)?$/, hexBinary: /^([\da-f]{2})*$/i };
 /** If a type of XSD can have a limit. */
 function possible(limit: string, b: string): boolean {
@@ -128,6 +138,7 @@ class Rules {
     if (t.type === 'boolean') return valueOf(raw, 'boolean') !== undefined;
     if (t.type === 'float') return raw.trim() === '+INF' ? undefined : /^([+-]?(\d+(\.\d*)?|\.\d+)(e[+-]?\d+)?|-?INF|NaN)$/i.test(raw.trim());
     if (['string', 'normalizedString', 'token', 'anySimpleType', 'anyType'].includes(b)) return true;
+    if (['date', 'time', 'dateTime'].includes(b)) return inCalendar(collapse(raw), b);
     // The form is right, which is not all: an ID can be there only once, and a prefix has to mean something.
     return Object.hasOwn(FORMS, b) && !FORMS[b].test(collapse(raw)) ? false : ['Name', 'NCName', 'NMTOKEN'].includes(b) ? true : undefined;
   }

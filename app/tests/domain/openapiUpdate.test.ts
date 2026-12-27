@@ -21,7 +21,7 @@ const shop = (v: V) => api(v, { '/o/{id}': {
 const open = async (v: Json | string, name = 'api.json') => (await imported([{ path: name, bytes: bytes(typeof v === 'string' ? v : JSON.stringify(v, null, 2)) }]))!;
 const why = async (i: Imported, change: (u: Udm) => void) => { const { answer } = await update(i, change); expect([answer.files, answer.problem]).toEqual([undefined, undefined]); return answer.rows.flatMap(r => r.reasons.map(x => x.text)); };
 
-test('these formats are written', () => expect([...WRITES]).toEqual(['json-schema', 'openapi']));
+test('these formats are written', () => expect([...WRITES]).toEqual(['json-schema', 'openapi', 'xsd']));
 
 describe('without a change, the original is given out byte for byte', () => {
   const same = async (i: Imported) => { const a = await updateOriginal(i); expect([a.problem, a.rows, a.files?.map(f => f.bytes)]).toEqual([undefined, [], i.files.map(f => f.bytes)]); };
