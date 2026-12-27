@@ -1,6 +1,6 @@
 # Phase E: changes in the original of an XSD
 
-**Status:** a proposal. Nothing is built. It waits for review.
+**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). Nothing is written into an XSD yet, and E2 to E6 are not started.
 
 Today, an XSD can be imported, and its original can be exported again if nothing was changed. A change in UDM cannot be written into it. Phase E adds this, in the way it works for JSON Schema and OpenAPI.
 
@@ -19,6 +19,7 @@ Today, an XSD can be imported, and its original can be exported again if nothing
 13. [Risks](#13-risks)
 14. [Decisions](#14-decisions)
 15. [What phase E does not do](#15-what-phase-e-does-not-do)
+16. [What E1 has shown](#16-what-e1-has-shown)
 
 ## 1. The proposal in short
 
@@ -78,7 +79,7 @@ A place is counted once, however many schemas import it. If several rows fit, th
 - 7,376 of 8,690 local elements use a type with a name. Changing their type means naming another one.
 - All files are UTF-8.
 
-**Found on the way:** one file, `XMLType.xsd` of Eclipse, ends the import with an internal error instead of a reason. This is a defect of today's import, and was not repaired.
+**Found on the way:** one file, `XMLType.xsd` of Eclipse, ends the import with an internal error instead of a reason. This was a defect of the import. It was repaired in E1.
 
 ## 3. What an edit can break without a message
 
@@ -370,3 +371,54 @@ Each one ends with a report and a review. None starts by itself.
 - It does not download files, and does not read `xs:redefine` or the conditions of XSD 1.1.
 - It does not change UDM, BMDL or the file with the links. If something cannot be done without this, it is refused, and the need is written down.
 - Phase C, part 2, is not a part of it.
+
+## 16. What E1 has shown
+
+### What is built
+
+| File in `src/domain/convert` | What it does |
+| --- | --- |
+| `xml.ts`, `xmlText.ts` | The exact place of each tag, name, value, comment and CDATA. Small changes in the encoding of the file. Not connected to the application |
+| `xsdPlaces.ts`, `xsdPaths.ts` | Who uses what, over all files. What each path of a key leads to. What is not certain |
+| `xsdRules.ts` | The rules of XSD from [section 10](#10-checks-before-a-file-is-given-out). Only new mistakes count |
+| `update.ts`, `updateParts.ts`, `jsonResult.ts`, `textEdits.ts` | The shared part of the export, separated from the part for JSON Schema and OpenAPI |
+
+### The 207 real files
+
+| | |
+| --- | --- |
+| Read, with exact places | 206. The other one, `jspxml_2_0.xsd`, defines own short forms such as `&RTexpr;`. It is refused with a reason, as before |
+| Places, compared with another XML reader | 61,829 elements, 79,448 attributes and 2,610 comments and similar parts. No difference |
+| Can be imported | 184: 145 whole, 39 in part. It was 183. The new one is `XMLType.xsd` |
+| Cannot be imported | 23: 13 name types of a file that is not there, 9 have nothing to take over (such as `xml.xsd`), and the one above |
+| Exported again without a change | All 184, byte for byte |
+| Import, compared with before | The same for 206. The other one is `XMLType.xsd` |
+
+### Who uses what
+
+| | |
+| --- | --- |
+| Names that were followed | 80,680. 61,192 lead to a part of the files, 18,686 are a part of XSD, 800 lead to nothing, 1 is not valid, and 1 is a list that only XSD 1.1 allows |
+| Compared with a second program, in `lxml` | The same, but for two files. One uses this list. The other declares an attribute twice, which is not valid |
+| Compared with the model that Java builds | The same for all 141 schemas that Java reads without an error |
+| Rules of keys | 396. For 33, it is not certain what they mean |
+
+**A key that is lost in silence:** 421 elements and attributes that a key uses were renamed alone. Each lost rule was found. For the tests in the project, both validators accept such a schema, and then also messages that the rule was there to refuse.
+
+### The rules of XSD
+
+5,787 random changes were made in schemas that Java accepts, and judged by all three.
+
+| | |
+| --- | --- |
+| Found by Java, and not by the application | 30. 21 are in a file that describes XML itself, which is always named as uncertain. The others are 4 defaults that do not fit, 4 types with another base, and 1 in a file that describes XSD itself |
+| Found by the application, and not by Java | 31. Nearly all are in a file that describes XSD itself, where Java does not look. The others are keys that lose their value or can be missing |
+| Java and `xmllint` do not agree | In 98 |
+
+So this check is a help, and no proof. In E2, Java and `xmllint` have to judge each trial edit too.
+
+### What E2 can build on
+
+- **Safe to write:** what is in one place in one file, if nothing uncertain concerns it. Descriptions, limits, allowed values, how often something is there, and local names together with the paths of keys.
+- **Has to be refused:** a change where a key, a reference or a missing file is not certain. A path where one step leads to several elements, if only one of them is renamed.
+- **Always the same places:** a name is changed without its prefix, and never written with `&#x…;`.

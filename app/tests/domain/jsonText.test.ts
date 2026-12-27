@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
-import { Clash, hunks, JsonText } from '../../src/domain/convert/jsonText';
+import { Clash, JsonText } from '../../src/domain/convert/jsonText';
+import { hunks } from '../../src/domain/convert/textEdits';
 import { step } from '../../src/domain/convert/read';
 import { Random } from './random';
 

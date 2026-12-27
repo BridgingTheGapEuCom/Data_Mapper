@@ -409,8 +409,9 @@ export class XsdReader {
     if (below) this.say(by, f, w, 'lost', 'copied', `What "${base!.local}" says is copied here`, false);
     const attributes = this.attributes(by, f, w, below?.fields.filter(x => x.role === 'attribute'));
     if (isXs(content, 'simpleContent')) {
-      const text = below?.fields.find(x => x.role === 'text'), known = ['base', '<simpleType>', ...ATTRIBUTES.map(k => `<${k}>`)];
-      if (below && !text) { if (!restricts) throw new Blocked('not-a-schema', `"${by.attrs.base}" has no text`); }
+      const known = ['base', '<simpleType>', ...ATTRIBUTES.map(k => `<${k}>`)];
+      // The text between elements has no type. So a type of only a text cannot start from it, unless it says which one it has.
+      if (below && (below.mixed || !below.fields.some(x => x.role === 'text')) && !(restricts && child(by, 'simpleType'))) throw new Blocked('not-a-schema', `"${by.attrs.base}" has no text with a type. A type with only a text can be made from it only with a <simpleType> that says what the text is`);
       const start = (w: Where): Simple => below ? this.textOf(base!, w) : this.named(by.attrs.base, by, f, w), inner = child(by, 'simpleType');
       const simple = (w: Where): Simple => restricts ? this.facets(inner ? this.simple(inner, f, w) : start(w), by, f, w, known) : start(w);
       if (!restricts) this.look(by, f, w, known);

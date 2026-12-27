@@ -33,7 +33,7 @@ export class Schema {
   readonly files: File[] = [];
   private readonly all = new Map<string, Component[]>();
   /** Why something can be missing. */
-  private readonly missing: { uri?: string; text: string }[] = [];
+  readonly missing: { uri: string; text: string; /** What leads there. */ file: string; pointer: string }[] = [];
   constructor(private readonly sources: Sources, private readonly report?: Report) {
     const root = sources.placed.get(sources.main)!.parsed.value as Node;
     this.visit(sources.main, root.attrs.targetNamespace ?? '');
@@ -51,12 +51,12 @@ export class Schema {
       const block = (code: string, text: string) => this.report?.note({ outcome: 'blocking', code, text, significant: true, at: fileName(place), external: { file: place, pointer: n.pointer } });
       if (n.local === 'redefine' || n.local === 'override') { block('redefine', `"${n.local}" changes types of another file, which is not supported`); continue; }
       const to = locationOf(n), wanted = n.local === 'import' ? n.attrs.namespace ?? '' : uri;
-      if (!to) { if (wanted !== XML_NS) this.missing.push({ uri: wanted, text: 'The file does not say where it is.' }); continue; }
+      if (!to) { if (wanted !== XML_NS) this.missing.push({ uri: wanted, text: 'The file does not say where it is.', file: place, pointer: n.pointer }); continue; }
       try {
         const t = this.sources.target(place, n.pointer, to), own = (t.value as Node).attrs.targetNamespace;
         if (own !== undefined ? own !== wanted : n.local === 'import' && wanted) { block('other-namespace', `"${to}" describes the namespace "${own ?? ''}", not "${wanted}"`); continue; }
         this.visit(t.place, own ?? wanted);
-      } catch (e) { if (!(e instanceof Blocked)) throw e; this.missing.push({ uri: wanted, text: e.message }); }
+      } catch (e) { if (!(e instanceof Blocked)) throw e; this.missing.push({ uri: wanted, text: e.message, file: place, pointer: n.pointer }); }
     }
   }
   /** What the main file and the files that it includes describe. */
