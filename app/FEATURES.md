@@ -377,7 +377,7 @@ The application understands more of a JSON Schema or OpenAPI file, or of an XSD,
 
 | Way | Result |
 | --- | --- |
-| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI, this works for the named schemas of one file, see [below](#changes-in-an-openapi-file). For XSD, it works only while the schema is not changed |
+| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI, this works for schemas, parameters and headers, see [below](#changes-in-an-openapi-file). For XSD, it works only while the schema is not changed |
 | **Another format** | A new file, made only from UDM, with the same kind of report as an import |
 
 **Updated original with changes** (JSON Schema, as JSON or YAML):
@@ -437,7 +437,7 @@ Changes of the named schemas (`components/schemas`, or `definitions` in 2.0), of
 - If a reference leads to a file that was not chosen, or to the internet, everything that the missing part could use cannot change. A missing schema could use every schema, but no parameter and no header. Descriptions and examples can always change. Nothing is downloaded.
 - If several schemas come from the same original, each export has only the changes of its own schema, and says so. It also names other versions of the schema, and schemas from a file with the same name and another content. These are not compared. If two of them want to change the same place in different ways, no file is made until you take one change back.
 
-Paths and operations are never changed.
+This is an editor for the schemas in an OpenAPI file, not for the whole file. Paths, operations, security, servers, links, callbacks and `x-…` are never changed. Not every file and not every change works, and the application never says that an API is still compatible.
 
 **What cannot be written into an original JSON Schema**
 
@@ -517,6 +517,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original XSD file, and into the parts of an OpenAPI file that are not a named schema, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
+- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original XSD file, changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

@@ -1,0 +1,372 @@
+# Phase E: changes in the original of an XSD
+
+**Status:** a proposal. Nothing is built. It waits for review.
+
+Today, an XSD can be imported, and its original can be exported again if nothing was changed. A change in UDM cannot be written into it. Phase E adds this, in the way it works for JSON Schema and OpenAPI.
+
+1. [The proposal in short](#1-the-proposal-in-short)
+2. [What real files show](#2-what-real-files-show)
+3. [What an edit can break without a message](#3-what-an-edit-can-break-without-a-message)
+4. [What is used again, and what is new](#4-what-is-used-again-and-what-is-new)
+5. [How the text is changed](#5-how-the-text-is-changed)
+6. [What each part of XSD means for an edit](#6-what-each-part-of-xsd-means-for-an-edit)
+7. [Which edits are possible](#7-which-edits-are-possible)
+8. [Who else uses a part](#8-who-else-uses-a-part)
+9. [Several files](#9-several-files)
+10. [Checks before a file is given out](#10-checks-before-a-file-is-given-out)
+11. [Tests](#11-tests)
+12. [Checkpoints](#12-checkpoints)
+13. [Risks](#13-risks)
+14. [Decisions](#14-decisions)
+15. [What phase E does not do](#15-what-phase-e-does-not-do)
+
+## 1. The proposal in short
+
+| | |
+| --- | --- |
+| **What** | A supported change in UDM is written into the XSD that it came from. Everything else in the file stays, byte for byte |
+| **How** | The parts around the planner are used again. The planner itself is new for XSD, because XSD works in another way than JSON |
+| **First** | Only the foundation: exact places in the text, and a list of who uses what. Nothing is written |
+| **Then** | Simple changes in one place, then shared parts, then several files, then new and removed fields |
+| **For reading only** | Order, choices, restriction of complex types, namespaces, substitution groups, the rules for keys, wildcards |
+| **Not changed** | UDM, BMDL and the file with the links. There is no second model of the schema: what only XSD knows is read from the original each time |
+
+## 2. What real files show
+
+Until now, the project had 11 usable XSD files. On this computer, there are 207 different ones in installed programs. Nothing was downloaded. They are public standards: Office Open XML (ISO 29500), Java EE and Jakarta EE, Maven, Spring, the Android repository, MSBuild, WSDL and others.
+
+| | |
+| --- | --- |
+| Files | 207. The largest has 242 KB |
+| Can be imported as main file | 183. For 145, all of it |
+| Of these, with several files | **106.** One has 17 files |
+| Fields with a place of their own in the files | 17,079 |
+
+**Not as varied as it looks:** 83 of the files are versions of Java EE and Jakarta EE. And there is no ISO 20022, UBL, SAP IDoc or schema of a company.
+
+### Where the fields are
+
+A place is counted once, however many schemas import it. If several rows fit, the one that is hardest to change counts.
+
+| Where | Places | Share |
+| --- | --- | --- |
+| In one place, with nothing special around it | 11,860 | 69% |
+| In a part that others use: a group, a base type, a global element | 2,892 | 17% |
+| The text of an element with attributes | 984 | 6% |
+| In a choice | 848 | 5% |
+| Its name is in the path of a key | 203 | 1% |
+| Beside `xs:any` | 151 | 1% |
+| In a restriction, or in several alternatives | 141 | 1% |
+
+69% is the most that the first writing checkpoint can reach. It is no promise.
+
+### What occurs
+
+| Part | Files with it | Part | Files with it |
+| --- | --- | --- | --- |
+| `xs:sequence` | 162 | Extension of a complex type | 37 |
+| `xs:choice` | 108. In 79 files, one that repeats | `xs:any` | 37 |
+| `xs:group` | 107 | Mixed content | 25 |
+| `xs:include` | 83 | `xs:all` | 24 |
+| `xs:import` | 66 | Substitution groups | 16 |
+| `xs:attributeGroup` | 57 | Restriction of a complex type | 12 |
+| `xs:key`, `xs:keyref`, `xs:unique` | 54 | Without a namespace | 12 |
+| `xs:union` / `xs:list` | 46 / 36 | `nillable` | 2 |
+| `fixed` | 26 | `xs:redefine` | **0** |
+
+- Of 600 paths in keys, 586 are simple. So most renames can correct them.
+- 7,376 of 8,690 local elements use a type with a name. Changing their type means naming another one.
+- All files are UTF-8.
+
+**Found on the way:** one file, `XMLType.xsd` of Eclipse, ends the import with an internal error instead of a reason. This is a defect of today's import, and was not repaired.
+
+## 3. What an edit can break without a message
+
+26 small cases were tried with two validators that do not depend on each other: `xmllint`, and the one in Java.
+
+| Edit | `xmllint` | Java | Meaning |
+| --- | --- | --- | --- |
+| An element is renamed, but not in the path of `xs:unique` | Valid | Valid | **The rule has no effect any more. Nobody notices** |
+| A field of a base type is renamed, becomes required or gets another type, and a restriction repeats it | Valid | Refused | `xmllint` alone is not enough |
+| Two elements with one name get different types | Valid | Refused | The same |
+| The field of an `xs:key` becomes `nillable` | Message accepted | Message refused | The same |
+| The field of an `xs:key` becomes optional | Schema valid | Schema valid | Messages without it are refused by the key |
+| An element becomes optional before `xs:any` or before one with the same name | Refused | Refused | It is not clear any more what an element belongs to |
+| A limit or an allowed value does not fit the base type; a default does not fit; `use="required"` with a default; an entry of `xs:all` occurs twice; a member of a substitution group gets another type | Refused | Refused | |
+
+**What follows:**
+
+- That a validator accepts the file proves little. The application has to know what depends on a name or a type.
+- The tests need both validators.
+- The application has no XSD validator. It checks the rules that its own edits can break, see [section 10](#10-checks-before-a-file-is-given-out).
+
+## 4. What is used again, and what is new
+
+| Part | Today | In phase E |
+| --- | --- | --- |
+| Changes since the import, decisions, undo, taking a change back | Do not depend on the format | Used as they are |
+| Report, preview, confirmation, export tab, list of changed files | The same | Used. Some words change: "element" and "type" instead of "operation" |
+| Several files, `.zip`, other schemas from one original | The same | Used |
+| *Change for all uses*, *Only here* | The steps are general. How a use is found is not | The steps are used. The uses come from the new list |
+| The order of an update: plan, write, read again, compare | In `update.ts`, mixed with parts for JSON | **Separated**, without a new result for JSON Schema and OpenAPI |
+| The planner | `jsonUpdate.ts`, about 1,500 lines about words of JSON Schema | **New for XSD.** |
+| Text with places | For JSON and YAML | **New for XML** |
+| Who uses what | For OpenAPI | **New for XSD** |
+| The import | Knows for each field where its element is | Stays. Where a type or a limit comes from is found in the new list |
+
+### The choice: one planner, or two
+
+| Way | For | Against |
+| --- | --- | --- |
+| **A. The planner for JSON learns XML** | One planner | Order, prefixes, inheritance and how often something occurs have nothing like them in JSON. Each change would risk 4,500 tested edits of JSON Schema and OpenAPI |
+| **B. A planner for XSD, and everything around it shared** (recommended) | Each planner knows one format. The checks and the page stay the same | `update.ts` has to be separated first. Some ideas are there twice |
+| **C. The XSD is made new from UDM** | Little work | Not allowed: it loses what UDM does not know |
+
+## 5. How the text is changed
+
+The file is never written from a tree. Small parts of the text are replaced.
+
+| Topic | Rule |
+| --- | --- |
+| **Places** | Today's reader knows the line of an element. A new one also knows where each element, attribute and value starts and ends in the original text. It has to find the same tree as today's reader |
+| **An attribute** | Only the value between its quotes changes. The kind of quotes stays |
+| **A new attribute** | After the last one, with a space. If each one has its own line, on a new line with the same spaces |
+| **`<xs:element …/>` that needs content** | It is opened, and keeps its attributes |
+| **A new element** | On its own line, with the spaces of its neighbour and the line ends of the file |
+| **Prefixes** | A new `xs:` element uses the prefix of the file at this place. A name uses the prefix that is valid there. If there is none, the change is refused, and no declaration is added |
+| **Comments, spaces, order, `xs:appinfo`** | Not touched. A comment above a removed element stays, and the preview shows it |
+| **Special characters** | `<`, `&`, quotes, tabs and new lines are written in the way of XML |
+| **Encoding** | Stays. A character that it does not have is written as `&#x…;` in a value or text. In a name this is not possible, and the change is refused |
+| **`<!DOCTYPE` and `<!ENTITY`** | Not touched. If a file uses an entity of its own, it cannot be imported, as today |
+
+An earlier trial with 8,999 random changes of XSD text had no wrong result. It showed that the text can be changed safely, not that the right place is chosen.
+
+## 6. What each part of XSD means for an edit
+
+### Elements, order and choices
+
+| Part | Rule |
+| --- | --- |
+| `xs:sequence` | The order is never changed. Another order in UDM is no change of the original, as decided before |
+| **New element** | After the one that it follows in UDM, if both are in the same sequence. Otherwise it is asked or refused. The report says in which order messages have to be |
+| `minOccurs`, `maxOccurs` | UDM has the result of all levels: an element that has to be there, in a sequence that can be left out, is optional in UDM. So they can be changed only if everything around the element occurs exactly once |
+| `xs:choice` | Name, type and text of an entry can change. How often it occurs, and which entries there are, is for reading. An option that can be empty changes the whole choice |
+| `xs:all` | An entry occurs at most once in XSD 1.0. So it cannot become a list |
+| `xs:any` beside it | A change is only written if it stays clear what an element belongs to |
+| The same element several times | UDM has one list for it. All of its places need the same type. For reading at first |
+| Repeating groups | UDM has lists that do not know which entries belong together. Names, texts and types can change, numbers cannot |
+
+### Names and namespaces
+
+| Part | Rule |
+| --- | --- |
+| Namespace of the file | For reading. A change would make every message invalid |
+| Local name | Changed where the element or attribute is declared. Its namespace stays |
+| `elementFormDefault`, `form` | For reading. They decide if a local element has a namespace |
+| Two fields with one name in two namespaces | They have two places, and the links tell them apart. Names are compared together with their namespace |
+| Name of a global element, type or group | Every reference in all files changes with it, with the prefix that is valid at each place. The name of a global element is what messages start with, and a type name can be in messages as `xsi:type`. So it needs a confirmation |
+
+### Types
+
+| Part | Rule |
+| --- | --- |
+| **Another simple type** | `type="…"` gets the new name. UDM has fewer types than XSD: if UDM still says the same, `xs:token` stays `xs:token` |
+| **New limits on a type of XSD** | The attribute becomes a small type inside the element. It is made from the type that was there, so `xs:token` is not lost |
+| **Limits, allowed values** | Changed where they are written. A limit can be stricter than the one of the base type, never looser. A list of allowed values loses or gets only the values that are different, so that their descriptions stay |
+| `xs:length` | UDM has a smallest and a largest length. If only one changes, it becomes two limits |
+| `xs:pattern` | Changed if the type has one, and the new one means the same in XSD. Several are for reading |
+| `xs:whiteSpace`, `xs:list`, `xs:union` | For reading |
+| Simple type to complex, or the other way | Refused at first |
+| **Extension** | A field is changed where it is declared. In a base type, this changes all types made from it, and all of them are shown. *Only here* is not possible, because messages can use `xsi:type` |
+| **Restriction of a complex type** | For reading, and so is each base that is restricted, with everything in it. Both sides would have to change together, and `xmllint` does not find mistakes |
+| `abstract`, `block`, `final` | For reading |
+
+### Attributes and groups
+
+| Part | Rule |
+| --- | --- |
+| Attribute | Name, text, `use`, type, default. A default is not possible for a required one. An attribute cannot be null |
+| `xs:attributeGroup`, `xs:group` | A shared part. A change is for all types that use it, and they are shown before |
+| `use="prohibited"`, `xs:anyAttribute` | For reading |
+| Text beside attributes | Its type and limits belong to the extension. Changed like a simple type, but not in the first writing checkpoint |
+
+### References and substitution
+
+| Part | Rule |
+| --- | --- |
+| `ref="…"` | How often it occurs and its text belong to this place. Name, type, null and default belong to the global element, which is shared |
+| Local into global, or back | Refused. It can change the namespace in messages |
+| Substitution groups | For reading: the head, its members and their types. The members have to fit the head |
+
+### Keys
+
+| Case | Rule |
+| --- | --- |
+| A name in a simple path, such as `t:item/t:id` or `.//t:item` | Changed together with the element or attribute, in every key that leads to it. The report names the key |
+| A path with `*` or several alternatives | It is not certain what is meant. Refused |
+| The field of a key becomes a list, gets a complex type or becomes null | Refused |
+| The field of a key becomes optional | To be confirmed: messages without it are still refused by the key |
+| Its simple type changes | Compared with the other end of `xs:keyref`. If the two do not fit any more, refused |
+| The rules themselves | For reading |
+
+### Null, defaults and fixed values
+
+| Part | Rule |
+| --- | --- |
+| `nillable` | Only for elements. With `ref`, it belongs to the global element. Null for each entry of a list belongs to the element too |
+| `default` | Has to fit the new type and its limits. For an element, it counts if the element is empty, not if it is missing. The report says so |
+| `fixed` | For reading at first. UDM has it as the only allowed value, which is not quite the same. It cannot be null at the same time |
+
+### XSD 1.1
+
+It is no goal. `xs:assert` and `xs:alternative` contain conditions that nobody here can check. If a type or something around it has one, only descriptions can change.
+
+## 7. Which edits are possible
+
+| Edit in UDM | Checkpoint | Stays refused |
+| --- | --- | --- |
+| Description | E2 | If the text is in several languages, or contains elements |
+| Name of a local element or attribute | E2 | In a restriction; in a path that is not certain; a name that XML does not have, or that is there already |
+| Required, optional | E2 | In a choice or a repeating group; if it is not clear any more what an element belongs to |
+| Smallest and largest number of entries | E2 | In `xs:all`; from one to many for an attribute |
+| Null | E2 | For an attribute, and with `fixed` |
+| Default | E2 | If it does not fit |
+| Another simple type | E2 | `xs:list`, `xs:union`, `fixed` |
+| Limits and allowed values of a type inside of an element | E2 | Looser than the base type |
+| The same for shared parts: types with a name, groups, base types, global elements | E3 | Where a restriction or substitution group is involved |
+| Name of a definition | E3 | If two would have the same name |
+| *Only here*, for a simple type | E3 | If it is not stricter. For a complex type |
+| Any of these in several files | E4 | [Section 9](#9-several-files) |
+| Add a field | E5 | Where the place is not certain; in a restricted type |
+| Remove a field | E5 | If a key needs it; if a choice would be empty |
+| Add or remove a definition | E5 | If something uses it |
+| Order, choices, inheritance, namespaces, keys | Not in phase E | |
+| What XSD cannot say: free names, conditions, *deprecated*, `format`, examples, access | Never | The report says that XSD has no place for it |
+
+## 8. Who else uses a part
+
+XSD has no operations. What matters is: **which messages are different afterwards?** A message starts with a global element.
+
+For a change of a shared part, the list shows:
+
+- the global elements that can contain it, and so the messages that change
+- the types that are made from it, and the groups and elements that use it
+- parts that were not imported, because UDM does not show them
+- the file and line of each
+
+**When it has to be confirmed:**
+
+| Case | Confirmation |
+| --- | --- |
+| The part is used in one place, and UDM shows it | No |
+| It is used in several places, or by something that was not imported | Yes |
+| The name of a global element or type changes | Yes |
+| A key gets another effect | Yes |
+| Only a description | No |
+
+The list never says that a change is compatible. It says what can go wrong, for example *Messages without it are not valid any more*. Whether a system can live with this is decided by people.
+
+**What the list cannot know:** files that were not chosen can use every global element and type too, and messages can use `xsi:type`. The report says so.
+
+## 9. Several files
+
+| Topic | Rule |
+| --- | --- |
+| `xs:include` | One namespace in several files. A change is written into the file that declares the part |
+| `xs:import` | Another namespace. The same. A new reference is only written if the file has a prefix and an import for it already |
+| **A file without a namespace that others include** | It takes the namespace of each one that includes it. So it is a shared part for all of them, and the list shows each namespace |
+| `xs:redefine`, `xs:override` | Cannot be imported, as today. None of the 207 files has one |
+| Files that include each other in a circle | Each file and each part counts once |
+| Two parts with one name in one namespace | The import refuses it already. A new name must not lead to it, in all files |
+| **A file is missing** | As in [D5](./PLAN_8_DESIGN.md#what-a-missing-part-could-use): what it could use cannot change. A missing XSD can use every global part, make new types from them and restrict them. So only descriptions can change. **Exception:** the namespace of `xml:lang` belongs to the W3C, is fixed, and uses nothing. 18 of the 207 files miss something else |
+| Several schemas from the same files | As today: conflicts are found, and nothing is put together |
+| `.zip` | As today: all files, with their folders. References by path are never changed |
+| `schemaLocation` on the internet | Never opened. It counts only if the file was chosen |
+
+## 10. Checks before a file is given out
+
+If one of them fails, there is no file.
+
+| Check | How |
+| --- | --- |
+| 1. Only the planned places are different | The text is compared outside of them |
+| 2. The tree is what was planned | Both files are read and compared element by element, with all attributes, texts and namespaces. For XSD this is possible for the whole file, and it is stricter than for JSON |
+| 3. Every reference leads to the same part as before | Types, elements, groups, bases, keys and substitution groups, in all files |
+| 4. Every path in a key still finds the same elements | The paths are followed before and after |
+| 5. The rules of XSD that an edit can break | See below |
+| 6. Read again, it gives the UDM of the architect | As today |
+
+**Rules of XSD that the application checks itself:** it is clear what each element belongs to; one name has one type in one content; no attribute is there twice; limits and allowed values fit the base type; defaults fit; a required attribute has no default; `xs:all` has no lists; the field of a key is simple and not null.
+
+If the original breaks one of these rules already, this is not the fault of the change. It is named, and only new mistakes stop the export.
+
+## 11. Tests
+
+| Test | How |
+| --- | --- |
+| **Valid XSD 1.0** | `xmllint` **and** the validator of Java. Neither one is enough, see [section 3](#3-what-an-edit-can-break-without-a-message). Both work without the internet. `xml.xsd`, which 79 of the real files name by its address, is given to them from the computer |
+| **Messages** | Random messages, valid and not valid, checked before and after with both validators. After a rename, the message is renamed too. Every difference has to be the wanted one |
+| **Keys** | Messages with a value that is there twice, or that is missing, before and after each rename |
+| **Who uses what** | A second, separate program, written with `lxml`, has to find the same uses |
+| **Real files** | The 207 files, with each kind of change in places that are spread over the file. Each one is written, or refused with a reason |
+| **Random files** | The random XSDs of today, with keys, groups, extensions and several files added |
+| **The checks themselves** | Some tests damage the result on purpose. It has to be noticed |
+| **From before** | All six older ways of reading, all tests of JSON Schema and OpenAPI, and the 4,500 trial edits, with the same results |
+| **The page** | The whole way with the keyboard, both themes, automatic accessibility checks, *Stop*, saving and opening again |
+
+**Files for the tests:** small ones, written by hand, for each row of [section 6](#6-what-each-part-of-xsd-means-for-an-edit), and the two of `complex_example`. The real files belong to others. They stay outside of the project, and only the numbers are written down.
+
+**Without Java or `xmllint`,** these tests are left out, as today for `xmllint`, and the result says how many.
+
+## 12. Checkpoints
+
+Each one ends with a report and a review. None starts by itself.
+
+| Checkpoint | Contents | Accepted when |
+| --- | --- | --- |
+| **E1. Foundation** | Places in the text; who uses what, in all files; `update.ts` separated; the checks of [section 10](#10-checks-before-a-file-is-given-out); the tests with Java; the defect in the import. **Nothing is written** | For all 207 files, the new reader finds the same tree as today's. For the 183 that can be imported, the original comes back byte for byte, and the second program finds the same uses. The checks find each of the bad cases of section 3. JSON Schema and OpenAPI give the same results for all trial edits |
+| **E2. One place, one file** | The rows "E2" of [section 7](#7-which-edits-are-possible), with paths in keys | Each trial edit is written or refused with a reason. No file that was valid becomes invalid for Java or `xmllint`. No message is judged in another way than wanted. No key loses its effect. The number of written edits is reported, and compared with the 69% |
+| **E3. Shared parts** | Types with a name, groups, base types, global elements, *Only here* for simple types, the list and the confirmation | The same. The second program finds the same messages. No change of something shared without the list |
+| **E4. Several files** | Include, import, files without a namespace, `.zip`, several schemas from one original | The same. No file is changed that was not named before. References are complete |
+| **E5. New and removed fields** | Fields and definitions, with their place in the order | The same. The report says where the new element is |
+| **E6. Validation** | All tests again, speed, the whole way in the browser, a list of what stays refused | As D6. **Goal for speed:** a usual change in the largest real schema, 12 files of Word, in 2 seconds. The import of it takes 0.3 seconds today |
+
+**Why several files come before new fields:** 106 of the 183 real schemas have several files. Without E4, not even a simple change can be written for them.
+
+**If the work has to stop early:** after E2 for simple files, after E4 for most others. After each checkpoint, what is built can be used.
+
+## 13. Risks
+
+| Risk | What we do |
+| --- | --- |
+| **A dependency that nobody notices,** such as a key | The list of uses is built first, and compared with a second program. What is not known is refused |
+| **Separating `update.ts` changes JSON Schema or OpenAPI** | It is a step of its own in E1. All trial edits have to give the same bytes |
+| **The rule "clear what an element belongs to" is hard** | A small, separate check, compared with Java on random files. If it is not certain, the edit is refused |
+| **UDM is simpler than XSD.** A field can come from several levels | Only edits where one place decides alone. The others are refused with the reason |
+| **Too much is refused** | Measured after E2, before more is built |
+| **The two validators do not agree** | Each case is looked at with the standard. None is simply believed |
+| **The real files are not like yours** | One or two schemas of your integrations would help most. You can run the trial yourself, and pass on only the numbers |
+
+## 14. Decisions
+
+| | Question | Recommendation |
+| --- | --- | --- |
+| 1 | One planner for all formats, or a separate one for XSD with everything else shared? | **Separate,** see [section 4](#the-choice-one-planner-or-two) |
+| 2 | Is a complex type that restricts another one, or is restricted, for reading only? | **Yes.** It concerns 12 of 207 files |
+| 3 | When does a change need a confirmation? | As in [section 8](#8-who-else-uses-a-part): if it is shared, if a global name changes, or if a key gets another effect |
+| 4 | If a file is missing, can only descriptions change? | **Yes,** except for the namespace of `xml:lang`. The same strict rule as in D5 |
+| 5 | Several files before new and removed fields? | **Yes** |
+| 6 | Can the tests use the validator of Java, if Java is there? | **Yes.** The application itself does not need it |
+| 7 | Can a character that the encoding does not have be written as `&#x…;`? | **Yes.** An [earlier design](./PLAN_5_DESIGN.md#28-where-a-small-change-is-safe) said that the file becomes UTF-8. This way, less changes |
+| 8 | Is the defect of the import repaired in E1? | **Yes,** with a test. It gives a reason instead of an error |
+
+**The first step:** E1, and only E1. It writes nothing, so it cannot damage a file. And it shows if the list of uses is right, which everything else depends on.
+
+## 15. What phase E does not do
+
+- It is no editor for whole XSD files, and no validator.
+- It does not say that a change is compatible, or that every XSD works.
+- It does not change namespaces, the order of elements, choices, inheritance, keys or substitution groups.
+- It does not download files, and does not read `xs:redefine` or the conditions of XSD 1.1.
+- It does not change UDM, BMDL or the file with the links. If something cannot be done without this, it is refused, and the need is written down.
+- Phase C, part 2, is not a part of it.
