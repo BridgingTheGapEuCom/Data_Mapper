@@ -514,12 +514,13 @@ The reason is mandatory. A target MUST NOT be both filled and listed here.
 | Rule | Why |
 | --- | --- |
 | `language` MUST be `feel`. It means FEEL as in DMN 1.6 | One language that every tool can check. Another one needs a new version of BMDL |
-| `text` MUST be one FEEL expression. Unary tests, such as `> 10`, are not allowed | They are a separate part of FEEL and have no value of their own |
+| `text` MUST be one FEEL expression (`expression` in the grammar of DMN 1.6, 10.3.1.2) | A list of tests, as in a cell of a decision table, is a separate part of FEEL |
 | `text` MUST use only the names in `inputs`, the names that it defines itself, and the built-in functions of FEEL | Dependencies stay visible, and a renamed field breaks nothing |
 | An input MUST be a simple value or a list of simple values | Otherwise the text would contain names of fields |
 | Names in `inputs` MUST have only letters, digits and `_`, MUST NOT start with a digit, and MUST NOT be a word of FEEL, such as `for` or `date` | In FEEL, `unit-price` is a subtraction |
-| The result MUST be a simple value | An object or a list is built with BMDL operations |
+| The result MUST be a simple value. It is not a list, a range such as `> 10`, or a function | An object or a list is built with BMDL operations |
 | `now()` and `today()` MUST NOT be used | `generate` does this |
+| A name in `inputs` hides the built-in function with the same name. The text MUST NOT use it as a function | With an input `count`, FEEL reads `count(items)` as a value and not as the function |
 | Functions MUST NOT be defined as `external` | They would call code outside the file |
 
 The types of UDM become types of FEEL like this:
@@ -660,11 +661,11 @@ There are two kinds of versions:
 
 ## 10. Where the reference checker differs
 
-One rule is checked less strictly:
+Three rare parts of FEEL cannot be read by the parser that the checker uses:
 
 | In this RFC | The checker today |
 | --- | --- |
-| `text` uses only the built-in functions of FEEL (0.2) | A function that the checker does not know is a warning, not an error. Its list has not been compared with the text of DMN 1.6 yet, so a new function could be missing |
+| `text` can use `...` to find a name at every depth, a range with one open end such as `(..5]`, and the type `range<number>` (0.2) | A warning says that the text is not checked, and where it stopped |
 
 The checker has to be changed, not the RFC. It needs a FEEL parser to read the text of an expression. Without one, it says that the text is not checked. It never works out the type of the result.
 

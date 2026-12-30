@@ -203,7 +203,7 @@ if (testing) {
       'n * m * (1 - 0.2)', 'sum(xs)', 'if b then "a" else s', 'string length(s) > 3', 'date and time(d, t).year', 'dt.time offset', 'd.weekday', 'xs[1]', 'xs[item > n]', 'for x in xs, y in [x] return y', // the last one is a list
       'sum(for x in xs return x * n)', 'some x in xs satisfies x > n', 'count(xs[item > 2]) = 0', 'n between 1 and m', 'n in (1, 2, > m)', 'm in [1..5]', 'n in (? > 3)', '{a: n, b: a + 1}.b', '[{a: 1}][a = 1][1].a', 'not(b)', 's = null', '-n ** 2',
       'n // the price\n+ m', '/* why */ n', 'd + duration("P1D")', '@"2026-12-30" < d', 'years and months duration(d, d).months', 'sort(xs, function(x, y) x < y)[1]', '{f: function(x: number) x + 1}.f(n)', 'round half up(number: n, scale: 2)', 's instance of string',
-      'xs instance of list<number>', 'date(s).year', 'unknown.year', 'sum(for x in 1..3 return count(partial))', 'replace(s, "\\\\d", "")', 'substring(s, 1, 3) + "é€"',
+      'xs instance of list<number>', 'date(s).year', 'unknown.year', 'd.value', '{a: b, b: n}.a', 'includes((> 10), n)', 'during(n, [1..m])', '[1..n].start included', 'sum(for x in 1..3 return count(partial))', 'replace(s, "\\\\d", "")', 'substring(s, 1, 3) + "é€"',
     ]) assert.deepEqual(problems(text), text.startsWith('for ') ? ['error: the text makes a list, and not one simple value'] : [], text);
     for (const [text, ...wanted] of [
       ['n +', 'error: the text is not complete: something is missing at the end'],
@@ -212,15 +212,18 @@ if (testing) {
       ['n &&\n b', 'error: the text is not correct FEEL at line 1, character 3, near "&&\n b"'],
       ["n + 'a'", 'error: the text is not correct FEEL at character 5, near "\'a\'"'],
       ['1,5 * n', 'error: the text is not correct FEEL at character 2, near ",5 * n"'],
-      ['> 10', 'error: the text is not correct FEEL at character 1, near "> 10"'],
+      ['> 10', 'error: the text makes a range, and not one simple value'],
       ['price * n', 'error: "price" is not an input'], ['n m', 'error: "n m" is not an input'], ['unit-price', 'error: "unit" is not an input', 'error: "price" is not an input'],
       ['sum(for x in xs return y)', 'error: "y" is not an input'], ['(for x in xs return x)[1] + x', 'error: "x" is not an input'], ['count(xs[a > 1])', 'error: "a" is not an input'], ['item', 'error: "item" is not an input'],
       ['today()', 'error: "today()" is not possible. Use the function "generate" for it, and read its value'], ['now ( ).year', 'error: "now()" is not possible. Use the function "generate" for it, and read its value'],
       ['(function(x) external { java: { class: "c" } })(n)', 'error: an "external" function is not possible, because it is outside the file'],
-      ['totla(xs)', 'warning: "totla" is not a function of FEEL that is known here'], ['n?', 'error: "n?" is not an input'], ['? > 3', 'error: "?" is only possible in a test after "in", at character 1'],
+      ['totla(xs)', 'error: "totla" is not a function of FEEL'], ['n(1)', 'error: "n" is an input, so it cannot be used as a function'], ['{a: a}.a', 'error: "a" is not an input'], ['s.value', 'error: "s" has no part "value". Add what is meant as an input of its own'],
+      ['a < 1..2', 'error: the text is not correct FEEL at character 6, near "..2"'], ['n..m', 'error: the text is not correct FEEL at character 2, near "..m"'], ['sum(xs', 'error: the text is not complete: something is missing at the end'],
+      ...[['{a: {b: n}}...b', 12], ['n in (..5]', 7], ['n in [1..)', 10], ['s instance of range<number>', 28]].map(([t, at]) => [t, `warning: the text is not checked, because the part of FEEL at character ${at} cannot be read here`]), ['n?', 'error: "n?" is not an input'], ['? > 3', 'error: "?" is only possible in a test after "in", at character 1'],
       ['sum(xs.amount)', 'error: "xs" has no part "amount". Add what is meant as an input of its own'], ['d.hour', 'error: "d" has no part "hour"'], ['s instance of text', 'error: "text" is not a type of FEEL'],
       ['{a: n}', 'error: the text makes an object, and not one simple value'], ['([n, m])', 'error: the text makes a list, and not one simple value'], ['[1..5]', 'error: the text makes a range, and not one simple value'], ['function(x) x', 'error: the text makes a function, and not one simple value'],
     ]) assert.deepEqual(problems(text), wanted, text);
+    assert.deepEqual(readFeel(feel, 'count(xs) * count', { count: 'integer', xs: 'decimal' }).map(p => p.text), ['"count" is an input, so it cannot be used as a function. Give the input another name']);
     assert.deepEqual(['unit-price', 'date', '2nd item', 'total', 'é'].map(feelName), ['unit_price', 'date_value', '_2nd_item', 'total', '_']);
     console.log('ok  the text of expressions');
     expect('error', 'syntax', /^op_quantity: el_t_quantity: "price" is not an input/, (d, i) => { fel(i, d, 'price', { quantity }); });

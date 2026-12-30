@@ -10,6 +10,7 @@ export function feelName(name) {
   return isFeelName(plain) || !plain ? plain : `${plain}_value`;
 }
 
+// All functions of DMN 1.6, chapter 10.3.4, but "now" and "today", which BMDL does not allow.
 // "date", "time", "date and time" and both sorts of duration are words of the grammar, so they are not here.
 const FUNCTIONS = new Set([
   'number', 'string', 'context', 'range', 'not', 'is',
@@ -20,9 +21,12 @@ const FUNCTIONS = new Set([
   'day of year', 'day of week', 'month of year', 'week of year', 'get value', 'get entries', 'context put', 'context merge',
 ]);
 const TYPES = new Set(['number', 'string', 'boolean', 'date', 'time', 'date and time', 'Any', 'Null']);
-const DAY = ['year', 'month', 'day', 'weekday'], CLOCK = ['hour', 'minute', 'second', 'time offset', 'timezone'], PARTS = { date: DAY, time: CLOCK, dateTime: [...DAY, ...CLOCK] };
+/** DMN 1.6, table 66. */
+const DAY = ['year', 'month', 'day', 'weekday'], CLOCK = ['hour', 'minute', 'second', 'time offset', 'timezone'], PARTS = { date: [...DAY, 'value'], time: [...CLOCK, 'value'], dateTime: [...DAY, ...CLOCK, 'value'] };
 /** What certainly makes more than one simple value. */
-const LARGE = { Context: 'an object', List: 'a list', ForExpression: 'a list', FunctionDefinition: 'a function', Interval: 'a range' };
+const LARGE = { Context: 'an object', List: 'a list', ForExpression: 'a list', FunctionDefinition: 'a function', SimplePositiveUnaryTest: 'a range' };
+/** What is right in DMN 1.6, but not known to the parser: "a...b", a range with one end such as "(..5]", and the type "range<number>". */
+const unread = (before, after) => /^\.\.\.\s*[A-Za-z_]/.test(after) || /[([\]]\s*$/.test(before) && /^\.\.[^.)\][]+[)\][]/.test(after) || /\.\.\s*$/.test(before) && /^\s*[)\][]/.test(after) || /\brange\s*<[^<>]*>?\s*$/.test(before);
 
 /**
  * What is wrong with a text: [{ severity, text }]. "inputs" has the UDM type of each name that the text can use, such as "date", or
@@ -42,12 +46,16 @@ export function readFeel(parser, text, inputs) {
   // One mistake often makes others, so only the first one is said.
   let first;
   (function look(n, parent) {
-    const sign = n.name === 'SimplePositiveUnaryTest' && n.children[0]?.name === 'CompareOp' && parent.name !== 'PositiveUnaryTest';
+    const sign = n.name === 'SimplePositiveUnaryTest' && n.children[0]?.name === 'CompareOp' && parent.name === 'Comparison';
     if ((n.wrong || sign) && !(first?.from <= n.from)) first = n;
     n.children.forEach(c => look(c, n));
   })(root);
   if (first) {
     const rest = text.slice(first.from).trim();
+    if (unread(text.slice(0, first.from), text.slice(first.from))) {
+      tell('warning', `the text is not checked, because the part of FEEL at ${place(first.from)} cannot be read here`);
+      return found;
+    }
     tell('error', rest ? `the text is not correct FEEL at ${place(first.from)}, near "${rest.length > 20 ? `${rest.slice(0, 20)}…` : rest}"` : 'the text is not complete: something is missing at the end');
     return found;
   }
@@ -73,7 +81,8 @@ export function readFeel(parser, text, inputs) {
         const [what, ...rest] = n.children, name = what.name === 'VariableName' && named(what);
         if (!name) visit(what, scope);
         else if (name === 'now' || name === 'today') tell('error', `"${name}()" is not possible. Use the function "generate" for it, and read its value`);
-        else if (!scope.names.has(name) && !FUNCTIONS.has(name)) tell('warning', `"${name}" is not a function of FEEL that is known here`);
+        else if (!scope.names.has(name) && Object.hasOwn(inputs, name)) tell('error', `"${name}" is an input, so it cannot be used as a function${FUNCTIONS.has(name) ? '. Give the input another name' : ''}`);
+        else if (!scope.names.has(name) && !FUNCTIONS.has(name)) tell('error', `"${name}" is not a function of FEEL`);
         return each(rest, scope);
       }
       case 'FunctionDefinition':
@@ -90,8 +99,9 @@ export function readFeel(parser, text, inputs) {
         return each(n.children.filter(c => c.name !== 'InExpressions'), inner);
       }
       case 'Context': {
-        let inner = scope;
-        for (const x of under(n, 'ContextEntry')) { each(x.children.filter(c => c.name !== 'Key'), inner); inner = bind(inner, keyOf(x)); }
+        // An entry can read all others, also those after it.
+        const entries = under(n, 'ContextEntry');
+        for (const x of entries) each(x.children.filter(c => c.name !== 'Key'), bind(scope, ...entries.filter(e => e !== x).map(keyOf)));
         return;
       }
       case 'FilterExpression': visit(n.children[0], scope); return each(n.children.slice(1), bind(scope, 'item', ...keys));
@@ -114,7 +124,7 @@ export function readFeel(parser, text, inputs) {
   visit(root, { names: new Set(), test: false });
 
   let whole = root.children[0];
-  for (let inner; ['Expression', 'ParenthesizedExpression', 'SimplePositiveUnaryTest'].includes(whole?.name); whole = inner) {
+  for (let inner; ['Expression', 'ParenthesizedExpression'].includes(whole?.name); whole = inner) {
     inner = whole.children.find(c => !['(', ')', 'LineComment', 'BlockComment'].includes(c.name));
     if (!inner) break;
   }
