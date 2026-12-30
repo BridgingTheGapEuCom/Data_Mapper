@@ -1,4 +1,4 @@
-import { child, isXs, type Constraint, type Declaration, type Use, type XsdPlaces } from './xsdPlaces';
+import { child, isXs, keyAt, type Constraint, type Declaration, type Use, type XsdPlaces } from './xsdPlaces';
 import type { Usage } from './jsonReach';
 
 // What a change of one part of an XSD does to the others: everything that uses it, over all steps, the messages that can
@@ -9,6 +9,7 @@ export interface XsdUse { name: string; file: string; line: number; /** What it 
 export interface XsdRule { name: string; what: string; file: string; line: number; text: string; /** Only one of both sides that it compares gets the change. */ apart?: true }
 export interface XsdReach {
   /** What changes. */ part: { name: string; file: string; line: number };
+  /** The file has no namespace of its own, and counts for each of these. */ counts?: string[];
   /** Every element, attribute, type and group that gets it. The ones that name it come first. */ uses: XsdUse[];
   /** Types that are made from it, by an extension or a restriction. */ derived: XsdUse[];
   /** What a message can start with. */ roots: { name: string; file: string; line: number; shown: boolean }[]; /** The same, but only for messages that name a type with "xsi:type". */ perhaps: { name: string; file: string; line: number; shown: boolean }[];
@@ -67,14 +68,14 @@ export function usesFrom(p: XsdPlaces, start: Declaration): { use: Use; over?: D
 
 /** If the import shows a use. A group, or a type that others are made from, has no place of its own in UDM: then its own uses say it. */
 export function isShown(p: XsdPlaces, u: Use, shown: Set<string>): boolean {
-  if (shown.has(u.pointer)) return true;
-  for (let x: Declaration | undefined = u.from; x; x = x.in) if (shown.has(x.pointer)) return true;
+  if (shown.has(keyAt(u))) return true;
+  for (let x: Declaration | undefined = u.from; x; x = x.in) if (shown.has(keyAt(x))) return true;
   const top = topOf(u.from);
   return top.what !== 'element' && top.what !== 'attribute' && p.usesOf(top).some(v => v.how !== 'refers');
 }
 
 const RULES: Partial<Record<Declaration['what'], string>> = { key: 'key', keyref: 'reference to a key', unique: 'rule that a value is there only once' };
-export const ruleName = (c: Constraint) => `the rule "${c.rule.name?.local ?? ''}" (${c.rule.what}, line ${line(c.rule)})`;
+export const ruleName = (p: XsdPlaces, c: Constraint) => `the rule "${c.rule.name?.local ?? ''}" (${c.rule.what}, ${p.lineOf(c.rule)})`;
 export interface Effect { name?: string; optional?: boolean; /** It can be there more often. */ more?: boolean; value?: boolean }
 /** The rules that have to do with some declarations: in one of their paths, or by the value that they compare. */
 export function rulesOf(p: XsdPlaces, all: Declaration[], e: Effect): XsdRule[] {
@@ -89,22 +90,30 @@ export function rulesOf(p: XsdPlaces, all: Declaration[], e: Effect): XsdRule[] 
       say('It compares this value');
       // The other side can keep its limits. Then some values fit only one of both.
       const pairs = s.rule.refers?.to ? p.constraints.filter(c => c.rule === s.rule.refers!.to) : p.constraints.filter(c => c.refers?.to === s.rule.rule);
-      for (const c of pairs) for (const o of new Set((c.fields[inField] ?? []).flatMap(f => f.steps.at(-1)?.leads ?? []))) if (!all.includes(o)) apart.add(s.rule) && say(`It is compared with the ${title(o)} (line ${line(o)}), which stays as it is. Values that only one of both allows can never be the same`);
+      for (const c of pairs) for (const o of new Set((c.fields[inField] ?? []).flatMap(f => f.steps.at(-1)?.leads ?? []))) if (!all.includes(o)) apart.add(s.rule) && say(`It is compared with the ${title(o)} (${p.lineOf(o)}), which stays as it is. Values that only one of both allows can never be the same`);
     }
   }
   return [...out].filter(([, t]) => t.length).map(([c, t]) => ({ name: c.rule.name?.local ?? '', what: RULES[c.rule.what] ?? c.rule.what, file: c.rule.file, line: line(c.rule), text: t.join('. '), ...apart.has(c) && { apart: true as const } }));
 }
 
-export function reachOf(p: XsdPlaces, d: Declaration | undefined, around: Declaration, shown: Set<string>, effect: Effect): { reach: XsdReach; usages: Usage[]; /** Each part around it that has a name is used so many times by others. */ direct: { of: Declaration; uses: Use[] }[] } {
+interface Reached { reach: XsdReach; usages: Usage[]; /** Each part around it that has a name is used so many times by others. */ direct: { of: Declaration; uses: Use[] }[] }
+/** A file without a namespace has everything once for each namespace that it counts for. It is one place, so all of them get the change. */
+export function reachOf(p: XsdPlaces, d: Declaration | undefined, around: Declaration, shown: Set<string>, effect: Effect): Reached {
+  const forms = p.forms(d ?? around), all = forms.map(f => d ? one(p, f, f.in ?? f, shown, effect) : one(p, undefined, f, shown, effect));
+  if (all.length === 1) return all[0];
+  const each = <T>(get: (r: Reached) => T[]): T[] => [...new Map(all.flatMap(get).map(x => [JSON.stringify(x), x])).values()], [{ reach }] = all;
+  return { usages: each(r => r.usages), direct: all.flatMap(r => r.direct), reach: { ...reach, uses: each(r => r.reach.uses), derived: each(r => r.reach.derived), roots: each(r => r.reach.roots), perhaps: each(r => r.reach.perhaps), rules: each(r => r.reach.rules), counts: forms.map(f => f.source.uri) } };
+}
+function one(p: XsdPlaces, d: Declaration | undefined, around: Declaration, shown: Set<string>, effect: Effect): Reached {
   const start = d ?? around, all = usesFrom(p, start), { roots, perhaps } = p.affected(start), users = d && effect.value ? valueUsers(p, d) : [];
-  const at = (x: Declaration) => ({ name: x.name!.local, file: x.file, line: line(x), shown: shown.has(x.pointer) }), called = (u: Use) => u.how === 'ref' || u.how === 'substitutes' ? u.how === 'ref' && isXs(u.node, 'group', 'attributeGroup') ? title(u.from) : `${WORDS[u.node.local as Declaration['what']] ?? u.node.local} "${u.to!.name!.local}" in ${title(u.from)}` : title(u.from);
+  const at = (x: Declaration) => ({ name: x.name!.local, file: x.file, line: line(x), shown: shown.has(keyAt(x)) }), called = (u: Use) => u.how === 'ref' || u.how === 'substitutes' ? u.how === 'ref' && isXs(u.node, 'group', 'attributeGroup') ? title(u.from) : `${WORDS[u.node.local as Declaration['what']] ?? u.node.local} "${u.to!.name!.local}" in ${title(u.from)}` : title(u.from);
   const uses = all.map(({ use, over }): XsdUse => ({ name: called(use), file: use.file, line: line(use), how: use.how === 'ref' && isXs(use.node, 'group', 'attributeGroup') ? 'has the group' : HOW[use.how], ...over && { over: title(over) }, shown: isShown(p, use, shown) }));
   const usages = all.flatMap(({ use, over }): Usage[] => {
     const text = use.how === 'item' || use.how === 'member', seen = isShown(p, use, shown);
     return seen && !text ? [] : [{ file: use.file, pointer: use.pointer, line: line(use), name: called(use), why: seen ? 'text' : 'apart', ...over && { over: title(over) } }];
   });
   // A global element is what a message can start with, also if nothing refers to it.
-  if (d?.global && d.what === 'element' && !shown.has(d.pointer)) usages.push({ file: d.file, pointer: d.pointer, line: line(d), name: `messages that start with "${d.name!.local}"`, why: 'apart' });
+  if (d?.global && d.what === 'element' && !shown.has(keyAt(d))) usages.push({ file: d.file, pointer: d.pointer, line: line(d), name: `messages that start with "${d.name!.local}"`, why: 'apart' });
   // Its uses are what tells who has it. Without one, only the part itself is left.
   const direct: { of: Declaration; uses: Use[] }[] = [], seen = new Set<Declaration>(), open: Declaration[] = [start];
   for (let x = open.pop(); x; x = open.pop()) for (let y: Declaration | undefined = x; y && !seen.has(y); y = y.in) {

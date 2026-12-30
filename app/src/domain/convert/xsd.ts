@@ -34,6 +34,8 @@ export class Schema {
   private readonly all = new Map<string, Component[]>();
   /** Why something can be missing. */
   readonly missing: { uri: string; text: string; /** What leads there. */ file: string; pointer: string }[] = [];
+  /** Which file includes or imports which other one. */
+  readonly edges: { from: string; to: string; import: boolean }[] = [];
   constructor(private readonly sources: Sources, private readonly report?: Report) {
     const root = sources.placed.get(sources.main)!.parsed.value as Node;
     this.visit(sources.main, root.attrs.targetNamespace ?? '');
@@ -55,6 +57,7 @@ export class Schema {
       try {
         const t = this.sources.target(place, n.pointer, to), own = (t.value as Node).attrs.targetNamespace;
         if (own !== undefined ? own !== wanted : n.local === 'import' && wanted) { block('other-namespace', `"${to}" describes the namespace "${own ?? ''}", not "${wanted}"`); continue; }
+        this.edges.push({ from: place, to: t.place, import: n.local === 'import' });
         this.visit(t.place, own ?? wanted);
       } catch (e) { if (!(e instanceof Blocked)) throw e; this.missing.push({ uri: wanted, text: e.message, file: place, pointer: n.pointer }); }
     }

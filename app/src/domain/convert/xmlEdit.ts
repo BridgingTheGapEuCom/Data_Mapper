@@ -1,7 +1,7 @@
 import { Blocked } from './report';
 import type { Edit } from './textEdits';
 import type { Node, Range } from './xml';
-import type { XmlText } from './xmlText';
+import { XmlText } from './xmlText';
 
 // Several changes of one XML file, collected by the elements that they belong to. They are written as small edits of the
 // text. Then the new file is read, and compared with the old one element by element: only what was collected is different.
@@ -9,6 +9,16 @@ import type { XmlText } from './xmlText';
 /** A new element. Its namespace and its prefix are the ones of the element around it. */
 export interface Fresh { local: string; attrs?: Record<string, string>; text?: string; nodes?: Fresh[] }
 interface Work { /** Nothing: the attribute goes. */ attrs: Map<string, string | undefined>; words: { key: string; at: Range; name: string }[]; local?: string; text?: string; fresh: { at: number; node: Fresh }[]; gone?: true }
+
+/** The changes of several files. A file is only read when something in it is looked at. */
+export class XmlEdits {
+  private readonly all = new Map<string, XmlEdit>();
+  constructor(private readonly bytes: (file: string) => Uint8Array) {}
+  of(file: string): XmlEdit { let e = this.all.get(file); if (!e) this.all.set(file, e = new XmlEdit(new XmlText(this.bytes(file)))); return e; }
+  node({ file, pointer }: { file: string; pointer: string }): Node | undefined { return this.of(file).node(pointer); }
+  /** The files with a change. */
+  get changed(): [file: string, edit: XmlEdit][] { return [...this.all].filter(([, e]) => e.size); }
+}
 
 const parentOf = (pointer: string) => pointer.slice(0, pointer.lastIndexOf('/nodes/')), indexOf = (pointer: string) => Number(pointer.slice(pointer.lastIndexOf('/') + 1));
 

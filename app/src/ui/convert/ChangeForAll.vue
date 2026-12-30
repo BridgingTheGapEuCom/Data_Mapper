@@ -85,6 +85,7 @@ const mark = (x: Effect) => x.yours ? ' (already there, since your change)' : ''
       <p v-if="undecided" class="muted">Which lines change is shown when you have decided about each type of the content.</p>
       <template v-else-if="now"><div v-for="(h, n) in now.pieces" :key="n" class="lines" tabindex="0" role="group" :aria-label="`${h.path}, line ${h.line}`"><p class="muted">{{ h.path }}, line {{ h.line }}</p><p v-for="(x, m) in h.old" :key="`o${m}`" class="old"><span class="hidden">Before: </span><span aria-hidden="true">− </span>{{ x }}</p><p v-for="(x, m) in h.now" :key="`n${m}`"><span class="hidden">Now: </span><span aria-hidden="true">+ </span>{{ x }}</p></div>
       <p v-if="now.more" class="muted">and {{ now.more.toLocaleString('en') }} more places</p>
+      <p v-if="files.length > 1">{{ count(now.files.length, 'file changes', 'files change') }}: {{ now.files.join(', ') }}.{{ files.length > now.files.length ? ' All others stay as they are, byte for byte.' : '' }}</p>
       <p v-for="n in now.notes" :key="n" class="muted">{{ n }}<template v-if="!/[.…]$/.test(n)">.</template></p></template>
     </section>
     <section :aria-labelledby="`${id}-schema`">
@@ -131,7 +132,7 @@ const mark = (x: Effect) => x.yours ? ' (already there, since your change)' : ''
     </section>
     <section v-if="xsd.length" :aria-labelledby="`${id}-xsd`">
       <h3 :id="`${id}-xsd`">What gets the change in the original</h3>
-      <XsdImpact v-for="(x, i) in xsd" :key="i" :reach="x" @show="show" />
+      <XsdImpact v-for="(x, i) in xsd" :key="i" :reach="x" :several="files.length > 1" @show="show" />
       <p>Not known: other files that use this original, messages that name a type with "xsi:type", and programs that read or write these messages. If they still fit is not certain.</p>
       <label class="sure"><input v-model="known" type="checkbox" :disabled="!now" /> I have seen what gets this change in the original, and that there can be more</label>
       <label v-if="rules" class="sure"><input v-model="ruled" type="checkbox" :disabled="!now" /> I have seen what this means for {{ count(rules, 'rule that compares values', 'rules that compare values') }}</label>

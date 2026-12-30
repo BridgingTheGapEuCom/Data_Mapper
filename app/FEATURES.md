@@ -461,7 +461,7 @@ This is an editor for the schemas in an OpenAPI file, not for the whole file. Pa
 
 #### Changes in an XSD
 
-Changes are written into an XSD that has one file. The layout, the comments, the prefixes and the encoding stay.
+Changes are written into an XSD, in one or several files. The layout, the comments, the prefixes and the encoding of each file stay.
 
 - **Can be written:** descriptions; the name of a field; required or optional; one value or a list, and the number of entries; null; a simple type; limits, patterns and allowed values; defaults.
 - **Shared parts** (types, groups, base types, global elements and attributes) change for everything that uses them, and only after you have confirmed it. The page shows every use with its line, also the ones that were not imported, the types made from it, the kinds of messages, the rules that compare its values, and the mappings and integrations. It also says what nobody can know, such as other files that use this original.
@@ -472,7 +472,8 @@ Changes are written into an XSD that has one file. The layout, the comments, the
 - A default is only written if it is certain that it fits the type and its limits.
 - If the original takes any name in a place, messages with the old name can still fit after a new name. The report says so.
 - If a file is missing that could use the place, only descriptions can change.
-- **Not possible yet:** several files, new and removed fields. Choices, the order of elements, restrictions, elements that take the place of others, and namespaces are only for reading.
+- **Several files:** each change goes into the file that says it, and a new name goes into the references and keys of all files. The page names each file that would change before you confirm it. All others stay byte for byte. A file without a namespace that others include counts for each of their namespaces. This is asked, and the page names them. A type can only be used in a file that includes or imports it already.
+- **Not possible yet:** new and removed fields. Choices, the order of elements, restrictions, elements that take the place of others, and namespaces are only for reading.
 
 **What cannot be written into an original JSON Schema**
 
@@ -552,6 +553,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** functions of your own, and tests in words that collect a value from each item of a list. They are shown and kept, but have to be changed in the file. The type of the result of a calculation is not checked.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original XSD with several files, new and removed fields there, changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
+- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), new and removed fields in an original XSD, changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

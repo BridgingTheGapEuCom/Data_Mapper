@@ -45,6 +45,10 @@ export interface Affected {
   unclear: Unclear[];
 }
 
+/** A place as one text. The pointers of XML have no "#", and the name of a file can. */
+export const keyAt = (p: Place) => `${p.file}#${p.pointer}`;
+export const placeAt = (key: string): Place => { const i = key.lastIndexOf('#'); return { file: key.slice(0, i), pointer: key.slice(i + 1) }; };
+
 export const isXs = (n: Node, ...names: string[]) => n.uri === XSD && (!names.length || names.includes(n.local));
 export const child = (n: Node, ...names: string[]) => n.nodes.find(x => isXs(x, ...names));
 const DECLARES = new Set<string>(['element', 'attribute', 'complexType', 'simpleType', 'group', 'attributeGroup', 'notation', 'key', 'keyref', 'unique']);
@@ -179,6 +183,10 @@ export class XsdPlaces {
 
   /** What is declared at a place, once for each namespace that the file counts for. */
   at({ file, pointer }: Place): Declaration[] { return this.byPlace.get(`${file}#${pointer}`) ?? []; }
+  /** The same thing, once for each namespace that its file counts for. Nearly always it is alone. */
+  forms(d: Declaration): Declaration[] { return this.byPlace.get(keyAt(d)) ?? [d]; }
+  /** Such as "line 7", with the file if there are several. */
+  lineOf(p: { file: string; node: Node }): string { return this.schema.files.some(f => f.place !== p.file) ? `line ${p.node.line} of ${p.file}` : `line ${p.node.line}`; }
   usesOf(d: Declaration): Use[] { return this.usesTo.get(d) ?? []; }
   /** The names that are written at an element of a file. */
   used(n: Node, f: File, how?: How) { return this.usesAt.get(f)!.get(n)?.filter(u => !how || u.how === how) ?? []; }
@@ -415,16 +423,15 @@ export class XsdPlaces {
 
 /** Where something is afterwards. Without a change of the order or the number of elements, it is the same place. */
 export type Moved = (p: Place) => Place;
-const key = (p: Place) => `${p.file}#${p.pointer}`;
 
 /** References that lead to something else than before, or nowhere. A name that is right can still mean the wrong thing. */
 export function referencesChanged(before: XsdPlaces, after: XsdPlaces, moved: Moved = p => p): { was: Use; now?: Use }[] {
-  const at = (u: Use, p: Place) => `${key(p)} ${u.attribute} ${u.index} {${u.from.source.uri}}`, means = (u: Use, m: Moved) => u.to ? `${key(m(u.to))} {${u.to.source.uri}}` : `${u.state} {${u.name?.uri}}${u.name?.local}`, now = new Map(after.uses.map(u => [at(u, u), u]));
+  const at = (u: Use, p: Place) => `${keyAt(p)} ${u.attribute} ${u.index} {${u.from.source.uri}}`, means = (u: Use, m: Moved) => u.to ? `${keyAt(m(u.to))} {${u.to.source.uri}}` : `${u.state} {${u.name?.uri}}${u.name?.local}`, now = new Map(after.uses.map(u => [at(u, u), u]));
   return before.uses.flatMap(was => { const n = now.get(at(was, moved(was))); return n && means(was, moved) === means(n, p => p) ? [] : [{ was, ...n && { now: n } }]; });
 }
 /** Rules whose paths do not find the same elements and attributes any more. A validator accepts such a file, and the rule has no effect. */
 export function rulesChanged(before: XsdPlaces, after: XsdPlaces, moved: Moved = p => p): { was: Constraint; now?: Constraint; /** The path that is different. */ path?: Path }[] {
-  const id = (c: Constraint, m: Moved) => `${key(m(c.rule))} {${c.rule.source.uri}}`, ends = (p: Path | undefined, m: Moved) => p && JSON.stringify([p.open, p.steps.map(s => [s.leads, s.perhaps].map(l => l.map(d => `${key(m(d))} {${d.source.uri}}`).sort())), p.unclear.length]);
+  const id = (c: Constraint, m: Moved) => `${keyAt(m(c.rule))} {${c.rule.source.uri}}`, ends = (p: Path | undefined, m: Moved) => p && JSON.stringify([p.open, p.steps.map(s => [s.leads, s.perhaps].map(l => l.map(d => `${keyAt(m(d))} {${d.source.uri}}`).sort())), p.unclear.length]);
   const now = new Map(after.constraints.map(c => [id(c, p => p), c]));
   return before.constraints.flatMap(was => {
     const n = now.get(id(was, moved)), a = [was.selector, ...was.fields], b = n ? [n.selector, ...n.fields] : [];

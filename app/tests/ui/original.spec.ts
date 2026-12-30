@@ -682,6 +682,68 @@ test('an XSD: a field of a shared type changes for all uses only after everythin
   expect((await saved(page)).bytes.toString()).toBe(want);
 });
 
+const FILES: Record<string, string> = {
+  'ship.xsd': `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="urn:s" xmlns:o="urn:o" targetNamespace="urn:s" elementFormDefault="qualified">
+  <xs:include schemaLocation="place.xsd"/>
+  <xs:import namespace="urn:o" schemaLocation="old.xsd"/>
+  <xs:element name="ship">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="to" type="s:Place" maxOccurs="9"/>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:key name="byTown">
+      <xs:selector xpath="s:to"/>
+      <xs:field xpath="s:town"/>
+    </xs:key>
+  </xs:element>
+</xs:schema>
+`,
+  'place.xsd': `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" elementFormDefault="qualified">
+  <xs:complexType name="Place">
+    <xs:sequence>
+      <xs:element name="town" type="xs:string"/>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>
+`.replaceAll('\n', '\r\n'),
+  'old.xsd': `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:o="urn:o" targetNamespace="urn:o" elementFormDefault="qualified">
+  <xs:include schemaLocation="place.xsd"/>
+  <xs:element name="old" type="o:Place"/>
+</xs:schema>
+`,
+};
+test('an XSD in several files: each file that would change is named before it is confirmed, with the keyboard, and all others come back as they are', async ({ page }) => {
+  await open(page);
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  await choose(page, 'Choose files', Object.entries(FILES).map(([name, text]) => ({ name, mimeType: 'application/xml', buffer: Buffer.from(text) })));
+  await page.getByLabel('Main file').selectOption('ship.xsd');
+  await form(page).getByRole('checkbox', { name: /^I have seen/ }).check();
+  await form(page).getByRole('button', { name: 'Import', exact: true }).click();
+  await page.getByRole('button', { name: /^Save \d+ files$/ }).click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  await page.getByText('Definitions', { exact: true }).first().click();
+  await page.getByRole('treeitem', { name: /^Place\b/ }).first().press('ArrowRight');
+  await rename(page, 'town', 'city');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).press('Enter');
+  const report = form(page).getByRole('region', { name: 'Report' }), would = report.getByRole('region', { name: 'What this means: change for all uses' });
+  await expect(report).toContainText('Its file has no namespace, and counts for 2 of them');
+  await expect(save(page)).toBeDisabled();
+  await report.getByRole('button', { name: 'Look at what it affects and confirm…' }).press('Enter');
+  await expect(would).toContainText('2 files change: ship.xsd, place.xsd. All others stay as they are, byte for byte.');
+  await expect(would).toContainText('urn:s'); await expect(would).toContainText('urn:o');
+  await expect(would.getByRole('list', { name: 'Uses of element "town" in type "Place"' }).getByRole('listitem')).toContainText([/ship\.xsd/, /old\.xsd/]);
+  if (process.env.SHOT) { await page.setViewportSize({ width: 1500, height: 1700 }); await would.screenshot({ path: process.env.SHOT }); }
+  for (const colorScheme of ['light', 'dark'] as const) { await page.emulateMedia({ colorScheme }); expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]); }
+  for (const box of await would.getByRole('checkbox').all()) await box.press('Space');
+  await would.getByRole('button', { name: 'Apply' }).press('Enter');
+  await expect(save(page)).toBeEnabled();
+  const file = await saved(page);
+  expect(file.name).toBe('ship-0.1.zip');
+  expect(unpacked(file.at)).toEqual({ ...FILES, 'ship.xsd': FILES['ship.xsd'].replace('xpath="s:town"', 'xpath="s:city"'), 'place.xsd': FILES['place.xsd'].replace('name="town"', 'name="city"') });
+});
+
 test('an XSD: a shared limit that a key compares needs both confirmations, and a reference can get a part of its own', async ({ page }) => {
   await simple(page, { name: 'ship.xsd', mimeType: 'application/xml', buffer: Buffer.from(PARTS) }, true);
   await page.getByText('Definitions', { exact: true }).first().click();

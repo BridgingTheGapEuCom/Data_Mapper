@@ -150,10 +150,6 @@ describe('what is refused, and why', () => {
     const a = await run(xt(`<xs:element name="r" type="T"/><xs:element name="s" type="T"/><xs:complexType name="T">${seq(el('x'))}</xs:complexType>`), u => { u.field('T/x').name = 'y'; }, { chosen: ['element r'] }); expect(reasons(a)).toContain('used in 2 places');
     const b = await run(xt(`<xs:element name="s" type="T"/><xs:complexType name="T">${seq(el('x'))}</xs:complexType>`), u => { u.field('T/x').name = 'y'; }, { chosen: ['type T'] }); expect(reasons(b)).toContain('A use of it is not in this schema (line 1)');
   });
-  test('several files are a later step, also for a description', async () => {
-    const i = (await imported([{ path: 'a.xsd', bytes: bytes(xt(`<xs:include schemaLocation="b.xsd"/><xs:element name="r"><xs:complexType>${seq(el('a', 'B'))}</xs:complexType></xs:element>`)) }, { path: 'b.xsd', bytes: bytes(xt('<xs:simpleType name="B"><xs:restriction base="xs:string"/></xs:simpleType>')) }]))!;
-    const { answer: a } = await update(i, u => { u.field('r/a').description = 'x'; }); expect(a.files).toBeUndefined(); expect(reasons(a)).toContain('Writing into an XSD with several files is a later step');
-  });
   test('a file is missing: a description can be written, and nothing else. The one for "xml:" is no problem', async () => {
     const of = (ns: string) => xt(`<xs:import namespace="${ns}" schemaLocation="there.xsd"/><xs:element name="r"><xs:complexType>${seq(el('a'))}</xs:complexType></xs:element>`), gone = of('urn:other');
     expect(reasons(await run(gone, u => { u.field('r/a').description = 'x'; }))).toBe(''); expect(reasons(await run(gone, u => { u.field('r/a').required = false; }))).toContain('A part of the schema is missing ("urn:other")');

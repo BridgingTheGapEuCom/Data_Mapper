@@ -1,6 +1,6 @@
 # Phase E: changes in the original of an XSD
 
-**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is complete, see [section 18](#18-what-e3-has-shown). E4 is next. E5 and E6 are not started.
+**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is complete, see [section 18](#18-what-e3-has-shown). E4 is complete, see [section 19](#19-what-e4-has-shown). E5 and E6 are not started.
 
 Today, an XSD can be imported, and its original can be exported again if nothing was changed. A change in UDM cannot be written into it. Phase E adds this, in the way it works for JSON Schema and OpenAPI.
 
@@ -21,6 +21,8 @@ Today, an XSD can be imported, and its original can be exported again if nothing
 15. [What phase E does not do](#15-what-phase-e-does-not-do)
 16. [What E1 has shown](#16-what-e1-has-shown)
 17. [What E2 has shown](#17-what-e2-has-shown)
+18. [What E3 has shown](#18-what-e3-has-shown)
+19. [What E4 has shown](#19-what-e4-has-shown)
 
 ## 1. The proposal in short
 
@@ -668,3 +670,82 @@ Up to 20 fields and 10 definitions of each schema were changed. This is another 
 - E4: a missing file blocks 283 of the trial edits, because it could use everything.
 - E5: a new field in a shared type, a group or a base type will need the same list and the same questions.
 - A copy of a complex type for one use needs new IDs, and a decision about the mappings that use it.
+
+## 19. What E4 has shown
+
+### What is built
+
+| File in `src/domain/convert` | What it does |
+| --- | --- |
+| `xmlEdit.ts` | The changes of several files at once, each in its own text and encoding |
+| `xsdUpdate.ts`, `xsdResult.ts` | Every place has its file. All checks of E2 and E3 run for each file that changes |
+| `xsdPlaces.ts`, `xsdReach.ts` | The same place once for each namespace that its file counts for |
+| `XsdImpact.vue`, `ChangeForAll.vue` | Name each file that would change, and each namespace |
+
+### What works now
+
+| Topic | |
+| --- | --- |
+| Everything of E2 and E3, with `xs:include` and `xs:import` | The change goes into the file that says it |
+| A new name | It is written into the references and the paths of keys in all files, with the prefix that each file uses |
+| A file without a namespace that others include | It is asked. The page names each namespace, and all of them get the change |
+| `.zip` | All files with their folders. Only the named ones are different |
+| Several schemas from the same files | A conflict is found also in an included file |
+
+The page says before the confirmation: "2 files change: ship.xsd, place.xsd. All others stay as they are, byte for byte."
+
+### What is refused in several files
+
+| Case | Why |
+| --- | --- |
+| A type of a file that this file neither includes nor imports, or without a prefix | A new `xs:include`, `xs:import` or prefix is not written |
+| A name that means something else in each namespace of a file | One text cannot say both |
+| A new name for a type that UDM has once for each namespace | Both would get the same name, and in UDM only one can have it |
+| A copy for one use, if the global part has another namespace than the file of the use | A part of its own could not have that namespace |
+| A new limit for a global element with a built-in type, if the element itself was not imported | A new import would make a new definition from it. This is the same in one file |
+
+### A gap of E2 that is closed
+
+A type can say with `final` that no other type is made from it. A new limit for one field did that anyway, and the result was no valid XSD. Java and `xmllint` found it in a real schema. It is refused now.
+
+### The real files
+
+The files of E1 to E3 are not there any more. These were collected again from programs that are installed on this computer, so the numbers cannot be compared one by one. Up to 8 fields and some definitions of each schema were changed.
+
+| | |
+| --- | --- |
+| Schemas | 180, of which 110 have several files |
+| Exported without a change | All 180, byte for byte |
+| Trial edits in several files | 1,588. Another 4,611 were left out because of the time |
+| Written | **1,096 (69%)**, at least one in each of the 110 schemas. 437 of them only after a confirmation |
+| Refused | 492: 449 not possible, 43 in conflict with a rule |
+| Asked, and then refused | None |
+| Changed in another file than the main one | 589 |
+| Changed in two files | 17 |
+| A file changed that was not named | None |
+| Java and `xmllint` on the 1,096 results | No schema became invalid. Where one of them refused the original already, its messages are the same |
+| The slowest edit | 10 seconds. It can be stopped |
+
+**Schemas with one file:** 2,869 trial edits were made with the last version and with this one. No result is different, byte for byte.
+
+### Tests
+
+| | |
+| --- | --- |
+| Random schemas in one file and in three that include each other in a circle | 1,600 schemas, 5,559 written changes. The same is written, asked and refused. 65 schemas were left out, see below |
+| Messages before and after, by Java and `xmllint` | Over an import, with a key in another file, and with a file that counts for two namespaces |
+| 15 faults on purpose in the new code | The tests find 14. The other one takes away a check that only makes sure of something: no input was found where it matters |
+
+### What this does not prove
+
+- None of the real schemas had a written change in a file that counts for several namespaces. Only the tests show this case.
+- Messages of the real schemas with several files were not compared with UDM. For E3 this was done with one file.
+
+### What was seen on the way
+
+If a field is there twice, and its two references are in different files, the import takes them as two descriptions. The field then gets the values of its type, and not the name of the type. This was so before E4. To change it, existing imports would be read in another way, so it stays. The 65 random schemas that were left out have this.
+
+### What it means for E5
+
+- A new field goes into one file, and its type has to be known there. The rule for references is there already.
+- If E5 should use types of files that are not included yet, it needs a decision: may the application write an `xs:include` or `xs:import`?
