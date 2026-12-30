@@ -39,7 +39,7 @@ test('what is collected leads to its field, follows a new name, and is not lost 
   const p = changed(b => { b.bmdlVersion = '0.2'; const m = b.mappings.find(m => m.id === ID)!; m.operations.push({ id: 'op_total', transform: { instruction: 'Add them', inputs: { all: { ...collected, from: INPUT!, collect: { from: 'line', path: ['x'] } }, more: { from: INPUT!, path: ['a'], as: 'one', collect: { from: INPUT!, path: ['b'] } } }, target: ['el_new'] } }); }), { mapping, doc } = of(p);
   const total = mappingRelations(mapping, doc.mappings).find(r => r.operations.at(-1) === 'op_total')!;
   expect(total.sources.map(s => s.key)).toEqual([`input:${INPUT}/el_shop_lines/x`, `input:${INPUT}/b`]);
-  expect(calculationDraft(mapping.operations.at(-1)!.transform!, [])).toBeUndefined();
+  expect(calculationDraft(mapping.operations.at(-1)!.transform!, [])!.about!.map(a => a.value)).toEqual(Object.values(mapping.operations.at(-1)!.transform!.inputs!));
   const r = renameInput(p.project, PATH, ID, INPUT!, 'renamed');
   if ('refused' in r) throw new Error(r.refused);
   const now = [r.edit, ...r.edit.also ?? []].find(f => f.path === PATH)!.text as string, op = (JSON.parse(now) as BmdlDocument).mappings.find(m => m.id === ID)!.operations.at(-1)!;

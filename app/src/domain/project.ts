@@ -1,4 +1,5 @@
 import { check, newerThan01, objectOf, open, partsOf, unknownIn, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { parser } from 'lezer-feel';
 import { readable } from './convert/bytes';
 import type { BmdlDocument, Definition, Element, FileRef, IntegrationDocument, Mapping, ObjectType, Type, UdmDocument } from './formats';
 
@@ -116,7 +117,7 @@ export function openProject(list: ProjectFile[]): Project {
       folders.get(parent)!.set(name, i < steps.length - 1);
     });
   }
-  const source: Source = { parse, exists: f => files.has(f), list: f => [...folders.get(f) ?? []].map(([name, folder]) => ({ name, folder })) };
+  const source: Source = { feel: parser, parse, exists: f => files.has(f), list: f => [...folders.get(f) ?? []].map(([name, folder]) => ({ name, folder })) };
   // The original of a schema is not an example of a message.
   const originals = new Set(schemas.flatMap(s => [...originalsOf(s), ...linksOf(s) ?? []]));
   const payloads = paths.filter(p => /\.(json|xml)$/i.test(p) && !/\.(udm|bmdl)\.json$/.test(p) && fileName(p) !== 'integration.json' && !originals.has(p));
@@ -175,7 +176,7 @@ function sourceFor(project: Project, unit: Unit): Source {
   const { source } = project, beside = join(unit.folder, 'integration.json');
   if (unit.integration || !source.exists(beside)) return source;
   const own = new Set(unit.mappingFiles.map(f => fileName(f.path)));
-  return { parse: f => source.parse(f), exists: f => f !== beside && source.exists(f), list: f => f === unit.folder ? source.list(f).filter(x => x.name !== 'integration.json' && (!x.name.endsWith('.bmdl.json') || own.has(x.name))) : source.list(f) };
+  return { feel: source.feel, parse: f => source.parse(f), exists: f => f !== beside && source.exists(f), list: f => f === unit.folder ? source.list(f).filter(x => x.name !== 'integration.json' && (!x.name.endsWith('.bmdl.json') || own.has(x.name))) : source.list(f) };
 }
 
 export function checkUnit(project: Project, unit: Unit): Findings {

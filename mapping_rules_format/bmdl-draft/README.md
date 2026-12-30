@@ -12,6 +12,7 @@
 | [customer-integration/](./customer-integration/) | Fifth example: a JMS message passed on over REST to a database table |
 | [check.mjs](./check.mjs) | Checks a mapping against the rules below. It never runs the mapping. `node check.mjs [folder]` reports on one example; `node check.mjs --test` checks all five and confirms that each rule is reported. |
 | [check-core.mjs](./check-core.mjs) | The rules themselves, without file access. The command above and the [GUI](../../app/README.md) share them. |
+| [feel.mjs](./feel.mjs) | Reads the text of an expression, with a FEEL parser that is given to it |
 
 ## How to read it
 
@@ -268,9 +269,9 @@ These would sit in the same place as `function` or `literal`:
     "target": ["el_t_vat_number"] } }
 ```
 
-An expression is written in FEEL and gives one simple value. It needs `bmdlVersion` 0.2. The [RFC](../RFC_UDM_BMDL.md) describes it, and also how `collect` reads one value from each item of a list. The checker does not read the text of an expression yet, and says so.
+An expression is written in FEEL and gives one simple value. It needs `bmdlVersion` 0.2. The [RFC](../RFC_UDM_BMDL.md) describes it, and also how `collect` reads one value from each item of a list. The checker reads the text: mistakes in the syntax and names that are not inputs are errors. An input that the text does not use is information. Nothing is calculated. This needs the packages of the application (`npm install` in `app`). Without them, the checker says that the text is not checked.
 
-Because inputs are declared outside the text, dependencies stay visible even when the text is not understood. `check.mjs` reports their result type as "not checked", or as "described, not verifiable" when they fill a whole object or list; see [Progress](#progress).
+Because inputs are declared outside the text, dependencies stay visible also for a rule in words. `check.mjs` reports their result type as "not checked", or as "described, not verifiable" when they fill a whole object or list; see [Progress](#progress).
 
 ## Element roles
 

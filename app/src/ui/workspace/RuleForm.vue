@@ -21,7 +21,7 @@ const d = reactive<Draft>(structuredClone(at.draft));
 const text = (o: Operand) => operandText(o, at.names);
 onMounted(() => (at.value ? root.value!.querySelector<HTMLElement>('.name')! : first.value!).focus());
 
-const kinds: Record<RuleKind, string> = { copy: 'A copy of a field', fields: 'Copies of several fields', use: 'Another mapping', value: 'A fixed value', function: 'A function', words: 'In words', loop: 'A loop over a list', omit: 'Left out on purpose' };
+const kinds: Record<RuleKind, string> = { copy: 'A copy of a field', fields: 'Copies of several fields', use: 'Another mapping', value: 'A fixed value', function: 'A function', expression: 'A calculation (FEEL)', words: 'In words', loop: 'A loop over a list', omit: 'Left out on purpose' };
 const offered = computed(() => (Object.keys(kinds) as RuleKind[]).filter(k => at.value ? !['copy', 'fields', 'use', 'loop', 'omit'].includes(k) : at.several ? k === 'fields' || k === 'use' && at.reusable.length > 0 : !['fields', 'use'].includes(at.draft.kind) && ['fields', 'use'].includes(k) ? !at.operation && at.field.object && !at.field.list : k === at.draft.kind || at.draft.kind !== 'loop' && (k !== 'loop' || !at.operation && at.field.list && at.field.object) && (k !== 'omit' || !at.operation) && (k !== 'value' || !(at.field.list || at.field.object))));
 const titles: Record<string, string> = { find: 'Find one item of a list (find)', filter: 'Keep some items of a list (filter)', split: 'Split a text into a list (split)', flatten: 'Make rows from lists inside each other (flatten)', group: 'Group the items of a list (group)', concat: 'Join texts (concat)', default: 'Use a fallback (default)', lookup: 'Translate with a table (lookup)', formatDate: 'Write a date as text (formatDate)', toInteger: 'Text to whole number (toInteger)', toString: 'Value to text (toString)', multiply: 'Multiply (multiply)', itemAt: 'Item of a list (itemAt)', generate: 'Generate a value (generate)' };
 const info = computed(() => functions[d.function]);
@@ -191,7 +191,12 @@ async function submit() {
     </template>
     <template v-else-if="d.kind === 'words'">
       <label :for="`${id}-text`">Rule</label><textarea :id="`${id}-text`" v-model="d.text" rows="3" />
-      <AboutValues v-model="d.about" :readable="at.readable" :text @pick="emit('pick', $event)" />
+      <AboutValues v-model="d.about" :readable="at.readable" :text :inside="at" @pick="(done, from) => emit('pick', done, from)" />
+    </template>
+    <template v-else-if="d.kind === 'expression'">
+      <label :for="`${id}-text`">Calculation</label><textarea :id="`${id}-text`" v-model="d.text" class="code" rows="3" spellcheck="false" autocapitalize="off" placeholder="quantity * price" :aria-describedby="`${id}-feel`" />
+      <p :id="`${id}-feel`" class="note muted">Written in FEEL, for example <code>round half up(sum(amounts), 2)</code>. It gives one simple value and reads only the values below, by their names. It is checked, but never calculated here.</p>
+      <AboutValues v-model="d.about" :readable="at.readable" :text :inside="at" feel empty="Add the values that the calculation reads." @pick="(done, from) => emit('pick', done, from)" />
     </template>
     <template v-else><label :for="`${id}-reason`">Reason</label><textarea :id="`${id}-reason`" v-model="d.reason" rows="2" /></template>
 
@@ -213,6 +218,7 @@ async function submit() {
 label { color: var(--muted); padding-top: 4px; }
 select, textarea, .rule > input, .line > input { width: 100%; }
 textarea { resize: vertical; }
+.code, code { font-family: var(--code); }
 .inputs, fieldset, .wrong, .note, .buttons { grid-column: 1 / -1; }
 .inputs { display: grid; gap: 8px; }
 .inputs > button { justify-self: start; }

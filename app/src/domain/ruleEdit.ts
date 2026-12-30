@@ -1,5 +1,5 @@
 import type { JSONPath } from 'jsonc-parser';
-import { functions, objectOf, partsOf, type Finding, type ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { functions, newerBmdl, objectOf, partsOf, type Finding, type ValueType } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { refuse, Refusal } from './change';
 import type { Relation } from './connections';
 import { conditionText, findingText } from './describe';
@@ -15,7 +15,7 @@ import { typeOf } from './tree';
 // A rule for one field, while it is being written. The form changes a draft; the file changes only when all of it is
 // there. What the application does not know in a rule stays in it, and what was not changed keeps its bytes.
 
-export type RuleKind = 'copy' | 'fields' | 'use' | 'value' | 'function' | 'words' | 'loop' | 'omit';
+export type RuleKind = 'copy' | 'fields' | 'use' | 'value' | 'function' | 'expression' | 'words' | 'loop' | 'omit';
 export interface Draft {
   kind: RuleKind;
   description: string;
@@ -43,7 +43,7 @@ export interface Draft {
   by: { name: string; value?: Operand; was?: string }[];
   /** Of a named value. */
   name: string;
-  /** In words, with what the text is about. */
+  /** In words or as an expression, with the values that the text reads. */
   text: string;
   about: { name: string; value?: Operand }[];
   /** For a field that is left out on purpose. */
@@ -116,11 +116,10 @@ export function draftOf(op: Operation): Draft | undefined {
 }
 /** The part of a draft that says how a value is calculated. */
 export function calculationDraft(t: Calculation, allowed: string[]): Partial<Draft> | undefined {
-  if (t.expression !== undefined) return undefined;
-  if (t.instruction !== undefined) {
-    const about = Object.entries(t.inputs ?? {});
+  if (t.instruction !== undefined || t.expression !== undefined) {
+    const about = Object.entries(t.inputs ?? {}), text = t.instruction ?? (t.expression as { text?: unknown } | null)?.text;
     // What the form cannot show would be lost.
-    return about.some(([, v]) => Array.isArray(v) || v.collect) ? undefined : { kind: 'words', text: t.instruction, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
+    return typeof text !== 'string' || about.some(([, v]) => Array.isArray(v) || (v.collect && !v.collect.from)) ? undefined : { kind: t.instruction !== undefined ? 'words' : 'expression', text, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
   }
   if ('literal' in t) return { kind: 'value', literal: t.literal };
   if (!t.function || !allowed.includes(t.function)) return undefined;
@@ -356,6 +355,12 @@ export function calculationOf(d: Draft, old: Record<string, unknown> | undefined
     const inputs = namedInputs(d.about);
     return { instruction: d.text === old?.instruction ? d.text : d.text.trim(), ...(d.about.length || old?.inputs !== undefined) && { inputs } };
   }
+  if (d.kind === 'expression') {
+    const was = isObject(old?.expression) ? old.expression : undefined;
+    if (!d.text.trim()) refuse('Write the calculation');
+    const inputs = namedInputs(d.about);
+    return { expression: { ...was, language: 'feel', text: d.text === was?.text ? d.text : d.text.trim() }, ...(d.about.length || old?.inputs !== undefined) && { inputs } };
+  }
   const f = functions[d.function] ?? refuse('Choose a function'), before = old?.function === d.function ? old : undefined, was = isObject(before?.inputs) ? before.inputs : {};
   const inputs: Record<string, unknown> = {};
   for (const [name, { many, optional }] of Object.entries(f.inputs)) {
@@ -459,8 +464,15 @@ function moved(text: string, found: Found, at: RuleAt, d: Draft, condition: stri
 
 export type Written = Refused | { edit: Edit; warnings: Finding[] };
 
+/** Only a file that uses something new says so. Another tool can then still read all others. */
+function format(place: Place, edit: Edit): Edit {
+  const now = JSON.parse(edit.text) as BmdlDocument, was = place.project.source.parse(edit.path) as BmdlDocument, uses = (b: BmdlDocument) => newerBmdl(b.mappings).length > 0;
+  const next = now.bmdlVersion === '0.1' && uses(now) && !uses(was) ? '0.2' : now.bmdlVersion === '0.2' && !uses(now) && uses(was) ? '0.1' : undefined;
+  return next ? { ...edit, text: put(edit.text, [], 'bmdlVersion', next, []) } : edit;
+}
 /** The checker decides: a rule that would add an error is not made, and the first reason is given. */
-export function checked(place: Place, at: Pick<RuleAt, 'names'>, edit: Edit): Written {
+export function checked(place: Place, at: Pick<RuleAt, 'names'>, rule: Edit): Written {
+  const edit = format(place, rule);
   const { errors, warnings } = added(place, edit);
   return errors.length ? { refused: findingText(errors[0], at.names) } : { edit, warnings };
 }

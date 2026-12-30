@@ -130,7 +130,7 @@ A condition is shown as one operation with its branches.
 
 - **Connect two fields** by dragging one onto the other. Or select one, choose **Map to another field**, and click the second or press Enter on it. The order does not matter.
 - **Two lists of objects** make a loop. Map the lists first, and then the fields inside them.
-- **Write a rule** for a selected field that nothing fills. **Filled with** says how: a copy of a field, copies of several fields, another mapping, a fixed value, a function, words, or left out on purpose with a reason. **Change this rule** in the card of a rule opens the same form.
+- **Write a rule** for a selected field that nothing fills. **Filled with** says how: a copy of a field, copies of several fields, another mapping, a fixed value, a function, a [calculation](#calculations), words, or left out on purpose with a reason. **Change this rule** in the card of a rule opens the same form.
 - **Conditions** are described below.
 - **Accept…** beside a warning in a card records why it is right. **No longer accept** takes that back.
 - **Remove** an operation with the button in its card. The button says what goes with it.
@@ -151,6 +151,16 @@ In the form, write part of a name to find a value that can be read there, or cho
 While you drag, a message says whether the fields can be connected, or why not. A mapping that would add an error is refused. One that only adds a warning is made, and the warning is shown. When a value can be read in several ways, the application asks which one you mean.
 
 A mapping that is used in several places is changed only after a question that says in how many.
+
+### Calculations
+
+Choose **A calculation (FEEL)** when no function is enough. FEEL is the expression language of the DMN standard, for example `round half up(sum(amounts), 2)`.
+
+- A calculation gives one simple value. It reads only the values that are added below it, by their names.
+- For a list of objects, **Of each item** says which field is read from each item. `sum(amounts)` then adds them. A rule in words can use this too.
+- Mistakes in the text and names that are not there are said when you add the rule. Nothing is calculated here.
+- The current date and unique IDs come from the function `generate`, not from FEEL.
+- The file then gets `bmdlVersion` 0.2, and 0.1 again when nothing in it needs 0.2 any more.
 
 ### Conditions
 
@@ -189,7 +199,7 @@ A test compares two values, checks whether a field is there, or is written in wo
 | Change or rename one | **Change**. A new name is also written in everything that reads it. |
 | Remove one | **Remove**, which is there when nothing reads it |
 
-The other functions, a fixed value and a rule in words can have a name too. A value can read only those above it in the list.
+The other functions, a fixed value, a calculation and a rule in words can have a name too. A value can read only those above it in the list.
 
 ### Several fields at once
 
@@ -539,7 +549,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 ## Not possible yet
 
-- **Mappings:** expressions, values that are collected from each item of a list, and functions of your own. They are shown and kept, but have to be changed in the file. The text of an expression is not checked.
+- **Mappings:** functions of your own, and tests in words that collect a value from each item of a list. They are shown and kept, but have to be changed in the file. The type of the result of a calculation is not checked.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original XSD with several files, new and removed fields there, changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.

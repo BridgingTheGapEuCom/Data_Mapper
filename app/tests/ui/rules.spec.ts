@@ -263,6 +263,44 @@ async function savedValues(page: Page) {
   return (JSON.parse(await text(page)) as BmdlDocument).mappings.find(m => m.id === 'map_invoice_body')!.let!;
 }
 
+test('a calculation reads a value from each item of a list, and says what is wrong with it', async ({ page }) => {
+  await free(page);
+  await button(page, 'Write a rule').click();
+  await box(page, 'Filled with').selectOption('expression');
+  await box(page, 'Calculation').fill('string(sum(quantity)');
+  await button(page, 'Add value').click();
+  await combo(page, 'Value 1', 'order.lines');
+  await expect(box(page, 'Its name')).toHaveValue('lines');
+  await combo(page, 'Of each item', 'quantity');
+  await expect(box(page, 'Its name')).toHaveValue('quantity');
+  await expect(box(page, 'Value 1')).toHaveValue('order.lines');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await button(page, 'Add rule').click();
+  await expect(card(page).getByRole('alert')).toContainText('the text is not');
+  await box(page, 'Calculation').fill('string(sum(quantities))');
+  await button(page, 'Add rule').click();
+  await expect(card(page).getByRole('alert')).toContainText('"quantities" is not an input');
+  await box(page, 'Its name').fill('quantities');
+  await button(page, 'Add rule').click();
+  await expect(cell(page, 'currency')).toHaveText('calculate string(sum(quantities))');
+  // The same form shows it again, with the field picked in the schema this time.
+  await cell(page, 'currency').getByRole('button').click();
+  await expect(card(page)).toContainText('quantity of each');
+  await button(page, 'Change this rule').click();
+  await expect(box(page, 'Calculation')).toHaveValue('string(sum(quantities))');
+  await button(page, 'Pick of each item in a schema').click();
+  await field(page, 'input:order', 'sku').click();
+  await expect(box(page, 'Its name')).toHaveValue('quantities');
+  await box(page, 'Calculation').fill('string(count(quantities))');
+  await button(page, 'Change rule').click();
+  await expect(cell(page, 'currency')).toHaveText('calculate string(count(quantities))');
+  const op = (await saved(page, 'op_currency'))!;
+  expect(op.transform).toMatchObject({ expression: { language: 'feel', text: 'string(count(quantities))' }, inputs: { quantities: { from: 'order', path: ['el_order_lines'], collect: { path: ['el_line_sku'] } } } });
+  expect((JSON.parse(await text(page)) as BmdlDocument).bmdlVersion).toBe('0.2');
+  await page.keyboard.press('Control+z');
+  await expect(cell(page, 'currency')).toHaveText('calculate string(sum(quantities))');
+});
+
 test('a named value is made with a test on the items of a list, and a rule reads it', async ({ page }) => {
   await free(page);
   await button(page, 'Named values').click();

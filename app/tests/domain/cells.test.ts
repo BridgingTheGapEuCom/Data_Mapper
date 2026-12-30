@@ -93,7 +93,9 @@ test('a branch that does not fill the target is said, and nested conditions stay
 
 test('expressions and custom functions are shown as they are written', () => {
   const cell = cells([{ id: 'e', transform: { expression: 'a + b', target: ['e'] } }, { id: 'f', transform: { function: 'checksum', inputs: { text: { from: 'in', path: ['a'] } }, target: ['f'] } }]);
-  expect(cell(field('e'))?.text).toBe('expression a + b');
+  expect(cell(field('e'))?.text).toBe('calculate a + b');
+  const feel = cells([{ id: 'e', transform: { expression: { language: 'feel', text: 'a + b' }, target: ['e'] } }, { id: 'f', transform: { expression: { language: 'other', text: 'a' }, target: ['f'] } }]);
+  expect([feel(field('e'))?.text, feel(field('f'))?.text]).toEqual(['calculate a + b', 'calculate {"language":"other","text":"a"}']);
   expect(cell(field('f'))?.text).toBe('checksum(text: in.a)');
 });
 

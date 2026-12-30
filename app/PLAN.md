@@ -235,7 +235,7 @@ The four scenarios (step 4 of the design for plan 4):
 ## Known limits
 
 - Fields cannot be put in another order. Lists of lists and `oneOf` rules between fields are shown, but only changed in the file.
-- Expressions, values with `collect` and functions of one's own are shown and kept, but only changed in the file.
+- Functions of one's own, and tests in words with `collect`, are shown and kept, but only changed in the file.
 - A schema or a mapping file with something that the application does not know is only for reading.
 - A form that is open is lost when its card or its tab is closed. Opening something else asks first.
 - An entry in the lists of schemas and mapping files cannot be removed there. An interface cannot be moved to another system, and messages cannot be put in another order.

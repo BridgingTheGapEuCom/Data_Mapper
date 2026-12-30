@@ -37,11 +37,14 @@ const words: Record<string, string> = { onNoMatch: 'If nothing matches', onMulti
 export const cases: Record<string, string> = { missing: 'missing', null: 'null', emptyString: 'an empty text', emptyList: 'an empty list' };
 const text = (v: unknown): string => typeof v === 'string' ? cases[v] ?? v : Array.isArray(v) && v.every(x => typeof x !== 'object') ? v.map(text).join(', ') : v && typeof v === 'object' && Object.values(v).every(x => typeof x !== 'object') ? Object.entries(v).map(([a, b]) => `${a} → ${b}`).join(', ') : JSON.stringify(v);
 
+/** The text of an expression in FEEL. */
+export const feelOf = (x: unknown) => { if (typeof x === 'string') return x; const { language, text } = (x ?? {}) as { language?: unknown; text?: unknown }; return language === 'feel' && typeof text === 'string' ? text : undefined; };
+
 function calculation(c: Calculation, names: Names): Fact[] {
   const { function: _f, instruction, expression, literal, inputs, as, where, each, by, let: inner, ...rest } = c;
   const facts: Fact[] = [];
   if (instruction !== undefined) facts.push({ label: 'Rule', text: instruction });
-  if (expression !== undefined) facts.push({ label: 'Expression', text: text(expression) });
+  if (expression !== undefined) facts.push({ label: 'Calculation', text: feelOf(expression) ?? text(expression) });
   if ('literal' in c) facts.push({ label: 'Value', text: JSON.stringify(literal) });
   for (const [name, o] of Object.entries(inputs ?? {})) facts.push({ label: name, text: [o].flat().map(x => operand(x, names)).join(', ') });
   if (as !== undefined && where) facts.push({ label: 'Where', text: conditionText(where, names) });
@@ -60,7 +63,7 @@ function title(op: Operation, others: Mapping[]): string {
   if (op.use) return `Reuse "${others.find(m => m.id === op.use!.mapping)?.name ?? op.use.mapping}"`;
   if (op.if) return 'Condition';
   const t = op.transform;
-  return !t ? 'Unknown operation' : 'literal' in t ? 'Fixed value' : t.instruction !== undefined ? 'Rule in words' : t.expression !== undefined ? 'Expression' : `Function ${t.function}`;
+  return !t ? 'Unknown operation' : 'literal' in t ? 'Fixed value' : t.instruction !== undefined ? 'Rule in words' : t.expression !== undefined ? 'Calculation' : `Function ${t.function}`;
 }
 
 /** One operation on the way to another. For an "if", "at" is the branch that is taken; the last one is "else". */

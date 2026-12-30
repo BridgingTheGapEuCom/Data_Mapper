@@ -1,3 +1,5 @@
+import type { FeelParser } from './feel.mjs';
+
 export type State = 'mapped' | 'unchanged' | 'some' | 'described' | 'undecided' | 'missing' | 'skipped';
 export type Severity = 'error' | 'warning' | 'accepted' | 'info';
 
@@ -12,6 +14,8 @@ export interface Source {
   parse(file: string): unknown;
   exists(file: string): boolean;
   list(folder: string): { name: string; folder: boolean }[];
+  /** Without it, the text of an expression is not checked. */
+  feel?: FeelParser;
 }
 
 /** A UDM type, the names inside a row or a group, or null when it is not known. */

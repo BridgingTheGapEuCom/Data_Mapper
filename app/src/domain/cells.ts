@@ -1,5 +1,5 @@
 import type { Relation } from './connections';
-import { cases, conditionText, letsIn, reads, trail, type Names } from './describe';
+import { cases, conditionText, feelOf, letsIn, reads, trail, type Names } from './describe';
 import type { Calculation, Mapping, Operand, Operation } from './formats';
 import type { TreeNode } from './tree';
 
@@ -41,7 +41,7 @@ const otherwise = (v: unknown) => v === undefined ? '' : isOperand(v) ? `; else 
 function calculation(c: Calculation, names: Names): string {
   const show = source(names);
   if (c.instruction !== undefined) return `“${c.instruction}”`;
-  if (c.expression !== undefined) return `expression ${typeof c.expression === 'string' ? c.expression : literal(c.expression)}`;
+  if (c.expression !== undefined) return `calculate ${feelOf(c.expression) ?? literal(c.expression)}`;
   if ('literal' in c) return literal(c.literal);
   const { function: name, inputs = {}, as, where, each, by, let: _, ...options } = c as Calculation & Record<string, unknown>;
   // The main input needs no name.

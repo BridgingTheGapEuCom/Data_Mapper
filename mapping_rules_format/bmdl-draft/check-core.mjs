@@ -1,6 +1,8 @@
 // The rules of the BMDL draft, without interpreting it: no payload is read or mapped. It uses no file system, so the
 // command check.mjs and the GUI share it. Paths use "/" on every system.
 
+import { isFeelName, readFeel } from './feel.mjs';
+
 const normal = p => {
   const parts = [], rooted = p.startsWith('/');
   for (const s of p.split('/')) {
@@ -21,7 +23,8 @@ const path = {
 };
 
 // One folder to check. "source" gives access to the files: parse(file) returns the JSON, or undefined if it cannot be
-// read; exists(file); list(folder) returns [{ name, folder: true or false }].
+// read; exists(file); list(folder) returns [{ name, folder: true or false }]. "feel" is the
+// parser of lezer-feel, if there is one. Without it, the text of an expression is not checked.
 export function open(dir, source) {
   dir = normal(dir);
   const files = new Map();
@@ -41,7 +44,7 @@ export function open(dir, source) {
   const search = ending => (everything ??= tree(dir).sort()).filter(f => f.endsWith(ending));
   const integration = exists('integration.json') ? open('integration.json') ?? invalid('integration.json') : undefined;
   const bmdls = all('.bmdl.json');
-  return { dir, udm: all('.udm.json'), bmdls, bmdl: bmdls[0], integration, open, exists, search, all, files };
+  return { dir, feel: source.feel, udm: all('.udm.json'), bmdls, bmdl: bmdls[0], integration, open, exists, search, all, files };
 }
 
 // The states of the progress counts, in the order in which they are shown.
@@ -161,8 +164,6 @@ const BUILTINS = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 't
 const LIMITS = ['enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum', ...NEW_LIMITS];
 const FORMATS = { udm: ['0.1', '0.2'], bmdl: ['0.1', '0.2'], links: ['0.1', '0.2'] };
 const COMPARISONS = ['equals', 'notEquals', 'greaterThan', 'greaterThanOrEqual', 'lessThan', 'lessThanOrEqual'], TESTS = ['and', 'or', 'exists', 'notExists', ...COMPARISONS];
-/** Words that cannot be a name in FEEL. */
-const FEEL_WORDS = ['and', 'or', 'not', 'if', 'then', 'else', 'for', 'in', 'return', 'some', 'every', 'satisfies', 'between', 'instance', 'of', 'function', 'external', 'true', 'false', 'null', 'date', 'time'];
 const isObject = x => typeof x === 'object' && x !== null && !Array.isArray(x), listOf = x => Array.isArray(x) ? x : [];
 /** The words that a note to the developer can have. A fixed value is only possible where one value is missing. */
 const NOTES = { onNoMatch: ['error', 'missing'], onOutOfRange: ['error', 'missing'], onInvalid: ['error', 'missing'], onMultiple: ['error', 'first'] };
@@ -304,7 +305,7 @@ export function newerBmdl(mappings) {
   return [...found];
 }
 
-export function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn, files }) {
+export function check({ dir: root, feel, udm: local, bmdls, integration, open, exists, search, all: allIn, files }) {
   const findings = [];
   let current = null; // operation, mapping or call being checked: { id, accepted, used, at }
   let base = []; // the target of the enclosing "forEach" operations, so that a location is a path from the output
@@ -940,19 +941,23 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     const { from, path } = o, item = itemType(operand({ from, path }, scope), `"${o.as}"`);
     return { array: { items: operand(o.collect, define(scope, o.as, item)) } };
   }
-  /** A calculation in FEEL. Its text is not read yet, and never calculated. What it reads is checked. */
+  /** A calculation in FEEL. Its text and what it reads are checked, and nothing is calculated. */
   function calculated(f, inputs, where) {
     const { language, text } = f.expression ?? {};
     if (typeof language !== 'string' || typeof text !== 'string' || !text.trim()) stop('syntax', `${where}: "expression" needs a "language" and a "text"`);
     if (language !== 'feel') return null;
+    const kinds = {};
     for (const [name, types] of Object.entries(inputs)) {
-      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || FEEL_WORDS.includes(name)) report('error', 'syntax', `${where}: FEEL cannot read the name "${name}". It has only letters, digits and "_", and is no word of FEEL`);
+      if (!isFeelName(name)) report('error', 'syntax', `${where}: FEEL cannot read the name "${name}". It has only letters, digits and "_", and is no word of FEEL`);
+      if (types.length > 1) report('error', 'syntax', `${where}: "${name}" has to be one value`);
       for (const t of types) {
         const x = resolve(t), one = x?.array ? resolve(x.array.items) : x;
+        kinds[name] = one?.builtin;
         if (one && (one.builtin === undefined || ['any', 'binary'].includes(one.builtin))) report('error', 'syntax', `${where}: "${name}" has to be a simple value or a list of them, and not ${one.builtin ? `"${one.builtin}"` : one.array ? 'a list of lists' : one.union ? 'a value of several kinds' : 'an object'}`);
       }
     }
-    report('info', 'syntax', `${where}: the text of this expression is not checked yet`);
+    if (!feel) report('info', 'syntax', `${where}: the text of this expression is not checked, because there is no parser for it`);
+    else for (const f of readFeel(feel, text, kinds)) report(f.severity, 'syntax', `${where}: ${f.text}`);
     return null;
   }
   function result(f, scope, where) {

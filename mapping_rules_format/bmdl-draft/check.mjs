@@ -7,12 +7,17 @@ import path from 'node:path';
 import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import { check, open, states } from './check-core.mjs';
+import { feelName, readFeel } from './feel.mjs';
+
+// The parser for expressions is a package of the application. Everything else works without it.
+const feel = await import('../../app/node_modules/lezer-feel/dist/index.js').then(m => m.parser, () => undefined);
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // The tests only see the examples of this project. Somebody can have more files in the same folders.
 const testing = process.argv.includes('--test'), only = testing || process.argv.includes('--examples'), examples = path.resolve(here, '..'), listed = JSON.parse(fs.readFileSync(path.join(examples, 'example-files.json'), 'utf8'));
 const ours = (f, folder = false) => { if (!only) return true; const at = path.relative(examples, f).split(path.sep).join('/'); return folder ? listed.some(l => l.startsWith(`${at}/`)) : !/\.(json|xml)$/.test(f) || listed.includes(at); };
 const load = (folder = '.') => open(path.resolve(here, folder).split(path.sep).join('/'), {
+  feel,
   parse: f => { try { return ours(f) ? JSON.parse(fs.readFileSync(f, 'utf8')) : undefined; } catch { return undefined; } },
   exists: f => fs.existsSync(f) && (ours(f) || fs.statSync(f).isDirectory()),
   list: f => fs.readdirSync(f, { withFileTypes: true }).filter(e => ours(path.join(f, e.name), e.isDirectory())).map(e => ({ name: e.name, folder: e.isDirectory() })),
@@ -181,17 +186,49 @@ if (testing) {
   clean('an input that is always there', (d, i, m) => { missing(d, m); m.inputs[0].required = true; });
   { const only = run((d, i, m) => { missing(d, m); m.operations = [{ id: 'op_if', if: { exists: { from: 'batch' } }, then: [m.operations[0]] }]; }); assert(!only.some(f => /optional source/.test(f.message)), JSON.stringify(only)); console.log('ok  nothing reported: an input that can be missing, after "exists"'); }
   expect('warning', 'compatibility', /map_package_item input item: "item" can be missing, but this input is always there/, (d, i, m) => { d.bmdl.bmdlVersion = '0.2'; d.bmdl.mappings.push({ ...structuredClone(i), id: 'map_other', inputs: [{ ...i.inputs[0], required: false }], operations: [{ id: 'op_other', use: { mapping: 'map_package_item', inputs: { item: { from: 'item' } } } }] }); });
-  const feel = (i, d, text, inputs, language = 'feel') => { d.bmdl.bmdlVersion = '0.2'; i.operations[1].transform = { expression: { language, text }, inputs, target: ['el_t_quantity'] }; };
+  const fel = (i, d, text, inputs, language = 'feel') => { d.bmdl.bmdlVersion = '0.2'; i.operations[1].transform = { expression: { language, text }, inputs, target: ['el_t_quantity'] }; };
   const quantity = { from: 'item', path: ['el_s_quantity'] };
-  expect('info', 'syntax', /the text of this expression is not checked yet/, (d, i) => { feel(i, d, 'number(quantity) * 2', { quantity }); });
-  expect('warning', 'syntax', /has expressions \("expression"\), so "bmdlVersion" has to be 0\.2/, (d, i) => { feel(i, d, '1', {}); d.bmdl.bmdlVersion = '0.1'; });
-  expect('error', 'syntax', /the language "jq" is not known here/, (d, i) => { feel(i, d, '.a', { quantity }, 'jq'); });
-  expect('error', 'syntax', /"expression" needs a "language" and a "text"/, (d, i) => { feel(i, d, ' ', { quantity }); });
-  for (const name of ['unit-price', '1st', 'for']) expect('error', 'syntax', /FEEL cannot read the name/, (d, i) => { feel(i, d, '1', { [name]: quantity }); });
-  expect('error', 'syntax', /"all" has to be a simple value or a list of them, and not an object/, (d, i) => { feel(i, d, 'all', { all: { from: 'item' } }); });
+  expect('info', 'syntax', /the text of this expression is not checked, because there is no parser/, (d, i) => { d.feel = undefined; fel(i, d, 'number(quantity) * 2', { quantity }); });
+  expect('warning', 'syntax', /has expressions \("expression"\), so "bmdlVersion" has to be 0\.2/, (d, i) => { fel(i, d, '1', {}); d.bmdl.bmdlVersion = '0.1'; });
+  expect('error', 'syntax', /the language "jq" is not known here/, (d, i) => { fel(i, d, '.a', { quantity }, 'jq'); });
+  expect('error', 'syntax', /"expression" needs a "language" and a "text"/, (d, i) => { fel(i, d, ' ', { quantity }); });
+  for (const name of ['unit-price', '1st', 'for']) expect('error', 'syntax', /FEEL cannot read the name/, (d, i) => { fel(i, d, '1', { [name]: quantity }); });
+  expect('error', 'syntax', /"all" has to be a simple value or a list of them, and not an object/, (d, i) => { fel(i, d, 'all', { all: { from: 'item' } }); });
   expect('error', 'syntax', /an expression gives one simple value, and this is a list/, (d, i, m) => { d.bmdl.bmdlVersion = '0.2'; m.operations[2] = { id: 'op_customers', transform: { expression: { language: 'feel', text: '[]' }, target: ['el_t_customers'] } }; });
+  if (!feel) console.log('SKIPPED: the tests of the text of an expression. Run "npm install" in app first.');
+  else {
+    fel.kinds = { n: 'decimal', m: 'integer', s: 'string', b: 'boolean', d: 'date', t: 'time', dt: 'dateTime', xs: 'decimal', unknown: undefined };
+    const problems = text => readFeel(feel, text, fel.kinds).filter(p => p.severity !== 'info').map(p => `${p.severity}: ${p.text}`);
+    for (const text of [
+      'n * m * (1 - 0.2)', 'sum(xs)', 'if b then "a" else s', 'string length(s) > 3', 'date and time(d, t).year', 'dt.time offset', 'd.weekday', 'xs[1]', 'xs[item > n]', 'for x in xs, y in [x] return y', // the last one is a list
+      'sum(for x in xs return x * n)', 'some x in xs satisfies x > n', 'count(xs[item > 2]) = 0', 'n between 1 and m', 'n in (1, 2, > m)', 'm in [1..5]', 'n in (? > 3)', '{a: n, b: a + 1}.b', '[{a: 1}][a = 1][1].a', 'not(b)', 's = null', '-n ** 2',
+      'n // the price\n+ m', '/* why */ n', 'd + duration("P1D")', '@"2026-12-30" < d', 'years and months duration(d, d).months', 'sort(xs, function(x, y) x < y)[1]', '{f: function(x: number) x + 1}.f(n)', 'round half up(number: n, scale: 2)', 's instance of string',
+      'xs instance of list<number>', 'date(s).year', 'unknown.year', 'sum(for x in 1..3 return count(partial))', 'replace(s, "\\\\d", "")', 'substring(s, 1, 3) + "é€"',
+    ]) assert.deepEqual(problems(text), text.startsWith('for ') ? ['error: the text makes a list, and not one simple value'] : [], text);
+    for (const [text, ...wanted] of [
+      ['n +', 'error: the text is not complete: something is missing at the end'],
+      ['if b then n', 'error: the text is not complete: something is missing at the end'],
+      ['n == 1', 'error: the text is not correct FEEL at character 4, near "= 1"'],
+      ['n &&\n b', 'error: the text is not correct FEEL at line 1, character 3, near "&&\n b"'],
+      ["n + 'a'", 'error: the text is not correct FEEL at character 5, near "\'a\'"'],
+      ['1,5 * n', 'error: the text is not correct FEEL at character 2, near ",5 * n"'],
+      ['> 10', 'error: the text is not correct FEEL at character 1, near "> 10"'],
+      ['price * n', 'error: "price" is not an input'], ['n m', 'error: "n m" is not an input'], ['unit-price', 'error: "unit" is not an input', 'error: "price" is not an input'],
+      ['sum(for x in xs return y)', 'error: "y" is not an input'], ['(for x in xs return x)[1] + x', 'error: "x" is not an input'], ['count(xs[a > 1])', 'error: "a" is not an input'], ['item', 'error: "item" is not an input'],
+      ['today()', 'error: "today()" is not possible. Use the function "generate" for it, and read its value'], ['now ( ).year', 'error: "now()" is not possible. Use the function "generate" for it, and read its value'],
+      ['(function(x) external { java: { class: "c" } })(n)', 'error: an "external" function is not possible, because it is outside the file'],
+      ['totla(xs)', 'warning: "totla" is not a function of FEEL that is known here'], ['n?', 'error: "n?" is not an input'], ['? > 3', 'error: "?" is only possible in a test after "in", at character 1'],
+      ['sum(xs.amount)', 'error: "xs" has no part "amount". Add what is meant as an input of its own'], ['d.hour', 'error: "d" has no part "hour"'], ['s instance of text', 'error: "text" is not a type of FEEL'],
+      ['{a: n}', 'error: the text makes an object, and not one simple value'], ['([n, m])', 'error: the text makes a list, and not one simple value'], ['[1..5]', 'error: the text makes a range, and not one simple value'], ['function(x) x', 'error: the text makes a function, and not one simple value'],
+    ]) assert.deepEqual(problems(text), wanted, text);
+    assert.deepEqual(['unit-price', 'date', '2nd item', 'total', 'é'].map(feelName), ['unit_price', 'date_value', '_2nd_item', 'total', '_']);
+    console.log('ok  the text of expressions');
+    expect('error', 'syntax', /^op_quantity: el_t_quantity: "price" is not an input/, (d, i) => { fel(i, d, 'price', { quantity }); });
+    expect('info', 'syntax', /^op_quantity: el_t_quantity: the text does not use "quantity"/, (d, i) => { fel(i, d, '1', { quantity }); });
+    expect('error', 'syntax', /"quantity" has to be one value/, (d, i) => { fel(i, d, 'quantity', { quantity: [quantity, quantity] }); });
+  }
   const collect = (more = {}) => (d, i, m) => { d.bmdl.bmdlVersion = '0.2'; m.operations[0] = { id: 'op_run_id', transform: { expression: { language: 'feel', text: 'string join(names)' }, inputs: { names: { from: 'batch', path: ['el_s_customers'], as: 'one', collect: { from: 'one', path: ['el_s_first_name'] }, ...more } }, target: ['el_t_run_id'] } }; };
-  expect('info', 'syntax', /^op_run_id: el_t_run_id: the text of this expression/, collect());
+  assert(!run(collect()).some(f => f.severity === 'error')); console.log('ok  one value from each item of a list');
   expect('error', 'reference', /el_gone cannot be reached here/, collect({ collect: { from: 'one', path: ['el_gone'] } }));
   expect('error', 'syntax', /value has no "as"/, collect({ as: undefined }));
   expect('error', 'syntax', /the name "batch" is already used here/, collect({ as: 'batch' }));
@@ -793,7 +830,7 @@ if (testing) {
   };
   const vague = /^info: op_c: b_note: described, not verifiable$/;
   gives('an object described in words', customerObject({ instruction: 'Transform the customer.' }), vague);
-  gives('an object from an expression', customerObject({ expression: { language: 'feel', text: '1' } }), /^warning: .*"bmdlVersion" has to be 0\.2/, /text of this expression is not checked yet/, /an expression gives one simple value, and this is an object/, /c_name is required but not mapped/);
+  gives('an object from an expression', customerObject({ expression: { language: 'feel', text: '1' } }), /^warning: .*"bmdlVersion" has to be 0\.2/, /an expression gives one simple value, and this is an object/, /c_name is required but not mapped/, ...feel ? [] : [/there is no parser/]);
   gives('an object from a custom function', customerObject({ function: 'acme' }), vague, /custom function "acme"/);
   const counts = (what, edit, wanted) => {
     assert.deepEqual(small(edit).progress.get('map_small'), { mapped: 0, some: 0, described: 0, missing: 0, skipped: 0, ...wanted }, what);

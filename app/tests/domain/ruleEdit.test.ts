@@ -113,6 +113,34 @@ describe('a new rule', () => {
   });
 });
 
+describe('a calculation', () => {
+  const amounts = { from: 'order', path: ['el_order_lines'], as: 'line', collect: { from: 'line', path: ['el_line_quantity'] } };
+  const sum: Partial<Draft> = { kind: 'expression', text: ' string(sum(amounts)) ', about: [{ name: 'amounts', value: amounts }] };
+  const version = (p: Place) => mapping(p).doc.bmdlVersion;
+
+  test('is written in FEEL, and the file says that it needs the newer format', () => {
+    const e = edited(written(sum)), p = after(FREE, e);
+    expect(op(p, e.operation!).transform).toEqual({ expression: { language: 'feel', text: 'string(sum(amounts))' }, inputs: { amounts }, target: [CURRENCY] });
+    expect([version(FREE), version(p)]).toEqual(['0.1', '0.2']);
+    expect(checkUnit(p.project, p.unit).filter(f => f.severity === 'error' || /not checked/.test(f.message) && f.at.operation === e.operation).map(f => f.message)).toEqual([expect.stringMatching(/type/)]);
+    // The form shows all of it, and changes nothing by itself.
+    const rule = at(p, CURRENCY, true);
+    expect(rule.draft).toMatchObject({ kind: 'expression', text: 'string(sum(amounts))', about: sum.about });
+    expect(edited(writeRule(p, rule, structuredClone(rule.draft))).text).toBe(textOf(p));
+    // Without it, every tool can read the file again.
+    const back = after(p, edited(writeRule(p, rule, { ...rule.draft, kind: 'value', literal: 'EUR' })));
+    expect(op(back, e.operation!).transform).toEqual({ literal: 'EUR', target: [CURRENCY] });
+    expect(version(back)).toBe('0.1');
+  });
+
+  test('that is wrong is not written, and says why', () => {
+    for (const [draft, says] of [
+      [{ text: ' ' }, /Write the calculation/], [{ text: 'string(sum(amounts)' }, /not complete|not correct FEEL/], [{ text: 'total * 2' }, /"total" is not an input/], [{ text: 'today()' }, /"today\(\)" is not possible/], [{ text: '[amounts]' }, /a list, and not one simple value/],
+      [{ about: [{ name: 'order-lines', value: amounts }] }, /cannot read the name "order-lines"/], [{ about: [{ name: 'amounts', value: { from: 'order', path: ['el_order_lines'] } }] }, /has to be a simple value or a list of them/],
+    ] as [Partial<Draft>, RegExp][]) expect(why(written({ ...sum, ...draft }))).toMatch(says);
+  });
+});
+
 describe('changing a rule', () => {
   test('keeps its ID and everything around it, also when it becomes another sort of rule', () => {
     const rule = at(ORDER, CURRENCY, true), id = rule.operation!, before = op(ORDER, id);

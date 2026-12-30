@@ -660,13 +660,13 @@ There are two kinds of versions:
 
 ## 10. Where the reference checker differs
 
-One rule is not in the checker yet:
+One rule is checked less strictly:
 
 | In this RFC | The checker today |
 | --- | --- |
-| The `text` of an `expression` has a correct syntax, and its names are inputs (0.2) | The text is not read. The checker says so, as information. The language, the inputs and the target are checked |
+| `text` uses only the built-in functions of FEEL (0.2) | A function that the checker does not know is a warning, not an error. Its list has not been compared with the text of DMN 1.6 yet, so a new function could be missing |
 
-The checker has to be changed, not the RFC.
+The checker has to be changed, not the RFC. It needs a FEEL parser to read the text of an expression. Without one, it says that the text is not checked. It never works out the type of the result.
 
 The JSON Schemas follow the RFC, but a schema cannot check everything. They do not find two inputs with the same name, a `dateTime` that is not in UTC, an object that is not a definition of its own, or a mistake in a FEEL text.
 
