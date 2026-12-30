@@ -123,14 +123,17 @@ describe('changing a rule', () => {
     expect(op(after(now, edited(writeRule(now, back, { ...back.draft, kind: 'copy', source: before.map!.source }))), id)).toEqual(before);
   });
 
-  test('keeps what the application does not know, and drops the notes of another function', () => {
-    const custom = { id: 'op_x', owner: 'me', transform: { function: 'lookup', inputs: { value: currency }, table: { a: 'b' }, onNoMatch: 'error', source: 'SAP', target: [CURRENCY] } };
+  test('drops the notes of another function, and is refused beside something unknown', () => {
+    const custom = { id: 'op_x', transform: { function: 'lookup', inputs: { value: currency }, table: { a: 'b' }, onNoMatch: 'error', target: [CURRENCY] } };
     const { path, doc } = mapping(FREE), copy = structuredClone(doc) as typeof doc;
     copy.mappings.find(m => m.id === FREE.mapping)!.operations.push(custom as unknown as Operation);
     const p = after(FREE, { path, text: JSON.stringify(copy, null, 2), label: '', mapping: '' }), rule = at(p, CURRENCY, true);
     expect(edited(writeRule(p, rule, rule.draft)).text).toBe(textOf(p));
     const next = op(after(p, edited(writeRule(p, rule, { ...rule.draft, function: 'default', inputs: { value: [currency], fallback: [{ literal: 'EUR' }] }, options: {}, table: [] }))), 'op_x');
-    expect(next).toEqual({ id: 'op_x', owner: 'me', transform: { function: 'default', inputs: { value: currency, fallback: { literal: 'EUR' } }, source: 'SAP', target: [CURRENCY] } });
+    expect(next).toEqual({ id: 'op_x', transform: { function: 'default', inputs: { value: currency, fallback: { literal: 'EUR' } }, target: [CURRENCY] } });
+    Object.assign(custom, { owner: 'me' });
+    const q = after(FREE, { path, text: JSON.stringify(copy, null, 2), label: '', mapping: '' });
+    expect(writeRule(q, rule, rule.draft)).toEqual({ refused: expect.stringMatching(/only for reading/) });
   });
 
   test('is refused for a sort of rule that the form does not know', () => {

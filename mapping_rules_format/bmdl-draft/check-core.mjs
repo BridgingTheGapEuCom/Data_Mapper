@@ -157,6 +157,153 @@ export function newerThan01(definitions) {
   return [...found];
 }
 
+const BUILTINS = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
+const LIMITS = ['enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum', ...NEW_LIMITS];
+const FORMATS = { udm: ['0.1', '0.2'], bmdl: ['0.1', '0.2'], links: ['0.1', '0.2'] };
+const COMPARISONS = ['equals', 'notEquals', 'greaterThan', 'greaterThanOrEqual', 'lessThan', 'lessThanOrEqual'], TESTS = ['and', 'or', 'exists', 'notExists', ...COMPARISONS];
+/** Words that cannot be a name in FEEL. */
+const FEEL_WORDS = ['and', 'or', 'not', 'if', 'then', 'else', 'for', 'in', 'return', 'some', 'every', 'satisfies', 'between', 'instance', 'of', 'function', 'external', 'true', 'false', 'null', 'date', 'time'];
+const isObject = x => typeof x === 'object' && x !== null && !Array.isArray(x), listOf = x => Array.isArray(x) ? x : [];
+/** The words that a note to the developer can have. A fixed value is only possible where one value is missing. */
+const NOTES = { onNoMatch: ['error', 'missing'], onOutOfRange: ['error', 'missing'], onInvalid: ['error', 'missing'], onMultiple: ['error', 'first'] };
+const fixedNote = (note, name) => note !== 'onMultiple' && name !== 'find';
+
+/**
+ * What a schema or a mapping file has that is not known here: members, versions of the format, and words from a fixed list. It can be
+ * a mistake, or something of a newer version. Somebody who relies on the file or changes it has to know, so it is an error, and an
+ * editor does not change such a file. Each one is { id, text }, and in a mapping also { mapping, operation }.
+ */
+export function unknownIn(doc) {
+  const found = [], tell = (id, text, at) => { if (!found.some(f => f.id === id && f.text === text)) found.push({ id, text, ...at }); };
+  const only = (x, keys, id, where = '', at) => { if (isObject(x)) for (const k of Object.keys(x)) if (x[k] !== undefined && !keys.includes(k)) tell(id, `${where}"${k}" is not known here`, at); };
+  const version = (v, kind) => { if (v !== undefined && !FORMATS[kind].includes(v)) tell(doc.id, `is written in version ${v} of ${kind.toUpperCase()}, and only ${FORMATS[kind].join(' and ')} are known here`); };
+  if (Array.isArray(doc?.definitions)) { version(doc.udmVersion, 'udm'); schema(); }
+  if (Array.isArray(doc?.mappings)) { version(doc.bmdlVersion, 'bmdl'); file(); }
+  return found;
+
+  function schema() {
+    only(doc, ['udmVersion', 'id', 'version', 'name', 'source', 'definitions'], doc.id);
+    only(doc.source, ['format', 'main', 'others', 'links'], doc.id, 'source: ');
+    for (const d of doc.definitions) {
+      only(d, ['id', 'name', 'description', 'type', 'constraints'], d?.id);
+      type(d?.type, d?.id);
+      for (const c of listOf(d?.constraints)) { if (!LIMITS.includes(c?.kind)) tell(d.id, `the limit "${c?.kind}" is not known here`); else only(c, ['kind', 'value'], d.id, `${c.kind}: `); }
+    }
+  }
+  function type(t, id) {
+    if (!isObject(t)) return;
+    only(t, [['array', 'ref', 'builtin', 'object', 'union'].find(k => t[k] !== undefined)], id, 'type: ');
+    only(t.array, ['items', 'minItems', 'maxItems', 'nullableItems', 'uniqueItems'], id, 'list: '); only(t.ref, ['definition'], id, 'reference: '); only(t.object, ['elements', 'composition', 'entries'], id, 'object: ');
+    if (t.builtin !== undefined && !BUILTINS.includes(t.builtin)) tell(id, `type "${t.builtin}" is not known here`);
+    type(t.array?.items, id);
+    for (const e of listOf(t.object?.elements)) {
+      only(e, ['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive', 'examples', 'deprecated', 'access'], e?.id);
+      if (e?.role && !['property', 'element', 'attribute', 'text'].includes(e.role)) tell(e.id, `role "${e.role}" is not known here`);
+      type(e?.type, e?.id);
+    }
+    const free = t.object?.entries;
+    if (isObject(free)) {
+      only(free, ['id', 'key', 'value'], free.id ?? id, 'dynamic entries: ');
+      only(free.key, ['id', 'type', 'description', 'sensitive'], free.key?.id); only(free.value, ['id', 'type', 'nullable', 'description', 'sensitive'], free.value?.id);
+      type(free.key?.type, free.key?.id); type(free.value?.type, free.value?.id);
+    }
+    for (const c of listOf(t.object?.composition)) {
+      if (c?.kind === 'when') {
+        only(c, ['kind', 'by', 'only', 'cases'], id, 'when: ');
+        for (const x of listOf(c.cases)) only(x, ['values', 'elements', 'required', 'options'], id, 'when: ');
+      } else if (c?.kind === 'oneOf' || c?.kind === 'anyOf') only(c, ['kind', 'required', 'options'], id, `${c.kind}: `);
+      else tell(id, `composition "${c?.kind}" is not known here`);
+    }
+    if (isObject(t.union)) {
+      only(t.union, ['kind', 'options'], id, 'several kinds: ');
+      // "Exactly one" and "at least one" are not the same, so an unknown word is not taken as one of them.
+      if (!['types', 'oneOf', 'anyOf'].includes(t.union.kind)) tell(id, `several kinds: "${t.union.kind}" is not known here`);
+      for (const o of listOf(t.union.options)) { only(o, ['id', 'name', 'type'], o?.id); type(o?.type, o?.id); }
+    }
+  }
+
+  function file() {
+    only(doc, ['bmdlVersion', 'id', 'version', 'name', 'mappings'], doc.id);
+    for (const m of doc.mappings) {
+      const id = m?.id, at = { mapping: id }, see = (x, keys, where) => only(x, keys, id, where, at);
+      see(m, ['id', 'name', 'description', 'schemas', 'inputs', 'output', 'let', 'operations', 'notMapped']);
+      for (const x of listOf(m?.schemas)) see(x, ['document', 'version', 'path'], 'schemas: ');
+      for (const x of listOf(m?.inputs)) { see(x, ['name', 'type', 'required'], `input "${x?.name}": `); see(x?.type, ['document', 'definition'], `input "${x?.name}": `); }
+      see(m?.output, ['document', 'definition'], 'output: ');
+      body(m, id, at);
+    }
+  }
+  /** What a mapping and a loop have in common. */
+  function body(x, id, at) {
+    named(x?.let, id, at);
+    for (const n of listOf(x?.notMapped)) only(n, ['target', 'reason'], id, 'notMapped: ', at);
+    for (const op of listOf(x?.operations)) operation(op, at.mapping);
+  }
+  function operation(op, mapping) {
+    const id = op?.id, at = { mapping, operation: id };
+    only(op, ['id', 'description', 'accepted', 'map', 'transform', 'forEach', 'use', 'if', ...op?.if === undefined ? [] : ['then', 'elseIf', 'else']], id, '', at);
+    for (const a of listOf(op?.accepted)) { only(a, ['check', 'target', 'reason'], id, 'accepted: ', at); if (a?.check !== undefined && !codes.includes(a.check)) tell(id, `accepted: the check "${a.check}" is not known here`, at); }
+    if (op?.map) {
+      only(op.map, ['source', 'target', 'fields', 'exclude'], id, 'map: ', at); value(op.map.source, id, at);
+      for (const f of listOf(op.map.fields)) only(f, ['source', 'target'], id, 'field pair: ', at);
+    }
+    if (op?.transform) calculation(op.transform, ['target', 'literal'], id, at);
+    if (op?.forEach) { only(op.forEach, ['source', 'as', 'target', 'let', 'operations', 'notMapped'], id, 'forEach: ', at); value(op.forEach.source, id, at); body(op.forEach, id, at); }
+    if (op?.use) { only(op.use, ['mapping', 'inputs', 'target'], id, 'use: ', at); values(op.use.inputs, id, at); }
+    if (op?.if !== undefined) {
+      condition(op.if, id, at);
+      for (const b of listOf(op.elseIf)) { only(b, ['if', 'then'], id, 'elseIf: ', at); condition(b?.if, id, at); listOf(b?.then).forEach(o => operation(o, mapping)); }
+      for (const o of [...listOf(op.then), ...listOf(op.else)]) operation(o, mapping);
+    }
+  }
+  function named(list, id, at) { for (const l of listOf(list)) calculation(l, ['name', 'description', 'target'], id, at, `"${l?.name}": `); }
+  function calculation(c, more, id, at, where = '') {
+    if (!isObject(c)) return;
+    const f = typeof c.function === 'string' && Object.hasOwn(functions, c.function) ? functions[c.function] : undefined, words = c.instruction !== undefined || c.expression !== undefined;
+    only(c, [...more, 'function', 'instruction', 'expression', 'inputs', ...f?.needs ?? [], ...f?.options ?? [], ...c.function === 'flatten' ? ['let'] : []], id, where, at);
+    if (f && !words) only(c.inputs, Object.keys(f.inputs), id, `${where}${c.function}: input `, at);
+    values(c.inputs, id, at, words);
+    if (c.expression !== undefined) {
+      only(c.expression, ['language', 'text'], id, `${where}expression: `, at);
+      if (c.expression?.language !== undefined && c.expression.language !== 'feel') tell(id, `${where}the language "${c.expression.language}" is not known here. An expression is written in "feel"`, at);
+    }
+    if (f) for (const [k, list] of Object.entries(NOTES)) if (c[k] !== undefined && f.options?.includes(k) && !list.includes(c[k]) && !(fixedNote(k, c.function) && isObject(c[k]) && Object.keys(c[k]).join() === 'literal'))
+      tell(id, `${where}${k}: ${JSON.stringify(c[k])} is not known here. It can be ${list.map(w => `"${w}"`).join(' or ')}${fixedNote(k, c.function) ? ', or a fixed value' : ''}`, at);
+    if (c.function === 'default') for (const w of [c.when ?? []].flat()) if (!fallbackCases.includes(w)) tell(id, `${where}when: "${w}" is not known here`, at);
+    condition(c.where, id, at);
+    for (const e of listOf(c.each)) { only(e, ['source', 'as', 'keepEmpty'], id, `${where}each: `, at); value(e?.source, id, at); }
+    for (const b of listOf(c.by)) { only(b, ['name', 'value'], id, `${where}by: `, at); value(b?.value, id, at); }
+    if (c.function === 'flatten') named(c.let, id, at);
+  }
+  function value(v, id, at, collects = false) {
+    if (!isObject(v)) return;
+    only(v, 'literal' in v ? ['literal'] : ['from', 'path', ...collects ? ['as', 'collect'] : []], id, 'value: ', at);
+    if (collects) value(v.collect, id, at);
+  }
+  function values(all, id, at, collects) { if (isObject(all)) for (const v of Object.values(all).flat()) value(v, id, at, collects); }
+  function condition(c, id, at) {
+    if (!isObject(c)) return;
+    if (c.instruction !== undefined) { only(c, ['instruction', 'inputs'], id, 'condition: ', at); return values(c.inputs, id, at, true); }
+    for (const [test, args] of Object.entries(c)) {
+      if (!TESTS.includes(test)) { tell(id, `condition: "${test}" is not known here`, at); continue; }
+      for (const x of [args].flat()) if (test === 'and' || test === 'or') condition(x, id, at); else value(x, id, at);
+    }
+  }
+}
+
+/** What version 0.1 of BMDL does not have, in the mappings of a file. */
+export function newerBmdl(mappings) {
+  const found = new Set();
+  (function see(x) {
+    if (!x || typeof x !== 'object') return;
+    if (x.expression !== undefined) found.add('expressions ("expression")');
+    if (x.collect !== undefined) found.add('one value from each item of a list ("collect")');
+    for (const [k, v] of Object.entries(x)) if (k !== 'literal' && k !== 'table') see(v);
+  })(listOf(mappings).map(m => [m?.let, m?.operations]));
+  if (listOf(mappings).some(m => listOf(m?.inputs).some(i => i?.required !== undefined))) found.add('inputs that say if they can be missing ("required")');
+  return [...found];
+}
+
 export function check({ dir: root, udm: local, bmdls, integration, open, exists, search, all: allIn, files }) {
   const findings = [];
   let current = null; // operation, mapping or call being checked: { id, accepted, used, at }
@@ -238,24 +385,19 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     seen.add(owner.key);
   };
   const usable = new Set(); // the valid rules between fields
-  const FORMATS = { udm: ['0.1', '0.2'], links: ['0.1', '0.2'] }, READING = 6; // the versions of the formats, and of the way to read an original
-  const limitKinds = ['enum', 'minLength', 'maxLength', 'pattern', 'minimum', 'maximum', ...NEW_LIMITS];
-  const builtins = ['string', 'integer', 'decimal', 'float', 'boolean', 'date', 'time', 'dateTime', 'binary', 'any'];
+  const READING = 6; // the version of the way to read an original
   // A name that is used twice. XML can use one name for an attribute and for an element of the same object.
   const twice = (all, same) => all.filter((x, i) => x.name && all.slice(0, i).some(y => y.name === x.name && same(x, y)));
-  // What is not known here is not checked. That is said, because it can be a mistake, or something of a newer version.
-  const strange = (x, keys, id, where = '') => { if (x && typeof x === 'object') for (const k of Object.keys(x)) if (x[k] !== undefined && !keys.includes(k)) report('info', 'syntax', `${where}"${k}" is not known here, so it is not checked`, id); };
+  const strangers = doc => { for (const { id, text, ...at } of unknownIn(doc)) report('error', 'syntax', text, id, at); };
   const above = (low, high) => typeof low === 'number' && typeof high === 'number' && low > high;
   for (const doc of udm) guard(() => {
     need(doc, ['id', 'version'], `UDM document ${doc.id}`);
     const key = `${doc.id}@${doc.version}`, defs = new Map();
     if (docs.has(key)) stop('syntax', `${doc.id} has two documents with version ${doc.version}`);
     docs.set(key, { id: doc.id, defs });
-    if (doc.udmVersion !== undefined && !FORMATS.udm.includes(doc.udmVersion)) report('warning', 'syntax', `is written in version ${doc.udmVersion} of UDM, and only ${FORMATS.udm.join(' and ')} are known here. Not all of it is checked.`, doc.id);
+    strangers(doc);
     const newer = doc.udmVersion === undefined || doc.udmVersion === '0.1' ? newerThan01(doc.definitions) : [];
     if (newer.length) report('warning', 'syntax', `has ${newer.join(' and ')}, so "udmVersion" has to be 0.2`, doc.id);
-    strange(doc, ['udmVersion', 'id', 'version', 'name', 'source', 'definitions'], doc.id);
-    strange(doc.source, ['format', 'main', 'others', 'links'], doc.id, 'source: ');
     if (doc.source !== undefined) {
       const { format, main, others = [], links } = doc.source ?? {}, file = [...files].find(([, d]) => d === doc)?.[0];
       if (typeof format !== 'string' || !format.trim()) report('error', 'syntax', 'source: "format" must say which format it was', doc.id);
@@ -283,7 +425,6 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     const rules = []; // checked when all definitions are known
     // The value of a field says which others are there. It is a list of cases, and nothing is calculated.
     const dependent = (d, c, field, bad) => {
-      strange(c, ['kind', 'by', 'only', 'cases'], d.id, 'when: ');
       // "elements" says for which values a field is described. Only a field in "only" must not be there for the others.
       const only = c.only ?? [];
       if (!Array.isArray(only)) bad('"only" is not a list');
@@ -292,7 +433,6 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       if (type?.builtin === undefined || type.builtin === 'any') bad(`${c.by} is not a simple value, so it cannot decide`);
       if (!Array.isArray(c.cases) || !c.cases.length || c.cases.some(x => !x || typeof x !== 'object')) bad('"cases" has to be a list of at least one');
       for (const x of c.cases) {
-        strange(x, ['values', 'elements', 'required', 'options'], d.id, 'when: ');
         if (!Array.isArray(x.values) || !x.values.length || x.values.some(v => !['string', 'number', 'boolean'].includes(typeof v))) bad('a case has no list of "values" that are a text, a number, true or false');
         for (const v of x.values) {
           if (seen.has(v)) bad(`the value ${JSON.stringify(v)} is in more than one case`);
@@ -316,13 +456,10 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     };
     for (const d of doc.definitions) {
       unique(d.id, { key, id: doc.id }); defs.set(d.id, { ...d, doc: doc.id });
-      strange(d, ['id', 'name', 'description', 'type', 'constraints'], d.id);
       if (d.description !== undefined && typeof d.description !== 'string') report('error', 'syntax', 'description is not text', d.id);
       if (d.type.object?.elements.filter(e => e.role === 'text').length > 1) report('error', 'syntax', 'has more than one element with the role "text"', d.id);
       d.type.object?.elements.forEach(e => {
-        strange(e, ['id', 'name', 'role', 'required', 'nullable', 'type', 'default', 'description', 'sensitive', 'examples', 'deprecated', 'access'], e.id);
         if (!e.role) report('error', 'syntax', 'has no "role"', e.id);
-        else if (!['property', 'element', 'attribute', 'text'].includes(e.role)) report('info', 'syntax', `role "${e.role}" is not supported`, e.id);
         unique(e.id, { key, id: doc.id });
         for (const k of ['required', 'nullable']) if (typeof e[k] !== 'boolean') report('error', 'syntax', `"${k}" must be true or false`, e.id);
         for (const k of ['sensitive', 'deprecated']) if (e[k] !== undefined && typeof e[k] !== 'boolean') report('error', 'syntax', `"${k}" must be true or false`, e.id);
@@ -336,13 +473,11 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       if (free !== undefined) guard(() => {
         const bad = text => { throw Object.assign(new Error(text), { rule: 'syntax', id: free?.id ?? d.id }); };
         if (typeof free !== 'object' || free === null || Array.isArray(free)) bad('dynamic entries: "entries" is not an object');
-        strange(free, ['id', 'key', 'value'], free.id ?? d.id, 'dynamic entries: ');
         for (const [what, x] of [['entries', free], ['key', free.key], ['value', free.value]]) {
           if (!x || typeof x !== 'object') bad(`dynamic entries: "${what}" is missing`);
           if (typeof x.id !== 'string' || !x.id) bad(`dynamic entries: "${what}" has no "id"`);
           unique(x.id, { key, id: doc.id });
         }
-        strange(free.key, ['id', 'type', 'description', 'sensitive'], free.key.id); strange(free.value, ['id', 'type', 'nullable', 'description', 'sensitive'], free.value.id);
         if (typeof free.value.nullable !== 'boolean') report('error', 'syntax', '"nullable" must be true or false', free.value.id);
         for (const x of [free.key, free.value]) {
           if (x.sensitive !== undefined && typeof x.sensitive !== 'boolean') report('error', 'syntax', '"sensitive" must be true or false', x.id);
@@ -352,14 +487,10 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       const union = d.type.union;
       if (union !== undefined) guard(() => {
         const bad = text => { throw Object.assign(new Error(`several kinds: ${text}`), { rule: 'syntax', id: d.id }); };
-        strange(union, ['kind', 'options'], d.id, 'several kinds: ');
         if (!Array.isArray(union?.options) || union.options.length < 2 || union.options.some(o => !o || typeof o !== 'object')) bad('"options" has to be a list of at least two');
-        // "Exactly one" and "at least one" are not the same, so an unknown word is not taken as one of them.
-        if (!['types', 'oneOf', 'anyOf'].includes(union.kind)) report('warning', 'syntax', `several kinds: "${union.kind}" is not known here. It is checked like "oneOf"`, d.id);
         for (const o of union.options) {
           if (typeof o.id !== 'string' || !o.id) bad('an option has no "id"');
           unique(o.id, { key, id: doc.id });
-          strange(o, ['id', 'name', 'type'], o.id);
           if (typeof o.name !== 'string' || !o.name.trim()) report('error', 'syntax', 'has no name', o.id);
         }
         for (const o of twice(union.options, () => true)) report('warning', 'syntax', `the name "${o.name}" is used by two options`, o.id);
@@ -369,8 +500,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         const all = d.type.object.elements, bad = text => { throw Object.assign(new Error(`${c.kind}: ${text}`), { rule: 'syntax', id: d.id }); };
         const field = id => all.find(e => e.id === id) ?? (() => { throw Object.assign(new Error(`${c.kind}: ${id} is not an element of this object`), { rule: 'reference', id: d.id }); })();
         if (c.kind === 'when') return later.push(() => guard(() => { dependent(d, c, field, bad); usable.add(c); }));
-        if (c.kind !== 'oneOf' && c.kind !== 'anyOf') return report('info', 'syntax', `composition "${c.kind}" is not supported`, d.id);
-        strange(c, ['kind', 'required', 'options'], d.id, `${c.kind}: `);
+        if (c.kind !== 'oneOf' && c.kind !== 'anyOf') return; // reported already
         if (typeof c.required !== 'boolean') bad('"required" must be true or false');
         if (!Array.isArray(c.options) || c.options.length < 2 || c.options.some(o => !Array.isArray(o) || !o.length)) throw Object.assign(new Error(`${c.kind} needs at least two options, each with at least one element`), { rule: 'syntax', id: d.id });
         if (c.kind === 'anyOf') {
@@ -392,8 +522,6 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     }
     // What a type says, down to the next element or definition, which is reported by itself.
     const checkType = (t, id, own = false) => {
-      strange(t, [['array', 'ref', 'builtin', 'object', 'union'].find(k => t?.[k] !== undefined)], id, 'type: ');
-      strange(t?.array, ['items', 'minItems', 'maxItems', 'nullableItems', 'uniqueItems'], id, 'list: '); strange(t?.ref, ['definition'], id, 'reference: '); strange(t?.object, ['elements', 'composition', 'entries'], id, 'object: ');
       if (t?.array) {
         if (above(t.array.minItems, t.array.maxItems)) report('error', 'syntax', `needs at least ${t.array.minItems} items but allows at most ${t.array.maxItems}`, id);
         for (const k of ['nullableItems', 'uniqueItems']) if (t.array[k] !== undefined && typeof t.array[k] !== 'boolean') report('error', 'syntax', `"${k}" must be true or false`, id);
@@ -401,10 +529,11 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       } else if (t?.ref) {
         if (!defs.has(t.ref.definition)) report('error', 'reference', `its type ${t.ref.definition} does not exist in this schema`, id);
       } else if (t?.builtin !== undefined) {
-        if (!builtins.includes(t.builtin)) report('warning', 'syntax', `type "${t.builtin}" is not known`, id);
+        return; // one that is not known is reported already
       } else if (t?.union) {
         if (!own) report('error', 'syntax', 'a type of several kinds has to be a definition of its own', id);
       } else if (!t?.object) report('error', 'syntax', 'has no type', id);
+      else if (!own) report('info', 'syntax', 'has an object that is not a definition of its own, so its fields are not checked', id);
     };
     // Where a type leads to through its references: "family" is what cannot be told apart in a message.
     const last = t => { for (const seen = new Set(); t?.ref && defs.has(t.ref.definition) && !seen.has(t); ) { seen.add(t); t = defs.get(t.ref.definition).type; } return t; };
@@ -422,7 +551,6 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
           if (same) report('warning', 'syntax', `cannot be told apart from ${same.id}, so it is not "types" but "oneOf" or "anyOf"`, o.id);
         }
       }
-      for (const c of d.constraints ?? []) { if (!limitKinds.includes(c?.kind)) report('info', 'syntax', `the limit "${c?.kind}" is not known here, so it is not checked`, d.id); else strange(c, ['kind', 'value'], d.id, `${c.kind}: `); }
       for (const [low, high] of [['minLength', 'maxLength'], ['minimum', 'maximum']]) if (above(limit(low), limit(high))) report('error', 'syntax', `${low} ${limit(low)} is more than ${high} ${limit(high)}`, d.id);
       for (const [low, high] of [['exclusiveMinimum', 'maximum'], ['minimum', 'exclusiveMaximum'], ['exclusiveMinimum', 'exclusiveMaximum']]) if (typeof limit(low) === 'number' && limit(low) >= limit(high)) report('error', 'syntax', `${low} ${limit(low)} and ${high} ${limit(high)} allow nothing`, d.id);
       if (above(limit('fractionDigits'), limit('totalDigits'))) report('warning', 'syntax', `fractionDigits ${limit('fractionDigits')} is more than totalDigits ${limit('totalDigits')}`, d.id);
@@ -477,6 +605,12 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     }
   }
 
+  for (const doc of new Set([...home.values()].map(h => h.doc))) {
+    strangers(doc);
+    if (doc.bmdlVersion === undefined) report('error', 'syntax', 'has no "bmdlVersion"', doc.id);
+    const newer = doc.bmdlVersion === '0.1' ? newerBmdl(doc.mappings) : [];
+    if (newer.length) report('warning', 'syntax', `has ${newer.join(' and ')}, so "bmdlVersion" has to be 0.2`, doc.id);
+  }
   bmdl.mappings.forEach((m, i) => {
     unique(m.id, { key: `mapping ${i}`, id: `mapping ${i}` });
     mappings.set(m.id, m);
@@ -601,6 +735,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
   const problem = (v, t) => {
     const k = kind(t), limit = kind => limits(t).find(c => c.kind === kind)?.value;
     if (typeof v === 'string' && temporal[k] && !temporal[k](v)) return `is not a valid ${k}`;
+    if (typeof v === 'string' && k === 'dateTime' && !v.endsWith('Z')) return 'is not in UTC, which ends with "Z"';
     if (limit('enum') && !limit('enum').includes(v)) return `is not one of ${limit('enum').join(', ')}`;
     const length = [...String(v)].length;
     if (typeof v === 'string' && length < limit('minLength')) return `is shorter than ${limit('minLength')} characters`;
@@ -769,17 +904,17 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
     for (const [k, l] of [['pattern', 'patterns'], ['format', 'formats']]) for (const v of a[l]) if (b[l].includes(v)) known.push({ kind: k, value: v });
     return { builtin, known };
   };
+  const plain = v => { if (typeof v === 'object' && v !== null) stop('syntax', 'a fixed value is a text, a number, true, false or null'); };
   const operand = (o, scope) => {
-    if (o && 'literal' in o) return literalType(o.literal);
+    if (o && 'literal' in o) return plain(o.literal), literalType(o.literal);
     need(o, ['from'], 'value');
     const type = scopeType(o, scope);
     if (o.path?.length) usesOf(steps(type, o.path), 'source', o.from);
     return at(type, o.path);
   };
   const define = (scope, name, type) => name.includes('.') ? stop('syntax', `the name "${name}" contains a dot`) : Object.hasOwn(scope, name) ? stop('syntax', `the name "${name}" is already used here`) : { ...scope, [name]: type };
-  const compare = new Set(['equals', 'notEquals', 'greaterThan', 'greaterThanOrEqual', 'lessThan', 'lessThanOrEqual']);
   function condition(c, scope) {
-    if (typeof c?.instruction === 'string') return void Object.values(c.inputs ?? {}).flat().forEach(o => operand(o, scope));
+    if (typeof c?.instruction === 'string') return void Object.values(c.inputs ?? {}).flat().forEach(o => collected(o, scope));
     const [[name, args] = [], ...more] = Object.entries(c ?? {});
     if (more.length) stop('syntax', `a condition has more than one test: ${Object.keys(c)}`);
     if (name === 'and' || name === 'or') {
@@ -787,7 +922,7 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       return args.forEach(x => condition(x, scope));
     }
     if (name === 'exists' || name === 'notExists') return void operand(args, scope);
-    if (!compare.has(name) || args?.length !== 2) stop('syntax', `invalid condition ${JSON.stringify(c)}`);
+    if (!COMPARISONS.includes(name) || args?.length !== 2) stop('syntax', `invalid condition ${JSON.stringify(c)}`);
     const [a, b] = args.map(o => operand(o, scope)), [x, y] = [kind(a), kind(b)], numeric = ['integer', 'decimal', 'float'];
     if (x && y && x !== y && !(numeric.includes(x) && numeric.includes(y)) && !(x === 'date' && y === 'string')
       && !args.some((o, i) => typeof o.literal === 'string' && temporal[[y, x][i]])) return warn('comparison', `comparison of ${x} with ${y}`);
@@ -798,9 +933,34 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       if (text) warn('literalValue', `comparison with ${JSON.stringify(o.literal)}, which ${text}`);
     });
   }
+  /** One value from each item of a list, for a text that reads it by name. */
+  function collected(o, scope) {
+    if (o?.as === undefined && o?.collect === undefined) return operand(o, scope);
+    need(o, ['from', 'as', 'collect'], 'value');
+    const { from, path } = o, item = itemType(operand({ from, path }, scope), `"${o.as}"`);
+    return { array: { items: operand(o.collect, define(scope, o.as, item)) } };
+  }
+  /** A calculation in FEEL. Its text is not read yet, and never calculated. What it reads is checked. */
+  function calculated(f, inputs, where) {
+    const { language, text } = f.expression ?? {};
+    if (typeof language !== 'string' || typeof text !== 'string' || !text.trim()) stop('syntax', `${where}: "expression" needs a "language" and a "text"`);
+    if (language !== 'feel') return null;
+    for (const [name, types] of Object.entries(inputs)) {
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name) || FEEL_WORDS.includes(name)) report('error', 'syntax', `${where}: FEEL cannot read the name "${name}". It has only letters, digits and "_", and is no word of FEEL`);
+      for (const t of types) {
+        const x = resolve(t), one = x?.array ? resolve(x.array.items) : x;
+        if (one && (one.builtin === undefined || ['any', 'binary'].includes(one.builtin))) report('error', 'syntax', `${where}: "${name}" has to be a simple value or a list of them, and not ${one.builtin ? `"${one.builtin}"` : one.array ? 'a list of lists' : one.union ? 'a value of several kinds' : 'an object'}`);
+      }
+    }
+    report('info', 'syntax', `${where}: the text of this expression is not checked yet`);
+    return null;
+  }
   function result(f, scope, where) {
-    const inputs = Object.fromEntries(Object.entries(f.inputs ?? {}).map(([k, o]) => [k, [o].flat().map(x => operand(x, scope))]));
-    if ('instruction' in f || 'expression' in f) return null;
+    const words = 'instruction' in f || 'expression' in f, forms = ['literal', 'function', 'instruction', 'expression'].filter(k => k in f);
+    if (forms.length > 1) stop('syntax', `${where}: only one of ${forms.map(k => `"${k}"`).join(' and ')} is possible`);
+    const inputs = Object.fromEntries(Object.entries(f.inputs ?? {}).map(([k, o]) => [k, [o].flat().map(x => words ? collected(x, scope) : operand(x, scope))]));
+    if ('expression' in f) return calculated(f, inputs, where);
+    if (words) { if (typeof f.instruction !== 'string' || !f.instruction.trim()) stop('syntax', `${where}: "instruction" has no text`); return null; }
     need(f, ['function'], 'transform');
     const expect = (k, t) => inputs[k].forEach(x => fits(x, t, `${where} (${f.function})`));
     if (Object.hasOwn(functions, f.function)) {
@@ -827,7 +987,9 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         return inputs.value[0];
       }
       case 'multiply': return inputs.values.some(x => !kind(x)) ? null : product(inputs.values);
-      case 'formatDate': if (!['dateTime', 'time'].includes(kind(inputs.value[0]))) expect('value', { builtin: 'date' }); return STR;
+      case 'formatDate':
+        if (f.pattern !== undefined && !(typeof f.pattern === 'string' && /^(YYYY|MM|DD|HH|mm|ss|[^A-Za-z])+$/.test(f.pattern))) stop('syntax', `${where}: a pattern has only the parts YYYY, MM, DD, HH, mm and ss, and no other letters. Describe everything else in words`);
+        if (!['dateTime', 'time'].includes(kind(inputs.value[0]))) expect('value', { builtin: 'date' }); return STR;
       case 'generate': {
         if (f.inputs) stop('syntax', 'generate has no "inputs"');
         const builtin = generated[f.what];
@@ -1166,8 +1328,13 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
         return;
       } else if (k === 'transform') {
         const nullable = steps(target, path).at(-1)?.nullable, fallback = o.function === 'default' ? [o.inputs?.fallback].flat()[0] : undefined;
-        if ('literal' in o && (o.literal === null || typeof o.literal !== 'object')) { literalFits(o.literal, to, where, nullable); given = { literal: o.literal }; }
-        else { const type = 'literal' in o ? null : result(o, scope, where); verify(type, to, path); given = { type }; }
+        if ('literal' in o) plain(o.literal);
+        if ('literal' in o && !('function' in o || 'instruction' in o || 'expression' in o)) { literalFits(o.literal, to, where, nullable); given = { literal: o.literal }; }
+        else {
+          const type = result(o, scope, where);
+          if (o.expression && ['object', 'list', 'one of several kinds'].includes(kind(to))) stop('syntax', `${where}: an expression gives one simple value, and this is ${kind(to) === 'one of several kinds' ? 'a value of several kinds' : `${kind(to) === 'object' ? 'an' : 'a'} ${kind(to)}`}`);
+          verify(type, to, path); given = { type };
+        }
         if (o.function && o.function !== 'default') part = ofKinds(Object.values(o.inputs ?? {}).flat(), scope);
         if (part?.maybe && steps(target, path).at(-1)?.required && !steps(target, path).slice(0, -1).some(e => e.role === 'option')) warn('optionalToRequired', `${where}: optional source, required target`);
         // The fallback also ends up in the target.
@@ -1201,7 +1368,11 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
           if (mine && mine !== s.version) stop('reference', `${m.id} uses ${s.document} ${s.version}, but its caller uses ${mine}`);
         }
         need(o.inputs, m.inputs.map(i => i.name), `use of ${m.id}`);
-        m.inputs.forEach(i => suits(operand(o.inputs[i.name], scope), named(i.type), `${m.id} input ${i.name}`));
+        m.inputs.forEach(i => {
+          const given = o.inputs[i.name], where = `${m.id} input ${i.name}`;
+          suits(operand(given, scope), named(i.type), where);
+          if (i.required !== false && given?.from && presence(given.from, given.path ?? [], scope).absent) warn('optionalToRequired', `${where}: "${given.from}" can be missing, but this input is always there`);
+        });
         suits(named(m.output), to, where);
         mapping(m, stack);
       }
@@ -1373,7 +1544,14 @@ export function check({ dir: root, udm: local, bmdls, integration, open, exists,
       tally = zero(); base = [];
       // One that is used by another one gets its values from there, so only the direction of its result is the same.
       flow = stack.length ? { out: flow.out, in: new Map(m.inputs.map(i => [i.name, new Set(flow.in?.values()).size === 1 ? [...flow.in.values()][0] : undefined])) } : messages.get(m.id) ?? {};
-      const open = complete(m, Object.fromEntries(m.inputs.map(i => [i.name, named(i.type)])), named(m.output), [...stack, m.id]);
+      for (const [n, i] of m.inputs.entries()) {
+        if (typeof i.name !== 'string' || !i.name.trim()) report('error', 'syntax', 'an input has no name');
+        else if (i.name.includes('.')) report('error', 'syntax', `the name "${i.name}" contains a dot`);
+        if (m.inputs.findIndex(x => x.name === i.name) < n) report('error', 'syntax', `two inputs are called "${i.name}"`);
+        if (i.required !== undefined && typeof i.required !== 'boolean') report('error', 'syntax', `input "${i.name}": "required" must be true or false`);
+      }
+      // Everything that is read from an input that can be missing can be missing, too.
+      const open = complete(m, Object.fromEntries(m.inputs.map(i => [i.name, i.required === false ? { ...named(i.type), absent: true } : named(i.type)])), named(m.output), [...stack, m.id]);
       if (!stack.length) { unfilled.set(m.id, open); progress.set(m.id, tally); }
     } finally { [view, current, tally, base, flow] = outer; }
   }

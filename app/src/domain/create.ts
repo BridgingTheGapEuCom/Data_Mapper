@@ -3,7 +3,7 @@ import { companionOf, companionText, type Companion, type Imported as Links } fr
 import { rewritten } from './convert/decide';
 import { sha256 } from './convert/sha256';
 import type { BmdlDocument, Definition, DefinitionRef, FileRef, Mapping, UdmDocument } from './formats';
-import { fileName, folderOf, join, LARGE_SCHEMA, originalsOf, relative, usesNew, type Project } from './project';
+import { fileName, folderOf, join, LARGE_SCHEMA, originalsOf, relative, usesNew, type Project, onlyRead } from './project';
 
 // New files, and new mappings in a file. Nothing is decided for the architect: what they have not said is left out, and
 // the checker says that it is missing.
@@ -154,6 +154,8 @@ export function newMapping(project: Project, { name, file: path, output, inputs 
   }
   const there = project.units.flatMap(u => u.mappingFiles).find(f => f.path === path), wrong = there ? undefined : wrongPath(project, path);
   if (wrong) return { refused: wrong };
+  const why = there && onlyRead(there.doc);
+  if (why) return { refused: why };
   if (!there && !/[^/]\.bmdl\.json$/.test(path)) return { refused: 'The name of a mapping file ends with .bmdl.json' };
   const schemas = new Map<string, { path: string; doc: UdmDocument }>(), typed = (t: Typed): DefinitionRef | undefined => {
     const s = project.schemas.find(x => x.path === t.path), other = s && schemas.get(s.doc.id);

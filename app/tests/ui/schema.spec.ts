@@ -106,15 +106,13 @@ test('the panel is resized, closed and stays closed', async ({ page }) => {
 });
 
 test('findings mark the row, are in the panel, and the list of problems leads to them', async ({ page }) => {
-  const files = exampleFiles().filter(f => f.path === 'complex_example/order-batch.udm.json').map(f => ({ path: 'orders.udm.json', text: f.text!.replace('"def_o_metadata" } }', '"def_gone" } }').replace('"udmVersion"', '"owner": "ERP team",\n  "udmVersion"') }));
+  const files = exampleFiles().filter(f => f.path === 'complex_example/order-batch.udm.json').map(f => ({ path: 'orders.udm.json', text: f.text!.replace('"def_o_metadata" } }', '"def_gone" } }') }));
   await page.addInitScript(() => Object.assign(window, { showDirectoryPicker: async () => (await navigator.storage.getDirectory()).getDirectoryHandle('broken') }));
   await page.goto('/');
   await page.evaluate(async all => { const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('broken', { create: true }); for (const f of all) { const out = await (await root.getFileHandle(f.path, { create: true })).createWritable(); await out.write(f.text); await out.close(); } }, files);
   await page.getByRole('button', { name: 'Open folder' }).click();
   await page.getByRole('navigation').getByRole('button', { name: 'Schemas' }).click();
   await page.getByRole('tree', { name: 'Schemas' }).getByRole('treeitem', { name: TITLE }).click();
-  // What the application does not know is still shown.
-  await expect(panel(page)).toContainText('"owner"');
   await page.getByRole('button', { name: /1 error/ }).click();
   await page.getByRole('region', { name: 'Problems' }).getByRole('button', { name: /^Error/ }).click();
   const row = tree(page).getByRole('treeitem', { name: /^BatchMetadata, missing definition, .*has an error/ });

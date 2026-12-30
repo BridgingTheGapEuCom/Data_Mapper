@@ -28,6 +28,16 @@ A project is a folder. The start screen offers:
 - **Reload** reads an opened folder again.
 - A file that is not valid is listed as "not valid" and shown as text.
 
+### Files that are only for reading
+
+A schema or a mapping file can have something that the application does not know: a mistake, or something from a newer version. A change could then break it, so the file is only for reading.
+
+- A message above the document says why. **Show what is not known** lists each thing.
+- Everything is still shown, and a schema can still be exported or get a newer version as a new file. What is not known is an error in the list of problems.
+- The buttons and fields that change the file are not there. A change that would also touch this file, such as a new name for an input, is refused as a whole.
+- To change the file here, take out what is not known in a text editor, and choose **Reload**.
+- Functions of your own do not make a file read-only.
+
 ## Finding your way around
 
 - **Project explorer:** the four buttons at the left list integrations, mappings, schemas and example payloads. Choosing the open one again closes the explorer.
@@ -529,7 +539,7 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 
 ## Not possible yet
 
-- **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
+- **Mappings:** expressions, values that are collected from each item of a list, and functions of your own. They are shown and kept, but have to be changed in the file. The text of an expression is not checked.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
 - **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original XSD with several files, new and removed fields there, changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.

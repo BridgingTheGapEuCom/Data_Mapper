@@ -27,7 +27,14 @@ export function readersOf(mapping: Mapping, at: JSONPath): Reader[] {
     out.push({ at, from: o.from, by });
     return o.path?.length ? undefined : shape;
   }
-  const inputs = (all: Calculation['inputs'], names: Names, at: JSONPath) => Object.fromEntries(Object.entries(all ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.map((o, i) => read(o, names, [...at, k, i]))[0] : read(v, names, [...at, k])]));
+  /** Also what is collected from each item of a list. */
+  function value(o: Operand | undefined, names: Names, at: JSONPath): Shape {
+    const shape = read(o, names, at);
+    if (!o?.collect) return shape;
+    value(o.collect, { ...names, [o.as ?? '']: { shape: inner(shape) } }, [...at, 'collect']);
+    return undefined;
+  }
+  const inputs = (all: Calculation['inputs'], names: Names, at: JSONPath) => Object.fromEntries(Object.entries(all ?? {}).map(([k, v]) => [k, Array.isArray(v) ? v.map((o, i) => value(o, names, [...at, k, i]))[0] : value(v, names, [...at, k])]));
   function condition(c: Condition | undefined, names: Names, at: JSONPath): void {
     if (typeof c?.instruction === 'string') return void inputs(c.inputs as Calculation['inputs'], names, [...at, 'inputs']);
     for (const [test, args] of Object.entries(c ?? {})) {

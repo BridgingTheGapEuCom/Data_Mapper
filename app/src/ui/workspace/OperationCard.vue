@@ -9,7 +9,7 @@ import { describe, findingText } from '../../domain/describe';
 import type { Finding } from '../../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { mappingsOf } from '../../domain/project';
 import Icon from '../Icon.vue';
-import { useSession, type Doc } from '../session';
+import { useLocked, useSession, type Doc } from '../session';
 import { checkOf, type Accepted, type Draft, type Reading, type RuleAt } from '../../domain/ruleEdit';
 import type { Operand } from '../../domain/formats';
 import type { Around, ConditionAt, ConditionDraft } from '../../domain/conditionEdit';
@@ -33,7 +33,7 @@ const { doc, relations, chosen, names, findings, fieldName, titleOf, textOf, not
 }>();
 const large = defineModel<boolean>('large', { required: true });
 const emit = defineEmits<{ close: []; choose: [relation: string | undefined]; outer: [relation: Relation]; back: []; field: [key: string]; together: []; remove: []; change: []; fill: []; cancel: []; condition: [id?: string]; other: []; uncondition: [id: string]; value: [group: ValueGroup, name?: string]; unvalue: [group: ValueGroup, name: string]; pick: [done: (o: Operand) => void, at?: Reading]; unaccept: [index: number] }>();
-const session = useSession(), box = useTemplateRef('box');
+const locked = useLocked(), session = useSession(), box = useTemplateRef('box');
 
 const relation = computed(() => relations.find(r => r.id === chosen));
 const unit = computed(() => session.unitOf(doc));
@@ -81,7 +81,7 @@ async function give(f: Finding) { wrong.value = await accept(f, reason.value) ??
       <template v-else-if="!relation && branches"><ol class="choice" aria-label="Branches, of which one is used">
         <li v-for="b in branches" :key="b.relation.id"><button @click="pick(b.relation.id)"><strong class="word">{{ b.word }}</strong> {{ b.test }} → {{ b.text }}</button></li>
       </ol>
-      <div class="foot"><button class="bordered" @click="emit('other')">Fill it in other cases</button></div></template>
+      <div v-if="!locked" class="foot"><button class="bordered" @click="emit('other')">Fill it in other cases</button></div></template>
       <ul v-else-if="!relation" class="choice">
         <li v-for="r in relations" :key="r.id"><button @click="pick(r.id)"><strong>{{ titleOf(r) }}</strong> <span class="muted">{{ fieldName(r.target).field.split(' / ').at(-1) }}</span> {{ textOf(r) }}</button></li>
       </ul>

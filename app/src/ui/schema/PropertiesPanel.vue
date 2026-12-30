@@ -16,6 +16,7 @@ import { changesText, type Original, type Said } from '../convert/original';
 import Icon from '../Icon.vue';
 import PropertiesFrame from '../properties/PropertiesFrame.vue';
 import OnlyOriginal from './OnlyOriginal.vue';
+import { useLocked } from '../session';
 import PropertyInput, { type Input, type Option } from '../properties/PropertyInput.vue';
 import { baseOf, baseValue, roleOptions, typeOptions } from './typeOptions';
 
@@ -362,7 +363,8 @@ async function promote(d: Definition) {
   promoteProblem.value = await change(editor.setDefinitionName(d.id, newName.value)) ?? '';
   if (!promoteProblem.value) promoting.value = undefined;
 }
-const canPromote = (s: Section) => { const d = s.definition ?? (s.title === 'Definition' && item.value && !item.value.element ? item.value.definition : undefined); return d && !d.name ? d : undefined; };
+const locked = useLocked();
+const canPromote = (s: Section) => { if (locked.value) return undefined; const d = s.definition ?? (s.title === 'Definition' && item.value && !item.value.element ? item.value.definition : undefined); return d && !d.name ? d : undefined; };
 
 const title = computed(() => { const x = item.value; return !x ? model.doc.name ?? 'Schema' : x.element ? elementName(x.element) : model.nameOf(x.definition); });
 const kind = computed(() => { const x = item.value; return !x ? 'Schema' : x.element ? entryTitle[x.element.role] ?? 'Field' : x.definition.name ? 'Reusable definition' : 'Anonymous definition'; });
@@ -402,13 +404,13 @@ const about = computed((): Line[] => {
           <template v-else-if="origin.state === 'apart'"><p v-if="origin.problem" class="unlinked" role="status">{{ origin.problem.replace(/\.$/, '') }}.</p>
           <p v-else class="note muted">It is not known where each field comes from, so nothing can be said about changes since the import.</p></template>
         </section>
-        <p v-if="origin.state === 'apart'" class="give"><button class="bordered" title="Find out where each field comes from in the file that this schema was made from. The schema stays as it is." @click="emit('connect')">Connect with the original</button></p>
-        <p v-if="origin.state === 'connected' && older(origin.companion)" class="give"><button class="bordered" title="The application understands more of the original now than at the import. See what the schema would get. Your changes and all IDs stay." @click="emit('again')">Read the original again</button></p>
+        <p v-if="origin.state === 'apart' && !locked" class="give"><button class="bordered" title="Find out where each field comes from in the file that this schema was made from. The schema stays as it is." @click="emit('connect')">Connect with the original</button></p>
+        <p v-if="origin.state === 'connected' && !locked && older(origin.companion)" class="give"><button class="bordered" title="The application understands more of the original now than at the import. See what the schema would get. Your changes and all IDs stay." @click="emit('again')">Read the original again</button></p>
         <p v-if="originals.length && originals.every(o => o.there)" class="give"><button class="bordered" title="See what the import changed or lost, and what was changed since" @click="emit('compare')">Compare with the original</button></p>
         <p class="give"><button class="bordered" title="Make a new version from a newer file in another format. The IDs of what is the same stay." @click="emit('newer')">Import a newer version</button></p>
         <p class="give"><button class="bordered" title="Make a file in another format, without changing the project" @click="emit('export')">Export this schema</button></p>
         <p v-for="c in copies" :key="c" class="copy">The same version of this schema is also in <span class="path">{{ c }}</span>. A change to one file does not change the other.</p>
-        <p class="muted">Select a field or a definition to see and change its properties.</p>
+        <p class="muted">Select a field or a definition to see {{ locked ? '' : 'and change ' }}its properties.</p>
       </template>
       <section v-for="(s, i) in sections" :key="i" :aria-label="s.title">
         <h3>{{ s.title }}</h3>
@@ -424,7 +426,7 @@ const about = computed((): Line[] => {
           <summary><Icon name="chevron" />{{ s.kinds.length }} kinds</summary>
           <ul><li v-for="k in s.kinds" :key="k.id"><button class="link" @click="emit('place', k.id)">{{ k.name }}</button><span v-if="k.text !== k.name" class="muted">{{ ' ' }}{{ k.text }}</span></li></ul>
         </details>
-        <button v-if="s.more" class="bordered" title="Add one more kind that the value can be" @click="emit('kind', s.more)">Add a kind</button>{{ ' ' }}
+        <button v-if="s.more && !locked" class="bordered" title="Add one more kind that the value can be" @click="emit('kind', s.more)">Add a kind</button>{{ ' ' }}
         <template v-for="d in [canPromote(s)]" :key="d?.id">
           <form v-if="d && promoting === d.id" class="promote" @submit.prevent="promote(d)" @keydown.esc.stop="promoting = undefined">
             <label :for="`promote-${d.id}`">Name of the reusable definition</label>
@@ -451,7 +453,7 @@ const about = computed((): Line[] => {
         </details>
         <p v-else class="muted">No mapping or integration names it. A rule for a whole object is listed at that object.</p>
       </section>
-      <div v-if="removal" class="foot">
+      <div v-if="removal && !locked" class="foot">
         <button v-if="'edit' in removal" class="bordered" @click="emit('remove')">{{ removal.what }}</button>
         <p v-else class="muted">{{ removal.refused }}</p>
       </div>

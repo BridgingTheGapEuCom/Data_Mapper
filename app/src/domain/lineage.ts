@@ -46,6 +46,7 @@ export function operand(o: Operand | undefined, scope: Scope): Origin {
   const [first, ...rest] = o.from.split('.');
   let origin = scope[first] ?? nothing;
   for (const name of rest) origin = origin.row?.[name] ?? nothing;
+  if (o.collect) return operand(o.collect, { ...scope, [o.as ?? '']: operand({ from: o.from, path: o.path }, scope) });
   if (!o.path?.length || origin.calculated) return origin;
   // The path continues inside the value; a field that only chose the value stays as it is.
   return { ...origin, row: undefined, fields: origin.fields.map(f => f.role === 'value' ? { ...f, path: [...f.path, ...o.path!] } : f) };

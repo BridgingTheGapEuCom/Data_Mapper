@@ -29,6 +29,7 @@ const isOperand = (v: unknown): v is Operand => Boolean(v && typeof v === 'objec
 
 /** "order.customer.name". Inside a "find" or "filter", the name of the item itself is left out. */
 const source = (names: Names, item?: string) => (o: Operand): string => {
+  if (o.collect) return `${source(names, o.as)(o.collect)} of each ${source(names, item)({ from: o.from, path: o.path })}`;
   if ('literal' in o) return literal(o.literal);
   const path = (o.path ?? []).map(id => names.get(id) ?? id), from = o.from ?? '';
   const start = item !== undefined && (from === item || from.startsWith(`${item}.`)) && (path.length || from !== item) ? from.slice(item.length + 1) : from;

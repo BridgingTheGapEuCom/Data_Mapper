@@ -3,11 +3,12 @@
 import { nextTick, ref, useId, useTemplateRef } from 'vue';
 import type { InputInfo } from '../../domain/inputEdit';
 import { inputName } from '../integration/options';
+import { useLocked } from '../session';
 import type { Option } from '../properties/PropertyInput.vue';
 
 export type InputChange = { add: string; name: string } | { rename: string; name: string } | { remove: string };
 const { inputs, definitions, change } = defineProps<{ inputs: InputInfo[]; /** What an input can be. */ definitions: Option[]; /** Returns what is wrong, if it cannot be done. */ change: (c: InputChange) => Promise<string | undefined> }>();
-const id = useId(), root = useTemplateRef('root'), problem = ref(''), name = ref(''), value = ref(''), typed = ref(false);
+const id = useId(), locked = useLocked(), root = useTemplateRef('root'), problem = ref(''), name = ref(''), value = ref(''), typed = ref(false);
 /** The input that gets another name; an empty text is the new one. */
 const editing = ref<string>();
 const groups = () => [...Map.groupBy(definitions, o => o.group ?? '')];
@@ -36,7 +37,7 @@ async function run(c: InputChange) {
         <template v-else>
           <strong>{{ i.name }}</strong> <span class="muted">{{ i.type }}</span>
           <p class="muted">{{ i.uses.length ? `Used by ${i.uses.length > 6 ? `${i.uses.slice(0, 6).join(', ')} and ${i.uses.length - 6} more` : i.uses.join(', ')}` : 'Not used yet' }}</p>
-          <div class="buttons">
+          <div v-if="!locked" class="buttons">
             <button class="bordered" :aria-label="`Rename ${i.name}`" @click="start(i.name)">Rename</button>
             <button v-if="!i.uses.length && inputs.length > 1" class="bordered" :aria-label="`Remove ${i.name}`" @click="run({ remove: i.name })">Remove</button>
           </div>
@@ -51,7 +52,7 @@ async function run(c: InputChange) {
       <p v-if="problem" class="wrong" role="alert">{{ problem }}</p>
       <div class="buttons"><button class="bordered" type="submit">Add input</button><button class="bordered" type="button" @click="stop">Cancel</button></div>
     </form>
-    <button v-else class="bordered more" @click="start('')">New input</button>
+    <button v-else-if="!locked" class="bordered more" @click="start('')">New input</button>
   </div>
 </template>
 <style scoped>

@@ -21,7 +21,7 @@ export interface Description {
 
 export type Names = ReadonlyMap<string, string>;
 const path = (ids: string[] | undefined, names: Names) => (ids ?? []).map(id => names.get(id) ?? id).join(' / ');
-const operand = (o: Operand | undefined, names: Names): string => !o ? '' : 'literal' in o ? JSON.stringify(o.literal) : [o.from, path(o.path, names)].filter(Boolean).join(' / ');
+const operand = (o: Operand | undefined, names: Names): string => !o ? '' : o.collect ? `${operand(o.collect, names)} of each ${o.as} in ${operand({ from: o.from, path: o.path }, names)}` : 'literal' in o ? JSON.stringify(o.literal) : [o.from, path(o.path, names)].filter(Boolean).join(' / ');
 
 const signs: Record<string, string> = { equals: '=', notEquals: '≠', greaterThan: '>', greaterThanOrEqual: '≥', lessThan: '<', lessThanOrEqual: '≤' };
 export function conditionText(c: Condition | undefined, names: Names, show = (o: Operand) => operand(o, names)): string {

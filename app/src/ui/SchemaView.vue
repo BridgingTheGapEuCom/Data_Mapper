@@ -9,13 +9,14 @@ import { isPart, type TreeNode } from '../domain/tree';
 import NewItem from './schema/NewItem.vue';
 import { useOnlyOriginal, useOriginal } from './convert/original';
 import PropertiesPanel from './schema/PropertiesPanel.vue';
-import { useSession, type Doc } from './session';
+import { provideLocked, useSession, type Doc } from './session';
 import SplitHandle from './SplitHandle.vue';
 import TreePanel from './tree/TreePanel.vue';
 
 const { doc } = defineProps<{ doc: Doc }>();
 type Tab = 'structure' | 'definitions';
 const session = useSession(), view = session.view(doc.id), { properties } = session.layout;
+const locked = provideLocked(session, doc);
 const model = computed(() => session.schemaOf(doc)), findings = computed(() => session.resultOf(doc)?.findings ?? []), names = computed(() => session.namesOf(doc));
 const originals = computed(() => session.project.value!.schemas.filter(s => s.path === doc.path).flatMap(originalsOf).map(path => ({ path, there: session.project.value!.files.has(path) })));
 const copies = computed(() => copiesOf(session.project.value!, doc.path));
@@ -98,7 +99,7 @@ async function change(c: Change): Promise<string | undefined> {
 }
 /** The mappings and message parts that use what is selected. */
 const users = computed(() => properties.open && selected.value ? schemaUsers(session.project.value!, doc.path, idOf(selected.value)) : []);
-const room = computed(() => selected.value ? editor.value?.room(model.value?.item(selected.value)) : undefined);
+const room = computed(() => selected.value && !locked.value ? editor.value?.room(model.value?.item(selected.value)) : undefined);
 function startField() {
   const { into, after, role } = room.value!, places = into.name ? model.value!.placesOf(into.id).length : 0;
   adding.value = { into: into.id, after, field: { into: model.value!.nameOf(into), role, note: places > 1 ? `${into.name} is used in ${places} places. The field is added to all of them.` : undefined } };
@@ -176,15 +177,15 @@ const info = (node: TreeNode) => { const l = level(node); return { notes: l ? [`
       <div class="trees">
         <TreePanel v-show="tab === 'structure'" ref="structureTree" v-model:expanded="view.expanded.schema" :roots="structure" :label="session.titleOf(doc)" :selected :info @select="select">
           <template #tools>
-            <button class="bordered" :disabled="!room" :title="room ? 'Add a field to the selected object, or after the selected field' : 'Select an object or a field first'" @click="startField">Add field</button>
-            <button class="bordered add" title="Add a reusable definition" @click="startDefinition">Add definition</button>
+            <button v-if="!locked" class="bordered" :disabled="!room" :title="room ? 'Add a field to the selected object, or after the selected field' : 'Select an object or a field first'" @click="startField">Add field</button>
+            <button v-if="!locked" class="bordered add" title="Add a reusable definition" @click="startDefinition">Add definition</button>
           </template>
           <template #action="{ node }"><span v-if="level(node)" class="level" :class="level(node)" aria-hidden="true">{{ level(node) === 'error' ? '✕' : '!' }}</span></template>
         </TreePanel>
         <TreePanel v-show="tab === 'definitions'" ref="definitionsTree" v-model:expanded="view.expanded.definitions" :roots="definitions" :label="`Definitions of ${session.titleOf(doc)}`" noun="definitions and fields" :selected :info @select="select">
           <template #tools>
-            <button class="bordered" :disabled="!room" :title="room ? 'Add a field to the selected object, or after the selected field' : 'Select an object or a field first'" @click="startField">Add field</button>
-            <button class="bordered add" title="Add a reusable definition" @click="startDefinition">Add definition</button>
+            <button v-if="!locked" class="bordered" :disabled="!room" :title="room ? 'Add a field to the selected object, or after the selected field' : 'Select an object or a field first'" @click="startField">Add field</button>
+            <button v-if="!locked" class="bordered add" title="Add a reusable definition" @click="startDefinition">Add definition</button>
           </template>
           <template #action="{ node }"><span v-if="level(node)" class="level" :class="level(node)" aria-hidden="true">{{ level(node) === 'error' ? '✕' : '!' }}</span></template>
         </TreePanel>

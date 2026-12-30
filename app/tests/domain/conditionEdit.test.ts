@@ -209,10 +209,10 @@ test('the cases of a condition change places with their rules, and one is remove
   expect(ifs(after(empty, edited(w)))).toEqual([]);
 });
 
-test('a case with something unknown keeps its place', () => {
+test('a condition with something unknown is not changed', () => {
   const { path, doc } = mapping(FIRST), copy = structuredClone(doc) as typeof doc, op = copy.mappings.find(m => m.id === FIRST.mapping)!.operations.at(-1)!;
   op.elseIf = [{ if: { exists: euro.left }, then: [], note: 'x' } as never];
-  const p = after(FIRST, { path, text: JSON.stringify(copy, null, 2), label: '', mapping: '' }), at = got<ConditionAt>(conditionAt(p, relation(p, CURRENCY), 'op_currency_condition'));
-  expect(why(writeCondition(p, at, { ...at.draft, cases: [...at.draft.cases].reverse() }))).toMatch(/does not know/);
-  expect(writeCondition(p, at, at.draft)).toHaveProperty('edit');
+  const p = after(FIRST, { path, text: JSON.stringify(copy, null, 2), label: '', mapping: '' });
+  expect(why(conditionAt(p, relation(p, CURRENCY), 'op_currency_condition'))).not.toBe('possible');
+  expect(conditionsAround(p, relation(p, CURRENCY))).toBeUndefined();
 });

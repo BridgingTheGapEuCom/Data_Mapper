@@ -53,7 +53,7 @@ export function inputsOf(project: Project, path: string, id: string): InputInfo[
   const f = find(project, path, id);
   if (!f) return [];
   const { found, at } = f, schemas = new Schemas(project, found.mapping.schemas, folderOf(path)), names = schemas.names(), readers = readersOf(found.mapping, at);
-  return found.mapping.inputs.map((x, i) => ({ name: x.name, type: schemas.definition(x.type.definition)?.name ?? x.type.definition, uses: usesOf(found, givenAt([...at, 'inputs', i]), readers, names) }));
+  return found.mapping.inputs.map((x, i) => ({ name: x.name, type: `${schemas.definition(x.type.definition)?.name ?? x.type.definition}${x.required === false ? ', can be missing' : ''}`, uses: usesOf(found, givenAt([...at, 'inputs', i]), readers, names) }));
 }
 
 /** The files of a change while it is being made. */

@@ -124,7 +124,8 @@ test('small facts are written where they belong, need version 0.2, and leave not
   expect(Object.keys(doc.definitions[2])).toEqual(['id', 'description', 'type', 'constraints']);
   step(e => e.setList(itemOf(e, 'el_b'), true)); doc = step(e => e.setItems('def_b_list', 'uniqueItems', true));
   expect(doc.definitions.find(d => d.id === 'def_b_list')!.type).toEqual({ array: { items: { ref: { definition: 'def_b' } }, uniqueItems: true } });
-  expect(checkSchema(p, 'small.udm.json').filter(f => f.severity === 'error')).toEqual([]);
+  // The file has things that are not known on purpose, to see that they stay.
+  expect(checkSchema(p, 'small.udm.json').filter(f => f.severity === 'error' && !f.message.endsWith('is not known here'))).toEqual([]);
   // Without all of it, the file is what it was, also its version.
   step(e => e.setList(itemOf(e, 'el_b'), false)); step(e => e.setConstraint({ definition: 'def_c' }, 'format', undefined)); step(e => e.setDescription('def_c', undefined));
   for (const k of ['examples', 'deprecated', 'access'] as const) step(e => e.setField('el_a', k, undefined));

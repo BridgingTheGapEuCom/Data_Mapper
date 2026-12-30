@@ -1,4 +1,4 @@
-import { check, newerThan01, objectOf, open, partsOf, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
+import { check, newerThan01, objectOf, open, partsOf, unknownIn, type Finding, type Findings, type Source } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
 import { readable } from './convert/bytes';
 import type { BmdlDocument, Definition, Element, FileRef, IntegrationDocument, Mapping, ObjectType, Type, UdmDocument } from './formats';
 
@@ -31,6 +31,17 @@ export interface Project {
 
 export const folderOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 export const fileName = (path: string) => path.slice(path.lastIndexOf('/') + 1);
+
+// What is not known in a file, looked for once.
+const unknowns = new WeakMap<object, ReturnType<typeof unknownIn>>();
+const unknownInDoc = (doc: object) => unknowns.get(doc) ?? unknowns.set(doc, unknownIn(doc)).get(doc)!;
+/** What a schema or a mapping file has that is not known here. Such a file is only for reading, because a change could break it. */
+export const unknownOf = (project: Project, path: string) => {
+  const doc = project.schemas.find(s => s.path === path)?.doc ?? project.units.flatMap(u => u.mappingFiles).find(f => f.path === path)?.doc;
+  return doc ? unknownInDoc(doc) : [];
+};
+/** Why a schema or a mapping file is not changed, or nothing when it can be. */
+export const onlyRead = (doc: UdmDocument | BmdlDocument): string | undefined => unknownInDoc(doc).length ? 'This file has something that is not known here, so it is only for reading' : undefined;
 
 /** Resolves a relative path against a folder. */
 export function join(folder: string, path: string) {

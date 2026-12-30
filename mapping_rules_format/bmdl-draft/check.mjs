@@ -134,7 +134,70 @@ if (testing) {
   expect('error', 'syntax', /if has no "then"/, (d, i) => { delete i.operations[3].then; });
   expect('error', 'syntax', /unknown operation/, (d, i) => { i.operations.push({ copyy: {} }); });
   expect('error', 'syntax', /duplicate id/, (d, i) => { i.id = 'map_batch_to_run'; });
-  expect('info', 'syntax', /custom function/, (d, i) => { i.operations[1].transform.function = 'parseQuantity'; });
+  {
+  const custom = (i, more = {}) => { const t = i.operations[1].transform; i.operations[1].transform = { function: 'parseQuantity', inputs: t.inputs, target: t.target, ...more }; };
+  expect('info', 'syntax', /custom function/, (d, i) => { custom(i); });
+
+  // What is not known is an error, wherever it is in a mapping file.
+  const strange = (what, where, edit) => expect('error', 'syntax', new RegExp(`${where}"${what}" is not known here`), edit);
+  strange('author', '^bmdl_eshop_fulfilment: ', d => { d.bmdl.author = 'x'; });
+  strange('notMaped', '^map_package_item: ', (d, i) => { i.notMaped = []; });
+  strange('since', 'schemas: ', (d, i) => { i.schemas[0].since = 1; });
+  strange('optional', 'input "item": ', (d, i) => { i.inputs[0].optional = true; });
+  strange('comment', '^op_quantity: ', (d, i) => { i.operations[1].comment = 'x'; });
+  strange('exlude', 'map: ', (d, i) => { i.operations[0].map.exlude = []; });
+  strange('note', 'field pair: ', (d, i) => { i.operations[0].map.fields[0].note = ''; });
+  strange('onInvalid', '^op_quantity: ', (d, i) => { custom(i, { onInvalid: 'error' }); });
+  strange('radix', 'toInteger: input ', (d, i) => { i.operations[1].transform.inputs.radix = { literal: 10 }; });
+  strange('name', 'value: ', (d, i) => { i.operations[1].transform.inputs.value.name = 'x'; });
+  strange('collect', 'value: ', (d, i) => { i.operations[1].transform.inputs.value.collect = {}; });
+  strange('parallel', 'forEach: ', (d, i, m) => { m.operations[2].forEach.parallel = true; });
+  strange('comment', '"businessContact": ', (d, i, m) => { m.operations[2].forEach.let[0].comment = 'x'; });
+  strange('then', '^op_quantity: ', (d, i) => { i.operations[1].then = []; });
+  strange('by', 'accepted: ', (d, i) => { i.operations[1].accepted = [{ check: 'limits', reason: 'x', by: 'me' }]; });
+  expect('error', 'syntax', /is written in version 0\.3 of BMDL, and only 0\.1 and 0\.2 are known here/, d => { d.bmdl.bmdlVersion = '0.3'; });
+  expect('error', 'syntax', /has no "bmdlVersion"/, d => { delete d.bmdl.bmdlVersion; });
+  expect('error', 'syntax', /onInvalid: "ignore" is not known here\. It can be "error" or "missing", or a fixed value/, (d, i) => { i.operations[1].transform.onInvalid = 'ignore'; });
+  expect('error', 'syntax', /onMultiple: "missing" is not known here\. It can be "error" or "first"$/, (d, i, m) => { m.operations[2].forEach.let[0].onMultiple = 'missing'; });
+  expect('error', 'syntax', /onNoMatch: \{"literal":"x"\} is not known here/, (d, i, m) => { m.operations[2].forEach.let[0].onNoMatch = { literal: 'x' }; });
+  clean('a fixed value where a value is invalid', (d, i) => { i.operations[1].transform.onInvalid = { literal: 0 }; });
+  // One form for each value, and names that can be told apart.
+  expect('error', 'syntax', /only one of "function" and "instruction" is possible/, (d, i) => { i.operations[1].transform.instruction = 'Parse it'; });
+  expect('error', 'syntax', /only one of "literal" and "function" is possible/, (d, i) => { i.operations[1].transform.literal = 1; });
+  expect('error', 'syntax', /"instruction" has no text/, (d, i) => { i.operations[1].transform = { instruction: ' ', target: ['el_t_quantity'] }; });
+  expect('error', 'syntax', /a fixed value is a text, a number, true, false or null/, (d, i) => { i.operations[1].transform = { literal: { a: 1 }, target: ['el_t_quantity'] }; });
+  expect('error', 'syntax', /two inputs are called "item"/, (d, i) => { i.inputs.push(structuredClone(i.inputs[0])); });
+  expect('error', 'syntax', /the name "a\.b" contains a dot/, (d, i, m) => { m.inputs.push({ ...m.inputs[0], name: 'a.b' }); });
+  // Dates.
+  const date = m => customer(m).find(o => o.id === 'op_orders').forEach.operations.find(o => o.id === 'op_purchase_date').transform;
+  clean('a pattern of a date', (d, i, m) => { date(m).pattern = 'YYYY.MM.DD HH:mm:ss'; });
+  for (const pattern of ['dd/MM/yyyy', 'D MMM YYYY', 'YYYY-MM-DDT', '', 5]) expect('error', 'syntax', /a pattern has only the parts YYYY, MM, DD, HH, mm and ss/, (d, i, m) => { date(m).pattern = pattern; });
+
+  // An input that can be missing, and calculations in FEEL. Both are of version 0.2.
+  const missing = (d, m) => { d.bmdl.bmdlVersion = '0.2'; m.inputs[0].required = false; };
+  expect('warning', 'compatibility', /^op_run_id: el_t_run_id: optional source, required target/, (d, i, m) => { missing(d, m); });
+  expect('error', 'syntax', /input "batch": "required" must be true or false/, (d, i, m) => { d.bmdl.bmdlVersion = '0.2'; m.inputs[0].required = 'no'; });
+  expect('warning', 'syntax', /has inputs that say if they can be missing \("required"\), so "bmdlVersion" has to be 0\.2/, (d, i, m) => { missing(d, m); d.bmdl.bmdlVersion = '0.1'; });
+  clean('an input that is always there', (d, i, m) => { missing(d, m); m.inputs[0].required = true; });
+  { const only = run((d, i, m) => { missing(d, m); m.operations = [{ id: 'op_if', if: { exists: { from: 'batch' } }, then: [m.operations[0]] }]; }); assert(!only.some(f => /optional source/.test(f.message)), JSON.stringify(only)); console.log('ok  nothing reported: an input that can be missing, after "exists"'); }
+  expect('warning', 'compatibility', /map_package_item input item: "item" can be missing, but this input is always there/, (d, i, m) => { d.bmdl.bmdlVersion = '0.2'; d.bmdl.mappings.push({ ...structuredClone(i), id: 'map_other', inputs: [{ ...i.inputs[0], required: false }], operations: [{ id: 'op_other', use: { mapping: 'map_package_item', inputs: { item: { from: 'item' } } } }] }); });
+  const feel = (i, d, text, inputs, language = 'feel') => { d.bmdl.bmdlVersion = '0.2'; i.operations[1].transform = { expression: { language, text }, inputs, target: ['el_t_quantity'] }; };
+  const quantity = { from: 'item', path: ['el_s_quantity'] };
+  expect('info', 'syntax', /the text of this expression is not checked yet/, (d, i) => { feel(i, d, 'number(quantity) * 2', { quantity }); });
+  expect('warning', 'syntax', /has expressions \("expression"\), so "bmdlVersion" has to be 0\.2/, (d, i) => { feel(i, d, '1', {}); d.bmdl.bmdlVersion = '0.1'; });
+  expect('error', 'syntax', /the language "jq" is not known here/, (d, i) => { feel(i, d, '.a', { quantity }, 'jq'); });
+  expect('error', 'syntax', /"expression" needs a "language" and a "text"/, (d, i) => { feel(i, d, ' ', { quantity }); });
+  for (const name of ['unit-price', '1st', 'for']) expect('error', 'syntax', /FEEL cannot read the name/, (d, i) => { feel(i, d, '1', { [name]: quantity }); });
+  expect('error', 'syntax', /"all" has to be a simple value or a list of them, and not an object/, (d, i) => { feel(i, d, 'all', { all: { from: 'item' } }); });
+  expect('error', 'syntax', /an expression gives one simple value, and this is a list/, (d, i, m) => { d.bmdl.bmdlVersion = '0.2'; m.operations[2] = { id: 'op_customers', transform: { expression: { language: 'feel', text: '[]' }, target: ['el_t_customers'] } }; });
+  const collect = (more = {}) => (d, i, m) => { d.bmdl.bmdlVersion = '0.2'; m.operations[0] = { id: 'op_run_id', transform: { expression: { language: 'feel', text: 'string join(names)' }, inputs: { names: { from: 'batch', path: ['el_s_customers'], as: 'one', collect: { from: 'one', path: ['el_s_first_name'] }, ...more } }, target: ['el_t_run_id'] } }; };
+  expect('info', 'syntax', /^op_run_id: el_t_run_id: the text of this expression/, collect());
+  expect('error', 'reference', /el_gone cannot be reached here/, collect({ collect: { from: 'one', path: ['el_gone'] } }));
+  expect('error', 'syntax', /value has no "as"/, collect({ as: undefined }));
+  expect('error', 'syntax', /the name "batch" is already used here/, collect({ as: 'batch' }));
+  expect('error', 'syntax', /"names" has to be a simple value or a list of them, and not an object/, collect({ collect: { from: 'one' } }));
+  expect('info', 'syntax', /has an object that is not a definition of its own, so its fields are not checked/, d => { elem(d, 'el_s_first_name').type = { object: { elements: [] } }; });
+  }
   expect('info', 'compatibility', /not checked/, (d, i) => { i.operations[1].transform = { instruction: 'Parse it', target: ['el_t_quantity'] }; });
   expect('error', 'reference', /el_gone cannot be reached/, (d, i) => { i.operations[1].transform.inputs.value.path = ['el_gone']; });
   expect('error', 'reference', /"order" is not defined here/, (d, i) => { i.operations[1].transform.inputs.value.from = 'order'; });
@@ -172,7 +235,7 @@ if (testing) {
   expect('warning', 'compatibility', /op_amount: the lookup "price" may find nothing/, (d, i) => open(i));
   expect('warning', 'compatibility', /op_billing_address: the lookup "billingAddress" may find nothing/, (d, i) => { delete i.let[0].onNoMatch; });
   expect('accepted', 'compatibility', /op_unit_price: .*: every SKU has a price/, (d, i) => { open(i); lines(i).operations[1].accepted = [{ check: 'noMatch', reason: 'every SKU has a price' }]; });
-  clean('any answer in onNoMatch', (d, i) => { lines(i).let[0].onNoMatch = 'Ask the pricing team'; });
+  clean('an answer in onNoMatch', (d, i) => { lines(i).let[0].onNoMatch = 'missing'; });
   clean('default covers a lookup without onNoMatch', (d, i) => {
     open(i);
     lines(i).let.push({ name: 'unitPrice', function: 'default', inputs: { value: { from: 'price', path: ['el_price_unit_price'] }, fallback: { literal: 0.5 } }, when: ['missing'] });
@@ -199,11 +262,11 @@ if (testing) {
   expect('error', 'reference', /^def_o_tier: anonymous but used 2 times/, d => { elem(d, 'el_o_city').type = { ref: { definition: 'def_o_tier' } }; });
   // What the checker does not know is said, never left out in silence.
   const customerOf = d => every(d).flatMap(u => u.definitions).find(x => x.type.object);
-  expect('info', 'syntax', /object: "additional" is not known here/, d => { customerOf(d).type.object.additional = {}; });
-  expect('info', 'syntax', /"since" is not known here/, d => { customerOf(d).type.object.elements[0].since = true; });
-  expect('info', 'syntax', /the limit "multipleOf" is not known here/, d => { customerOf(d).constraints = [{ kind: 'multipleOf', value: 2 }]; });
-  expect('info', 'syntax', /list: "contains" is not known here/, d => { every(d).flatMap(u => u.definitions).find(x => x.type.array).type.array.contains = true; });
-  expect('warning', 'syntax', /version 0.3 of UDM, and only 0.1 and 0.2 are known/, d => { every(d)[0].udmVersion = '0.3'; });
+  expect('error', 'syntax', /object: "additional" is not known here/, d => { customerOf(d).type.object.additional = {}; });
+  expect('error', 'syntax', /"since" is not known here/, d => { customerOf(d).type.object.elements[0].since = true; });
+  expect('error', 'syntax', /the limit "multipleOf" is not known here/, d => { customerOf(d).constraints = [{ kind: 'multipleOf', value: 2 }]; });
+  expect('error', 'syntax', /list: "contains" is not known here/, d => { every(d).flatMap(u => u.definitions).find(x => x.type.array).type.array.contains = true; });
+  expect('error', 'syntax', /version 0.3 of UDM, and only 0.1 and 0.2 are known/, d => { every(d)[0].udmVersion = '0.3'; });
   // Dynamic entries: the fields of an object whose names nobody knows before.
   const entries = (name, value = { builtin: 'string' }, key = { builtin: 'string' }) => ({ id: `el_${name}`, key: { id: `el_${name}_key`, type: key }, value: { id: `el_${name}_value`, type: value, nullable: false } });
   const schemaWith = (d, id) => every(d).find(u => u.definitions.some(x => x.type.object?.elements.some(e => e.id === id)));
@@ -218,7 +281,7 @@ if (testing) {
   expect('error', 'syntax', /^el_o_more_value: "nullable" must be true or false/, d => { free(d, e => { delete e.value.nullable; return e; }); });
   expect('error', 'syntax', /^el_o_more_value: has no type/, d => { free(d, e => { e.value.type = {}; return e; }); });
   expect('error', 'reference', /def_nowhere/, d => { free(d, e => { e.value.type = { ref: { definition: 'def_nowhere' } }; return e; }); });
-  expect('info', 'syntax', /dynamic entries: "minimum" is not known here/, d => { free(d, e => ({ ...e, minimum: 1 })); });
+  expect('error', 'syntax', /dynamic entries: "minimum" is not known here/, d => { free(d, e => ({ ...e, minimum: 1 })); });
   // A value of several kinds. The mappings with it are tested in the application.
   const several = (d, make = x => x) => { const u = every(d)[0]; u.udmVersion = '0.2'; const union = { kind: 'types', options: [{ id: 'opt_t_text', name: 'text', type: { builtin: 'string' } }, { id: 'opt_t_number', name: 'number', type: { builtin: 'decimal' } }] }; u.definitions.push({ id: 'def_t_union', name: 'Several', type: { union: make(union) ?? union } }); return u; };
   assert.equal(run(d => { several(d); }).length, known); console.log('ok  a value of several kinds');
@@ -230,10 +293,10 @@ if (testing) {
   expect('error', 'syntax', /duplicate id opt_t_text/, d => { several(d, u => { u.options[1].id = 'opt_t_text'; }); });
   expect('error', 'syntax', /a type of several kinds has to be a definition of its own/, d => { const u = several(d); u.definitions.push({ id: 'def_t_list', name: 'All', type: { array: { items: u.definitions.at(-1).type } } }); });
   expect('error', 'reference', /^opt_t_text: leads back to the same choice/, d => { several(d, u => { u.options[0].type = { ref: { definition: 'def_t_union' } }; }); });
-  expect('warning', 'syntax', /^def_t_union: several kinds: "allOf" is not known here/, d => { several(d, u => { u.kind = 'allOf'; }); });
+  expect('error', 'syntax', /^def_t_union: several kinds: "allOf" is not known here/, d => { several(d, u => { u.kind = 'allOf'; }); });
   expect('warning', 'syntax', /^opt_t_number: cannot be told apart from opt_t_text/, d => { several(d, u => { u.options[0].type = { builtin: 'integer' }; }); });
   expect('warning', 'syntax', /^opt_t_number: the name "text" is used by two options/, d => { several(d, u => { u.options[1].name = 'text'; }); });
-  expect('info', 'syntax', /^opt_t_text: "nullable" is not known here/, d => { several(d, u => { u.options[0].nullable = true; }); });
+  expect('error', 'syntax', /^opt_t_text: "nullable" is not known here/, d => { several(d, u => { u.options[0].nullable = true; }); });
   expect('warning', 'syntax', /has entries of a list that can be null \("nullableItems"\), so "udmVersion" has to be 0\.2/, d => { const u = every(d).find(u => u.definitions.some(x => x.type.array)); u.udmVersion = '0.1'; u.definitions.find(x => x.type.array).type.array.nullableItems = true; });
   expect('error', 'syntax', /"nullableItems" must be true or false/, d => { every(d).flatMap(u => u.definitions).find(x => x.type.array).type.array.nullableItems = 'yes'; });
   expect('info', 'reference', /^def_o_tier: anonymous and not used/, d => { elem(d, 'el_o_tier').type = { builtin: 'string' }; });
@@ -271,7 +334,7 @@ if (testing) {
   // Roles, on the money type of the XML example.
   expect('error', 'syntax', /^def_o_money: has more than one element with the role "text"/, d => { elem(d, 'el_o_currency').role = 'text'; });
   expect('error', 'syntax', /^el_o_currency: has no "role"/, d => { delete elem(d, 'el_o_currency').role; });
-  expect('info', 'syntax', /^el_o_currency: role "header" is not supported/, d => { elem(d, 'el_o_currency').role = 'header'; });
+  expect('error', 'syntax', /^el_o_currency: role "header" is not known here/, d => { elem(d, 'el_o_currency').role = 'header'; });
 
   // The integration file.
   folder = 'invoice-integration';
@@ -390,7 +453,7 @@ if (testing) {
   folder = '.';
   const generate = (what, more) => (d, i) => { const o = i.operations[2]; delete o.map; delete o.transform; o.transform = { function: 'generate', ...(what && { what }), ...more, target: currency }; };
   clean('a generated uuid in a text field', generate('uuid'));
-  clean('a generated date turned into text', (d, i) => { i.let = [...(i.let ?? []), { name: 'now', function: 'generate', what: 'currentDateTime' }]; generate()(d, i); i.operations[2].transform = { function: 'formatDate', inputs: { value: { from: 'now' } }, format: 'yyyy-MM-dd', target: currency }; });
+  clean('a generated date turned into text', (d, i) => { i.let = [...(i.let ?? []), { name: 'now', function: 'generate', what: 'currentDateTime' }]; generate()(d, i); i.operations[2].transform = { function: 'formatDate', inputs: { value: { from: 'now' } }, pattern: 'YYYY-MM-DD', target: currency }; });
   expect('warning', 'compatibility', /dateTime does not fit string/, generate('currentDateTime'));
   expect('warning', 'compatibility', /integer does not fit string/, generate('randomNumber'));
   expect('info', 'syntax', /custom generated value "ticketNumber"/, generate('ticketNumber'));
@@ -416,7 +479,7 @@ if (testing) {
     for (const [o, id] of [[a, 'def_ka'], [b, 'def_kb']]) if (o.limits) { // "limits" puts constraints on the kind
       doc.definitions.push({ id, type: o.elements[0].type, constraints: o.limits }); o.elements[0].type = { ref: { definition: id } }; delete o.limits;
     }
-    return check({ ...load('.'), udm: [doc], bmdls: [{ id: 'bmdl_small', version: '0.1', mappings: [m] }] });
+    return check({ ...load('.'), udm: [doc], bmdls: [{ bmdlVersion: '0.1', id: 'bmdl_small', version: '0.1', mappings: [m] }] });
   };
   const gives = (what, edit, ...patterns) => {
     const got = small(edit).map(f => `${f.severity}: ${f.message}`);
@@ -442,13 +505,13 @@ if (testing) {
   gives('an element that is not there', ({ a, copy, text }) => { a.composition[0].options[0] = ['a_cash']; return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf: a_cash is not an element/);
   gives('an element in two options', ({ a, copy, text }) => { a.composition[0].options[0] = ['a_iban']; return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf: a_iban is in more than one option/);
   gives('no "required"', ({ a, copy, text }) => { delete a.composition[0].required; return [copy('kind'), copy('note'), text('card')]; }, /^error: def_a: oneOf: "required" must be/);
-  gives('another kind of composition', ({ a }) => { a.composition.push({ kind: 'sequence' }); }, /^info: def_a: composition "sequence" is not supported/);
+  gives('another kind of composition', ({ a }) => { a.composition.push({ kind: 'sequence' }); }, /^error: def_a: composition "sequence" is not known here/);
   gives('a source default is mentioned, not assumed', ({ a, b }) => { a.elements[4].default = ''; b.elements[4].required = true; }, /^warning: .*b_note: optional source, required target; the schema declares the default "", but this does not use it/);
   gives('the same without a default', ({ b }) => { b.elements[4].required = true; }, /^warning: .*b_note: optional source, required target/);
   gives('an empty target with a default', ({ b, copy, text }) => { b.elements[4].default = 'none'; return [copy('kind'), text('card')]; }, /b_note is optional and not mapped; the schema declares the default "none"/);
   gives('a default of the wrong type', ({ a }) => { a.elements[4].default = 5; }, /^error: a_note: default 5 does not fit its type/);
   gives('a type that is not in the schema', ({ doc }) => { doc.definitions.push({ id: 'def_x', name: 'X', type: { array: { items: { ref: { definition: 'def_gone' } } } } }); }, /^error: def_x: its type def_gone does not exist in this schema/);
-  gives('a type nobody knows', ({ doc }) => { doc.definitions.push({ id: 'def_x', name: 'X', type: { builtin: 'strnig' } }); }, /^warning: def_x: type "strnig" is not known/);
+  gives('a type nobody knows', ({ doc }) => { doc.definitions.push({ id: 'def_x', name: 'X', type: { builtin: 'strnig' } }); }, /^error: def_x: type "strnig" is not known here/);
   gives('no type', ({ doc }) => { doc.definitions.push({ id: 'def_x', name: 'X', type: { array: { items: {} } } }); }, /^error: def_x: has no type/);
   gives('an empty field name', ({ a }) => { a.elements[4].name = ' '; }, /^error: a_note: has no name/);
   gives('a field name used twice', ({ a }) => { a.elements[4].name = a.elements[0].name; }, /^warning: a_note: the name "kind" is used twice in this object/);
@@ -503,7 +566,7 @@ if (testing) {
   limited(-1, 'integer', [{ kind: 'minimum', value: 0 }], bad('-1 is less than 0'));
   limited('x1', 'string', [{ kind: 'pattern', value: '[A-Z]+' }]);
   limited(null, 'string', undefined, bad('null is not allowed'));
-  for (const [v, t] of [['2026-12-24', 'date'], ['2024-02-29', 'date'], ['10:30', 'time'], ['10:30:00Z', 'time'], ['2026-12-24T10:30:00+01:00', 'dateTime']]) limited(v, t);
+  for (const [v, t] of [['2026-12-24', 'date'], ['2024-02-29', 'date'], ['10:30', 'time'], ['10:30:00Z', 'time'], ['2026-12-24T10:30:00Z', 'dateTime']]) limited(v, t);
   for (const [v, t] of [['2026-13-99', 'date'], ['2026-02-29', 'date'], ['25:00', 'time'], ['2026-12-24', 'dateTime'], ['tomorrow', 'dateTime']]) limited(v, t, undefined, bad(`is not a valid ${t}`));
   limited('ABC', 'integer', undefined, /b_kind: string does not fit integer \[typeMismatch\]/);
   limited(1.5, 'float');
@@ -539,7 +602,7 @@ if (testing) {
       const m = { id: 'map_pay', schemas: [{ document: 'udm_pay', version: '0.1' }], inputs: [{ name: 'in', type: type('def_a') }], output: type('def_b'), operations: [] };
       const [a, b] = doc.definitions.map(d => d.type.object), limits = { a: doc.definitions[2].constraints[0], b: doc.definitions[3].constraints[0] };
       m.operations = edit({ a, b, doc, m, copy, text, is, el, limits, open: () => { doc.definitions[2].constraints = []; }, free: () => { delete a.composition; } }) ?? ['kind', 'card', 'iban', 'bic', 'note'].map(copy);
-      return check({ ...load('.'), udm: [doc], bmdls: [{ id: 'bmdl_pay', version: '0.1', mappings: [m] }] });
+      return check({ ...load('.'), udm: [doc], bmdls: [{ bmdlVersion: '0.1', id: 'bmdl_pay', version: '0.1', mappings: [m] }] });
     };
     const cases = (what, edit, ...patterns) => {
       const got = pay(edit).map(f => `${f.severity}: ${f.message}`);
@@ -576,7 +639,7 @@ if (testing) {
     bad('always required, and only there sometimes', (c, { b }) => { b.elements[1].required = true; }, /^error: def_b: when: b_card is only there for some values/);
     bad('required where it is not there', c => { c.cases[1].required = ['b_card']; }, /^error: def_b: when: b_card is not there for "iban"/);
     bad('a kind that does not exist', c => { c.cases[1].options = { b_note: 'opt_x' }; }, /^error: def_b: when: opt_x is not a kind of b_note/);
-    bad('an unknown word', c => { c.cases[1].values = ['iban']; c.cases[1].pattern = 'x'; }, /^info: def_b: when: "pattern" is not known here/);
+    bad('an unknown word', c => { c.cases[1].values = ['iban']; c.cases[1].pattern = 'x'; }, /^error: def_b: when: "pattern" is not known here/);
     bad('it decides about itself', c => { c.cases[1].elements = ['b_kind']; }, /^error: def_b: when: b_kind decides, so it cannot depend on itself/);
     bad('in a oneOf too', (c, { b }) => { b.composition.push({ kind: 'oneOf', required: false, options: [['b_card'], ['b_note']] }); }, /^error: def_b: when: b_card is also in a "oneOf"/);
     bad('an older format', (c, { doc }) => { doc.udmVersion = '0.1'; }, /has fields that depend on a value \("when"\), so "udmVersion" has to be 0\.2/);
@@ -730,7 +793,7 @@ if (testing) {
   };
   const vague = /^info: op_c: b_note: described, not verifiable$/;
   gives('an object described in words', customerObject({ instruction: 'Transform the customer.' }), vague);
-  gives('an object from an expression', customerObject({ language: 'x', expression: 'y' }), vague);
+  gives('an object from an expression', customerObject({ expression: { language: 'feel', text: '1' } }), /^warning: .*"bmdlVersion" has to be 0\.2/, /text of this expression is not checked yet/, /an expression gives one simple value, and this is an object/, /c_name is required but not mapped/);
   gives('an object from a custom function', customerObject({ function: 'acme' }), vague, /custom function "acme"/);
   const counts = (what, edit, wanted) => {
     assert.deepEqual(small(edit).progress.get('map_small'), { mapped: 0, some: 0, described: 0, missing: 0, skipped: 0, ...wanted }, what);

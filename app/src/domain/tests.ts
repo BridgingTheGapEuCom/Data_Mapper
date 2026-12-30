@@ -25,7 +25,7 @@ export function testOf(c: Condition | undefined): TestDraft | undefined {
   const [[test, args] = ['', undefined], ...more] = Object.entries(c ?? {}), base: TestDraft = { test, all: [], text: '', about: [] };
   if (test === 'instruction' || test === 'inputs') {
     const { instruction, inputs, ...rest } = c as { instruction?: unknown; inputs?: Record<string, Operand | Operand[]> }, about = Object.entries(inputs ?? {});
-    return typeof instruction !== 'string' || Object.keys(rest).length || about.some(([, v]) => Array.isArray(v)) ? undefined : { ...base, test: 'instruction', text: instruction, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
+    return typeof instruction !== 'string' || Object.keys(rest).length || about.some(([, v]) => Array.isArray(v) || v.collect) ? undefined : { ...base, test: 'instruction', text: instruction, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
   }
   if (more.length) return undefined;
   if (isGroup(test)) {

@@ -6,7 +6,7 @@ import type { Relation } from './connections';
 import type { BmdlDocument, Element, Mapping, ObjectType, Operation, PartRef, Type } from './formats';
 import { append, cut } from './json';
 import { lineage, type OperationList, type Scope } from './lineage';
-import { Schemas, checkUnit, fileOf, folderOf, mappingsOf, openProject, type Content, type Project, type Unit } from './project';
+import { Schemas, checkUnit, fileOf, folderOf, mappingsOf, onlyRead, openProject, type Content, type Project, type Unit } from './project';
 import { typeOf } from './tree';
 
 // Changes to a mapping file. Only the affected part of its text changes; everything else stays as it was written. What
@@ -78,8 +78,14 @@ export function types(type: Type, path: string[], schemas: Schemas): (Type | und
 
 interface Ends { found: Found; inputs: string[]; source: string[]; target: string[] }
 
+interface Goal { found: Found; target: string[]; bound?: Record<string, PartRef> }
 /** The mapping that fills a part, and the path of the target in its output. In an integration, "bound" says where each input comes from. */
-export function goalOf({ unit, mapping }: Pick<Place, 'unit' | 'mapping'>, to: string): { found: Found; target: string[]; bound?: Record<string, PartRef> } | string {
+export function goalOf(place: Pick<Place, 'unit' | 'mapping'>, to: string): Goal | string {
+  const goal = partOf(place, to);
+  return typeof goal === 'string' ? goal : onlyRead(goal.found.doc) ?? goal;
+}
+/** The same when nothing is going to be changed. */
+export function partOf({ unit, mapping }: Pick<Place, 'unit' | 'mapping'>, to: string): Goal | string {
   const all = mappingsOf(unit), b = to.split('/');
   if (mapping !== undefined) {
     if (b[0] !== 'output') return 'Only fields of the output can be filled';
@@ -222,6 +228,8 @@ export function cutOf(spot: Spot): { at: JSONPath; sort: 'rule' | 'case' | 'cond
 export function remove(place: Place, relation: Relation, title: string): Removal {
   const found = mappingsOf(place.unit).find(m => m.mapping.id === (place.mapping ?? relation.mapping));
   if (!found || !relation.operations.length) return { refused: 'The whole part is passed on unchanged. That is not part of a mapping' };
+  const why = onlyRead(found.doc);
+  if (why) return { refused: why };
   const id = relation.operations.at(-1)!, spot = spotOf(found.mapping.operations, id, operationsAt(found));
   const text = place.project.files.get(found.path)?.text;
   if (!spot || text === undefined) {

@@ -4,6 +4,7 @@ import { computed, nextTick, ref, useId, useTemplateRef } from 'vue';
 import type { Bound, InputInfo } from '../../domain/inputEdit';
 import type { MappingInfo } from '../../domain/mappingEdit';
 import PropertyInput, { type Input, type Option } from '../properties/PropertyInput.vue';
+import { useLocked } from '../session';
 import InputList, { type InputChange } from './InputList.vue';
 
 export type MappingChange = { set: 'name' | 'description'; value: string } | { schema: string; to: string } | { file: 'name' | 'version'; value: string } | { remove: true };
@@ -13,7 +14,7 @@ export interface MappingCard {
   show: (use: Bound) => void;
 }
 const { about, inputs, definitions, changeInput, change, show } = defineProps<MappingCard>();
-const id = useId(), root = useTemplateRef('root'), problem = ref('');
+const id = useId(), locked = useLocked(), root = useTemplateRef('root'), problem = ref('');
 const text = (value: string, c: (value: string) => MappingChange, more: Partial<Input> = {}): Input => ({ value, ...more, commit: v => change(c(v)) });
 const schemas = computed(() => about.schemas.map(s => ({ ...s, input: s.versions.length > 1 ? text(s.now, to => ({ schema: s.document, to }), { options: s.versions.map(v => ({ value: v.path, label: v.label })) }) : undefined })));
 const others = computed(() => about.file.others ? `with ${about.file.others} more ${about.file.others === 1 ? 'mapping' : 'mappings'}` : 'with only this mapping');
@@ -52,11 +53,11 @@ async function remove() {
       </dl>
     </section>
     <div class="foot">
-      <template v-if="about.uses.length">
+      <template v-if="about.uses.length && !locked">
         <p class="muted">This mapping cannot be removed while it is used:</p>
         <ul><li v-for="(u, i) in about.uses" :key="i"><button class="link" @click="show(u)">{{ u.label }}</button></li></ul>
       </template>
-      <button v-else class="bordered remove" @click="remove">Remove this mapping</button>
+      <button v-else-if="!locked" class="bordered remove" @click="remove">Remove this mapping</button>
       <p v-if="problem" class="wrong" role="alert">{{ problem }}</p>
     </div>
   </div>

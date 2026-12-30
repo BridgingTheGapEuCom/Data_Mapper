@@ -1,13 +1,14 @@
 <script setup lang="ts">
 // One property that can be changed. A text becomes a change when the field is left or with Enter; Escape takes it back.
 import { nextTick, ref, useId } from 'vue';
+import { useLocked } from '../session';
 
 export interface Option { value: string; label: string; group?: string }
 /** With "options" it is a choice; otherwise a text, and with "lines" one value per line. */
 export interface Input { value: string; options?: Option[]; lines?: boolean; hint?: string; /** Values to choose from; others can be typed. */ suggestions?: string[]; /** Returns what is wrong, if it cannot be written. */ commit: (value: string) => Promise<string | undefined> }
 
 const { label, input } = defineProps<{ label: string; input: Input }>();
-const id = useId(), problem = ref('');
+const id = useId(), problem = ref(''), locked = useLocked();
 /** A text that was refused. It stays to be corrected, also when the field is drawn again. */
 const refused = ref<string>();
 const groups = () => [...Map.groupBy(input.options!, o => o.group ?? '')];
@@ -34,6 +35,8 @@ function key(e: KeyboardEvent) {
 const about = () => [problem.value && `${id}-problem`, input.hint && `${id}-hint`].filter(Boolean).join(' ') || undefined;
 </script>
 <template>
+  <template v-if="locked"><dt>{{ label }}</dt><dd class="fixed" :class="{ muted: !input.value }">{{ (input.options?.find(o => o.value === input.value)?.label ?? input.value) || 'Not set' }}</dd></template>
+  <template v-else>
   <dt><label :for="id">{{ label }}</label></dt>
   <dd>
     <select v-if="input.options" :id :value="input.value" :aria-describedby="about()" :aria-invalid="!!problem || undefined" @change="commit">
@@ -49,6 +52,7 @@ const about = () => [problem.value && `${id}-problem`, input.hint && `${id}-hint
     <p v-if="input.hint" :id="`${id}-hint`" class="muted small">{{ input.hint }}</p>
     <p v-if="problem" :id="`${id}-problem`" class="wrong small" role="alert">{{ problem }}</p>
   </dd>
+  </template>
 </template>
 <style scoped>
 dt { display: flex; align-items: center; min-height: var(--control-height); color: var(--muted); overflow-wrap: anywhere; align-self: start; }
@@ -56,6 +60,7 @@ dd { margin: 0; min-width: 0; }
 select, input, textarea { width: 100%; display: block; }
 textarea { resize: vertical; }
 [aria-invalid] { border-color: var(--error); }
+.fixed { white-space: pre-line; overflow-wrap: anywhere; align-self: center; }
 .small { font-size: var(--text-small); overflow-wrap: anywhere; }
 .wrong { color: var(--error); }
 </style>

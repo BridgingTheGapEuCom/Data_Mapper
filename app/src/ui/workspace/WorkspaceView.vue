@@ -17,7 +17,7 @@ import { definitionOptions, typedOf } from '../integration/options';
 import type { InputChange } from './InputList.vue';
 import { columns, firstExpanded, type Column } from '../../domain/workspace';
 import type { Drag, TreeNode } from '../../domain/tree';
-import { useSession, type Doc, type Mode } from '../session';
+import { provideLocked, useSession, type Doc, type Mode } from '../session';
 import Icon from '../Icon.vue';
 import SplitHandle from '../SplitHandle.vue';
 import ConnectionLines, { type DrawnLine } from './ConnectionLines.vue';
@@ -25,7 +25,7 @@ import LayerColumn, { type RowState } from './LayerColumn.vue';
 import OperationCard, { type FieldName } from './OperationCard.vue';
 
 const { doc } = defineProps<{ doc: Doc }>();
-const session = useSession(), { layout } = session, view = session.view(doc.id);
+const session = useSession(), { layout } = session, view = session.view(doc.id), locked = provideLocked(session, doc);
 const root = useTemplateRef('root'), box = useTemplateRef('box'), card = useTemplateRef('card');
 const WIDTH = { min: 300, max: 420 }, MIN = 220, GAP = 56, MIN_GAP = 44, MAPPING = { start: 280, max: 520, min: 120 };
 
@@ -338,7 +338,7 @@ const inSchema = computed(() => {
   const { definition } = part.schema!, path = key!.slice(part.id.length + 1);
   return { path: file.path, id: path.split('/').at(-1) || definition, field: path ? `${definition}/${path}` : undefined };
 });
-const mappable = computed(() => !asking.value && row.value && place.value && parts.value.some(p => within(row.value!.key, p) && row.value!.key !== p) ? row.value : undefined);
+const mappable = computed(() => !asking.value && !locked.value && row.value && place.value && parts.value.some(p => within(row.value!.key, p) && row.value!.key !== p) ? row.value : undefined);
 function pick() {
   const { column, key } = mappable.value!;
   message.value = '';
@@ -371,7 +371,7 @@ async function finish(node: TreeNode) {
   message.value = warnings.length ? `Added, with a warning: ${findingText(warnings[0], names.value)}` : '';
 }
 const drag: Drag = {
-  can: n => n.kind === 'field' && Boolean(place.value) && !writing.value,
+  can: n => n.kind === 'field' && Boolean(place.value) && !locked.value && !writing.value,
   start: n => { cancel(); if (!large.value && !unwritten()) open.value = undefined; picked.value = n.key; },
   over: n => {
     if (!picked.value || n.kind !== 'field') { goal.value = undefined; return false; }

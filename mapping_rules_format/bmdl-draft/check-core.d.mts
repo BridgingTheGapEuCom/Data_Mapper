@@ -33,6 +33,10 @@ export function rulesOf<R extends { kind: string }>(object: { composition?: R[] 
 export function casesOf(rule: { only?: string[]; cases?: { values: unknown[]; elements?: string[]; required?: string[]; options?: Record<string, string> }[] }, id: string): { depends: boolean; only: boolean; there: unknown[]; required: unknown[]; options: { values: unknown[]; option: string }[] };
 /** In words, what these definitions use that version 0.1 of UDM does not have. */
 export function newerThan01(definitions: { type: unknown }[]): string[];
+/** In words, what these mappings use that version 0.1 of BMDL does not have. */
+export function newerBmdl(mappings: object[]): string[];
+/** What a schema or a mapping file has that is not known here. Such a file has an error, and is not changed. */
+export function unknownIn(doc: unknown): { id?: string; text: string; mapping?: string; operation?: string }[];
 export type Folder = { readonly dir: string };
 
 type Nested<C> = { calls?: C[] };

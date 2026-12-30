@@ -458,7 +458,7 @@ A function is in the catalogue if other parts of a mapping build on its result, 
 | `generate` | none | `what` | Depends on `what` |
 
 - `when` of `default` lists the cases `missing`, `null`, `emptyString` and `emptyList`. `0` and `false` are real values.
-- `what` of `generate` is `uuid`, `currentDateTime`, `currentDate` or `randomNumber`.
+- `what` of `generate` is `uuid`, `currentDateTime`, `currentDate` or `randomNumber`. Another `what` is allowed. A checker MUST report it as information, as for a function outside the catalogue.
 - A function outside the catalogue is allowed, with `inputs` only. A checker MUST report it as information and MUST NOT guess its result.
 
 **The `pattern` of `formatDate`** has only these parts. Capital and small letters are different:
@@ -660,23 +660,15 @@ There are two kinds of versions:
 
 ## 10. Where the reference checker differs
 
-These points were tested on 2026-12-30. The checker accepts them without any message:
+One rule is not in the checker yet:
 
 | In this RFC | The checker today |
 | --- | --- |
-| Something unknown is an error | In UDM, it is only information, and an unknown `udmVersion` is a warning. In BMDL, an unknown member causes no message at all |
-| `bmdlVersion` is mandatory | A missing or unknown one is not noticed |
-| An input can be missing (0.2) | `required` on an input has no effect |
-| Input names are different and have no dot | Two inputs with the same name are not noticed. A dot is only noticed where the input is used |
-| An `expression` is FEEL, with a correct syntax and known names (0.2) | Its `language` and `text` are not read. Any content is accepted |
-| `collect` (0.2) | Not known. The input counts as the whole list |
-| A calculated value has one form | `instruction` and `function` together are accepted |
-| The notes have defined words | Any value is accepted |
-| The `pattern` of `formatDate` has six parts | Any text is accepted |
-| A fixed `dateTime` is in UTC | Any time zone is accepted, and also none |
-| What cannot be checked is reported | The fields of an `object` that is not a definition of its own are not checked, and this is not said |
+| The `text` of an `expression` has a correct syntax, and its names are inputs (0.2) | The text is not read. The checker says so, as information. The language, the inputs and the target are checked |
 
-The checker has to be changed, not the RFC. The JSON Schemas already follow the RFC, except for equal input names, UTC, the object that is not a definition, and the content of a FEEL text.
+The checker has to be changed, not the RFC.
+
+The JSON Schemas follow the RFC, but a schema cannot check everything. They do not find two inputs with the same name, a `dateTime` that is not in UTC, an object that is not a definition of its own, or a mistake in a FEEL text.
 
 ## 11. Decisions and open questions
 

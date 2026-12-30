@@ -75,7 +75,7 @@ export interface UdmDocument { udmVersion?: string; id: string; version: string;
 
 export interface FileRef { document: string; version: string; path?: string }
 
-export interface Operand { from?: string; path?: string[]; literal?: unknown }
+export interface Operand { from?: string; path?: string[]; literal?: unknown; /** One value from each item of the list, for a text that reads it. "as" is the item. */ as?: string; collect?: Operand }
 
 /** A function, an instruction, an expression or a literal: what "transform" and "let" have in common. */
 export interface Calculation {
@@ -116,14 +116,14 @@ export interface Mapping {
   name?: string;
   description?: string;
   schemas: FileRef[];
-  inputs: { name: string; type: DefinitionRef }[];
+  inputs: { name: string; type: DefinitionRef; required?: boolean }[];
   output: DefinitionRef;
   let?: LetValue[];
   operations: Operation[];
   notMapped?: Omission[];
 }
 
-export interface BmdlDocument { id: string; version: string; name?: string; mappings: Mapping[] }
+export interface BmdlDocument { bmdlVersion?: string; id: string; version: string; name?: string; mappings: Mapping[] }
 
 export interface PartRef { call: string; part: string }
 

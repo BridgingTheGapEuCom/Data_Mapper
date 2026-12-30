@@ -1,6 +1,6 @@
-import { computed, inject, provide, reactive, shallowRef, watch, type InjectionKey } from 'vue';
+import { computed, inject, provide, reactive, ref, shallowRef, watch, type InjectionKey, type Ref } from 'vue';
 import type { Finding, Findings } from '../../../mapping_rules_format/bmdl-draft/check-core.mjs';
-import { checkUnit, contentOf, fileName, folderOf, mappingsOf, openProject, Schemas, type Content, type Project, type Unit } from '../domain/project';
+import { checkUnit, contentOf, fileName, folderOf, mappingsOf, openProject, Schemas, type Content, type Project, type Unit, unknownOf } from '../domain/project';
 import { integrationWorkspace, mappingWorkspace, type Workspace } from '../domain/workspace';
 import { integrationRelations, mappingRelations, type Relation } from '../domain/connections';
 import { omissions, type Filled, type Found } from '../domain/cells';
@@ -137,8 +137,15 @@ export function createSession(platform: Platform) {
   }
   const setText = (path: string, content: Content | undefined, next: Partial<Changes>) => setFiles([{ path, content, next }]);
   let steps = 0;
+  /** A file with something that is not known here is not changed. The last check, because the controls are not offered. */
+  function readOnly(edit: { path: string; also?: FileEdit['also'] }): boolean {
+    const path = [edit, ...edit.also ?? []].map(x => x.path).find(x => unknownOf(project.value!, x).length);
+    if (path !== undefined) status.problem = `Nothing was changed. ${path} is only for reading, because it has something that is not known here.`;
+    return path !== undefined;
+  }
   /** Makes a change. A mapping that is used in several places is changed only after a question. */
   async function apply(d: Doc, edit: Edit): Promise<boolean> {
+    if (readOnly(edit)) return false;
     const name = project.value!.units.flatMap(mappingsOf).find(m => m.path === edit.path && m.mapping.id === edit.mapping)?.mapping.name ?? edit.mapping, uses = usesOf(edit.path, edit.mapping), key = `${edit.path}#${edit.mapping}`, before = project.value!.files.get(edit.path)!.text!;
     if (uses > 1 && !allowed.has(key)) {
       if (await ask(`The mapping "${name}" is used in ${uses} places. A change applies to all of them.`, 'Change it everywhere') === undefined) return false;
@@ -163,6 +170,7 @@ export function createSession(platform: Platform) {
   async function applyFile(d: Doc, edit: FileEdit): Promise<boolean> {
     const p = project.value!, before = p.files.get(edit.path)?.text;
     if (edit.text === before && !edit.also?.length) return true;
+    if (readOnly(edit)) return false;
     if (edit.question && await ask({ text: edit.question.text, items: edit.question.items }, edit.question.answer) === undefined) return false;
     // The answer can come after another change; the edit was made for what was there before it.
     if (project.value !== p) return false;
@@ -382,7 +390,9 @@ export function createSession(platform: Platform) {
     const unit = unitOf(d);
     if (!unit) return undefined;
     const all = checks.value(unit), id = d.kind === 'integration' ? unit.integration!.doc.id : d.mapping!;
-    return { findings: d.kind === 'integration' ? [...all] : all.filter(f => f.at.mapping === id), progress: all.progress.get(id) };
+    // What is wrong with the file concerns each mapping in it.
+    const file = unit.mappingFiles.find(f => f.path === d.path)?.doc.id;
+    return { findings: d.kind === 'integration' ? [...all] : all.filter(f => f.at.mapping === id || (!f.at.mapping && f.at.id === file)), progress: all.progress.get(id) };
   }
 
   return {
@@ -397,3 +407,12 @@ export type Session = ReturnType<typeof createSession>;
 const session: InjectionKey<Session> = Symbol('session');
 export const provideSession = (s: Session) => provide(session, s);
 export const useSession = () => inject(session)!;
+
+const locked: InjectionKey<Ref<boolean>> = Symbol('locked');
+/** Says to everything in a document that its file is only for reading. */
+export function provideLocked(s: Session, doc: Doc) {
+  const is = computed(() => Boolean(s.project.value) && unknownOf(s.project.value!, doc.path).length > 0);
+  provide(locked, is);
+  return is;
+}
+export const useLocked = () => inject(locked, ref(false));

@@ -16,6 +16,7 @@ import Problems from './shell/Problems.vue';
 import StatusBar from './shell/StatusBar.vue';
 import TabBar from './shell/TabBar.vue';
 import QuestionBar from './shell/QuestionBar.vue';
+import ReadOnly from './shell/ReadOnly.vue';
 import Welcome from './shell/Welcome.vue';
 import WorkspaceView from './workspace/WorkspaceView.vue';
 
@@ -98,7 +99,8 @@ const views = { integration: IntegrationView, mapping: WorkspaceView, schema: Sc
         <div class="documents">
           <template v-for="d in docs.tabs" :key="d.id">
             <div v-if="visited.has(d.id)" :id="`panel-${d.id}`" class="document" role="tabpanel" :aria-labelledby="`tab-${d.id}`" :class="{ away: d.id !== docs.active }" :inert="d.id !== docs.active">
-              <component :is="views[d.kind]" :doc="d" />
+              <ReadOnly :doc="d" />
+              <component :is="views[d.kind]" :doc="d" class="editor" />
             </div>
           </template>
           <div v-if="!docs.tabs.length" class="empty">
@@ -132,7 +134,8 @@ aside :deep(.handle) { border-left: 0; border-right: 1px solid var(--line); }
 .sidebar { flex: none; min-width: 0; }
 main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .documents { position: relative; flex: 1; min-height: 0; }
-.document { position: absolute; inset: 0; }
+.document { position: absolute; inset: 0; display: flex; flex-direction: column; }
+.editor { flex: 1 1 0; min-height: 0; }
 .away { visibility: hidden; }
 .empty { padding: 24px; }
 </style>

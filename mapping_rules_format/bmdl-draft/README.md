@@ -146,7 +146,7 @@ Without a `target`, the result fills the whole current item, as with `map_packag
   "where": { "equals": [{ "from": "entry", "path": ["el_price_sku"] }, { "from": "line", "path": ["el_line_sku"] }] }
   ```
 
-- **When nothing matches:** a `find` or `lookup` without `onNoMatch` that feeds a required target gives a warning. Any answer in `onNoMatch` removes it; the tool does not judge the answer. The architect can also accept it with a reason.
+- **When nothing matches:** a `find` or `lookup` without `onNoMatch` that feeds a required target gives a warning. An answer in `onNoMatch` removes it: `error`, `missing` or, for a `lookup`, a fixed value. The tool does not judge the answer. The architect can also accept it with a reason.
 - **Two outputs, two mappings:** `map_invoice_body` fills the body and `map_invoice_path` fills the path parameter.
 - **How the inputs are obtained** is not part of the mapping. That the CRM customer belongs to the order is orchestration's responsibility.
 
@@ -263,10 +263,12 @@ These would sit in the same place as `function` or `literal`:
 
 ```json
 { "transform": {
-    "expression": { "language": "<undecided>", "text": "..." },
+    "expression": { "language": "feel", "text": "upper case(vat)" },
     "inputs": { "vat": { "from": "customer", "path": ["el_s_billing_meta", "el_s_tax_info", "el_s_vat_number"] } },
     "target": ["el_t_vat_number"] } }
 ```
+
+An expression is written in FEEL and gives one simple value. It needs `bmdlVersion` 0.2. The [RFC](../RFC_UDM_BMDL.md) describes it, and also how `collect` reads one value from each item of a list. The checker does not read the text of an expression yet, and says so.
 
 Because inputs are declared outside the text, dependencies stay visible even when the text is not understood. `check.mjs` reports their result type as "not checked", or as "described, not verifiable" when they fill a whole object or list; see [Progress](#progress).
 
@@ -757,7 +759,7 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 
 | Check | Severity | Rule |
 | --- | --- | --- |
-| 1. Syntax | Error | The file must be valid BMDL. A function outside the catalogue is information ("custom function"), not a mistake. |
+| 1. Syntax | Error | The file must be valid BMDL, and nothing in it is unknown. A function outside the catalogue is information ("custom function"), not a mistake. |
 | 2. References | Error | Documents, definitions, elements, names and mappings must exist and be reachable. The tool may suggest a repair but never applies one by itself. |
 | 3. Conflicts | Error | A target is filled by one operation only. Branches of one `if` / `elseIf` / `else` can fill the same target, because only one of them applies. Separate `if` operations with the same target are a conflict, even if their conditions seem to exclude each other. |
 | 4. Compatibility | Warning | Types, lists, optional to required, literal values, comparisons, limits, fields that only requests or responses have, and lookups that may find nothing. If no value can fit the limits of the target, it is an error. If the source has no limit, it is information. Unknown types are shown as "not checked". A warning can be accepted with a reason, stored on the operation. |
@@ -770,12 +772,14 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 - Every UDM element states `required` and `nullable`. There is no default; leaving one out is a syntax error. The editor always saves both, and an import fills them in from the source format's rules.
 - Every UDM revision has its own version. A mapping stays on its version until the architect moves it.
 - A UDM object can say that only one of several elements is used (`composition` with `oneOf`), that the value of one element decides about others (`when`), and that at least one is there (`anyOf`), and a UDM element can have a `default`.
-- In a schema, a type that is not in the same document, a missing name, and a lower limit above its upper limit are errors. An unknown built-in type and a name that is used twice are warnings; an attribute and an element of one object may share a name.
+- In a schema, a type that is not in the same document, a missing name, and a lower limit above its upper limit are errors. A name that is used twice is a warning; an attribute and an element of one object may share a name.
 - Conditions on a call and parallel calls belong in a sequence diagram, not in the integration file. What an answer means and what to send back, such as ACK or NACK, belongs in a mapping.
 - Every mapping file has its own ID and version, with the same rules as a schema.
 - Every schema is UDM inside the tool. Other formats are converted on import.
 - A UDM element can have a `description` and a `sensitive` flag; both are optional.
-- In a schema, a property or a limit that the checker does not know is reported as information, because it is not checked. A `udmVersion` other than 0.1 and 0.2 is a warning, and so is 0.1 in a file that uses something of 0.2.
+- In a schema or a mapping file, everything that the checker does not know is an error: a property, a word from a fixed list, or a version of the format other than 0.1 and 0.2. Somebody could rely on it, and a change could break it. An editor opens such a file only for reading. Functions of your own stay possible, with `inputs` only.
+- `bmdlVersion` is mandatory. A schema without `udmVersion` is 0.1. Something of 0.2 in a file that says 0.1 is a warning.
+- An input can say `"required": false` (0.2). Then everything that is read from it can be missing.
 - One integration file describes the systems, their interfaces and the calls between them, as described under [The integration file](#the-integration-file). It refers to schemas and mappings and holds no rules.
 - Each message part is filled by a mapping, marked `unchanged`, or marked `notMapped` with a reason. A part with none of these is not done yet.
 - Schemas and mapping files can be in any folder, through an optional relative `path`. ID and version identify a file; the path only says where to look.
@@ -790,4 +794,4 @@ BMDL describes a mapping for the person who implements it. The tool never interp
 
 It does not check patterns and formats of a source field against those of its target, or source fields that nothing uses, except inside a copy. Limits are followed through a copy, `concat`, `split`, `default`, `multiply`, a generated `uuid` and a whole number that becomes a text. For other functions, words and lookups, they are not known. The lookup warning covers `map` and `transform`, but not `use`, loops over a lookup result, or a lookup passed on through another `let`. The warning about reading an empty field covers fields outside lists, read directly from an input, and not through a part marked `unchanged`. Checking a folder without an integration file expects one version of each mapping file. The checker does not conclude that one option of a source `oneOf` is present because an `if` found the other absent, so "if the IBAN exists copy the bank details, else copy the card" gives a warning; copying each option without the `if` does not.
 
-**For later:** marking a file as draft or published, so that changes to a published version can be detected, and marking an input that may be missing, such as when CRM answers with an error.
+**For later:** marking a file as draft or published, so that changes to a published version can be detected.

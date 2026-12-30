@@ -18,13 +18,13 @@ const id = useId(), several = new Set(groups.map(g => g.mapping)).size > 1;
         <p>{{ v.text }}</p>
         <p class="muted">{{ v.uses.length ? `Used by ${v.uses.join(', ')}` : 'Not used yet' }}</p>
         <p v-if="v.fixed" class="muted">{{ v.fixed }}</p>
-        <div class="buttons">
+        <div v-if="!g.locked" class="buttons">
           <button v-if="!v.fixed" class="bordered" :aria-label="`Change ${v.name}`" @click="emit('edit', g, v.name)">Change</button>
           <button v-if="!v.uses.length" class="bordered" :aria-label="`Remove ${v.name}`" @click="emit('remove', g, v.name)">Remove</button>
         </div>
       </li>
     </ul>
-    <button class="bordered" :aria-describedby="`${id}-${i}`" @click="emit('edit', g)">New named value</button>
+    <button v-if="!g.locked" class="bordered" :aria-describedby="`${id}-${i}`" @click="emit('edit', g)">New named value</button>
   </section>
 </template>
 <style scoped>

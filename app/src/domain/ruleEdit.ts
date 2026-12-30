@@ -119,7 +119,8 @@ export function calculationDraft(t: Calculation, allowed: string[]): Partial<Dra
   if (t.expression !== undefined) return undefined;
   if (t.instruction !== undefined) {
     const about = Object.entries(t.inputs ?? {});
-    return about.some(([, v]) => Array.isArray(v)) ? undefined : { kind: 'words', text: t.instruction, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
+    // What the form cannot show would be lost.
+    return about.some(([, v]) => Array.isArray(v) || v.collect) ? undefined : { kind: 'words', text: t.instruction, about: about.map(([name, value]) => ({ name, value: value as Operand })) };
   }
   if ('literal' in t) return { kind: 'value', literal: t.literal };
   if (!t.function || !allowed.includes(t.function)) return undefined;
