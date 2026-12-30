@@ -42,6 +42,7 @@ node check.mjs order-to-invoice
 | [What the application can do](app/FEATURES.md) | Its features and present limits, for users |
 | [Application README](app/README.md) | How to start, test and find your way in the code |
 | [Implementation plan](app/PLAN.md) | Decisions, what is built, and how it works |
+| [RFC: UDM and BMDL](mapping_rules_format/RFC_UDM_BMDL.md) | The two formats as a proposal for review, with open questions |
 | [Format description](mapping_rules_format/bmdl-draft/README.md) | UDM, BMDL and the integration file, with examples and the rules of the checker |
 | [Complex example](mapping_rules_format/complex_example/README.md) | A mapping between two XML schemas |
 
