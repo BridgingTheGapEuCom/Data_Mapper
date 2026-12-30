@@ -1,17 +1,20 @@
 import { decode } from './bytes';
-import type { Definition } from '../formats';
+import type { Definition, Type } from '../formats';
 import { changesSince, companionOf, idsOf } from './companion';
 import { readSchema } from './convert';
 import { withLimits } from './jsonResult';
 import type { At, Reason } from './jsonUpdate';
 import { hunks, untouched, type Edit } from './textEdits';
 import { check, DEFECT, placeOf, rowsOf, type Changed, type Outcome, type Row, type Writer } from './updateParts';
+import { became, brought, renamed } from './follow';
 import { compareVersions, withIds } from './versions';
 import { XmlEdit } from './xmlEdit';
 import { XmlText } from './xmlText';
 import type { Node } from './xml';
 import { tidy } from './xsdRead';
+import { keyOf } from './xsd';
 import { child, isXs, referencesChanged, rulesChanged, sameName, XsdPlaces, type Place } from './xsdPlaces';
+import { holdersOf } from './xsdReach';
 import { fits, newProblems, problems } from './xsdRules';
 import { XsdPlanner } from './xsdUpdate';
 
@@ -21,9 +24,11 @@ import { XsdPlanner } from './xsdUpdate';
 
 /** "One value at most is there twice" and similar notes of the import. These come with a default that the architect wants. */
 const EXPECTED = new Set(['empty-default']);
+/** A global element can be null. This is said before somebody agrees to it, because UDM cannot show it for the element itself. */
+const NULL = 'type-null';
 const none = new Map<string, Reason[]>();
 
-export const xsdResult: Writer = async ({ doc, companion, files, changes, as, stop }) => {
+export const xsdResult: Writer = async ({ doc, companion, files, changes, decisions, as, stop }) => {
   const { request, start, a, b, imported, was } = as, names = [...start.sources.placed.keys()], [main] = names;
   if (names.length > 1) return { rows: changes.map(c => ({ ...c, state: 'unsupported', reasons: [{ text: `The original has ${names.length} files. Writing into an XSD with several files is a later step` }], notes: [] })), reasons: none, names };
 
@@ -35,10 +40,12 @@ export const xsdResult: Writer = async ({ doc, companion, files, changes, as, st
   const links = Object.fromEntries(a.map((x, i) => [b[i], (start.answer.links[x] ?? []).map(l => placeOf(l, names))]));
 
   // ---- the plan ----
+  const chosen = new Map(decisions.map(d => [`${old(d.on)} ${d.about.slice(d.about.indexOf('#') + 1)} ${d.rule}`, d.choice]));
   const text = new XmlText(files[0].bytes), edit = new XmlEdit(text), before = new XsdPlaces(start.sources), newId = (x: string) => changes.find(c => old(c.id) === x || `new ${c.id}` === x)?.id;
-  const plan = new XsdPlanner({ places: before, edit, links, was, now, changed: changes.map(c => old(c.id)) }).run(), line = (p?: At) => p && start.sources.placed.get(p.file)?.parsed.line(p.pointer);
+  const plan = new XsdPlanner({ places: before, edit, links, was, now, changed: changes.map(c => old(c.id)), decided: (id, pointer, rule) => chosen.get(`${id} ${pointer} ${rule}`) }).run(), line = (p?: At) => p && start.sources.placed.get(p.file)?.parsed.line(p.pointer);
+  const asNow = (r: Reason): Reason => r.ways ? { ...r, ways: r.ways.map(w => w.shared ? { ...w, shared: { ...w.shared, values: w.shared.values.map(x => back.get(x) ?? x) } } : w) } : r;
   let rows: Row[] = rowsOf(changes, plan, old, x => newId(x) ?? back.get(x) ?? x, line);
-  const answer = (more: Partial<Outcome> = {}): Outcome & { names: string[] } => ({ rows, reasons: new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v])), names, ...more });
+  const answer = (more: Partial<Outcome> = {}): Outcome & { names: string[] } => ({ rows, reasons: new Map([...plan.reasons].map(([k, v]) => [back.get(k) ?? k.replace(/^new /, ''), v.map(asNow)])), names, ...more });
   if (rows.some(r => r.state !== 'updated')) return answer();
 
   // ---- the result, and the checks ----
@@ -56,8 +63,10 @@ export const xsdResult: Writer = async ({ doc, companion, files, changes, as, st
   if (!untouched(text.text, after, edits.toSorted((x, y) => x.from - y.from || x.to - y.to))) return wrong('a place that nobody wanted to change is different');
   const root = new XmlText(bytes).root, bad = edit.different(root);
   if (bad !== undefined) return wrong(`line ${line({ file: main, pointer: bad }) ?? 1} does not say what was planned`);
-  const to = (p: Place): Place => ({ file: p.file, pointer: edit.moved(p.pointer) ?? `gone ${p.pointer}` }), picked = Object.fromEntries(Object.entries(request.picked).map(([k, v]) => { const i = k.indexOf('#'), m = to({ file: k.slice(0, i), pointer: k.slice(i + 1) }); return [`${m.file}#${m.pointer}`, v]; }));
-  const again = await readSchema({ ...request, files: [{ path: files[0].path, bytes }], chosen: companion.import.chosen, picked }), result = again.answer.conversion.result;
+  const moves = new Map<string, string>(), to = (p: Place): Place => { let m = moves.get(p.pointer); if (m === undefined) moves.set(p.pointer, m = edit.moved(p.pointer) ?? `gone ${p.pointer}`); return { file: p.file, pointer: m }; }, picked = Object.fromEntries(Object.entries(request.picked).map(([k, v]) => { const i = k.indexOf('#'), m = to({ file: k.slice(0, i), pointer: k.slice(i + 1) }); return [`${m.file}#${m.pointer}`, v]; }));
+  // The import was told what to take by name. A part with another name is still the same part.
+  const called = new Map([...checks.names].flatMap(p => { const [d] = before.at({ file: main, pointer: p }), n = nodeAt(root, to({ file: main, pointer: p }).pointer); return d?.global && n ? [[keyOf({ kind: d.what === 'element' ? 'element' : 'type', local: d.name!.local }), keyOf({ kind: d.what === 'element' ? 'element' : 'type', local: n.attrs.name })]] : []; }));
+  const again = await readSchema({ ...request, files: [{ path: files[0].path, bytes }], chosen: companion.import.chosen?.map(k => called.get(k) ?? k), picked }), result = again.answer.conversion.result && sameForm(imported, id => links[id].map(p => to(p).pointer), again.answer.conversion.result, id => (again.answer.links[id] ?? []).map(l => l.slice(l.indexOf('#') + 1)), before, to, new Set([...checks.names].map(p => to({ file: main, pointer: p }).pointer)), p => nodeAt(root, p)?.attrs.name);
   /** Says it at the changes that are next to a place of the new file. */
   const refuse = (state: 'conflict' | 'unsupported', why: string, at?: Place) => {
     const near = at ? plan.touched.filter(t => { const p = to(t.at).pointer; return p === at.pointer || p.startsWith(`${at.pointer}/`) || at.pointer.startsWith(`${p}/`); }) : [], who = new Set((near.length ? near : plan.touched).flatMap(t => t.ids).map(x => back.get(x) ?? x));
@@ -67,16 +76,27 @@ export const xsdResult: Writer = async ({ doc, companion, files, changes, as, st
   if (!again.sources) return wrong('it cannot be read');
   const next = new XsdPlaces(again.sources), at = (pointer: string): Place => to({ file: main, pointer });
 
+  // Two global parts with one name: then every reference is unclear, so this is said first.
+  const kind = (x: { what: string }) => x.what === 'simpleType' ? 'complexType' : x.what;
+  for (const pointer of checks.names) { const p = at(pointer), [d] = next.at(p); if (d?.global && next.declarations.some(x => x !== d && x.global && kind(x) === kind(d) && sameName(x.name, d.name))) refuse('conflict', `There is another "${d.name!.local}" in the original already`, p); }
+  if (rows.some(r => r.state !== 'updated')) return answer();
+
   // (3) Every name leads to the same part as before, except for the types that were chosen.
   const chosenTypes = new Set(checks.types.keys()), gone = (pointer: string) => !nodeAt(root, at(pointer).pointer), wrapped = new Set([...checks.limits].filter(p => { const n = nodeAt(text.root, p); return n && isXs(n, 'element', 'attribute'); }));
-  for (const { was: u } of referencesChanged(before, next, to)) if (!(chosenTypes.has(u.pointer) && (u.how === 'type' || u.how === 'restricts')) && !(wrapped.has(u.pointer) && u.how === 'type') && !gone(u.pointer)) return wrong(`"${u.written}" in line ${line(u)} means something else`);
+  for (const { was: u } of referencesChanged(before, next, to)) if (!(chosenTypes.has(u.pointer) && (u.how === 'type' || u.how === 'restricts')) && !(wrapped.has(u.pointer) && u.how === 'type') && !(checks.copies.has(u.pointer) && u.how === 'ref') && !gone(u.pointer)) return wrong(`"${u.written}" in line ${line(u)} means something else`);
   /** The restriction that a limit is in: the one that was there, or the new one inside of an element. */
   const restrictionOf = (pointer: string): Node | undefined => { const n = nodeAt(root, at(pointer).pointer); return n && (isXs(n, 'restriction') ? n : ((t?: Node) => t && child(t, 'restriction'))(child(n, 'simpleType'))); };
   for (const [pointer, type] of checks.types) {
     const n = wrapped.has(pointer) ? restrictionOf(pointer) : nodeAt(root, at(pointer).pointer), u = next.uses.find(u => u.pointer === n?.pointer && (u.how === 'type' || u.how === 'restricts'));
     if (!u || !sameName(u.name, type) || (u.state !== 'known' && u.state !== 'built-in')) return wrong('a type is not the one that was chosen');
   }
-  for (const pointer of wrapped) if (!checks.types.has(pointer)) {
+  // A use with a declaration of its own has the name that messages had there before, and the same type if no other one was chosen.
+  for (const [pointer, c] of checks.copies) {
+    const [d] = next.at(at(pointer)), [g] = before.at({ file: main, pointer: c.of }), was = before.uses.find(u => u.pointer === c.of && u.how === 'type'), by = wrapped.has(pointer) ? restrictionOf(pointer) : undefined, is = next.uses.find(u => u.pointer === (by?.pointer ?? at(pointer).pointer) && u.how === (by ? 'restricts' : 'type'));
+    if (!d || !g || d.global || !sameName(d.name, { uri: g.name!.uri, local: c.name })) return wrong('a use has another name in messages');
+    if (!c.type && !sameName(was?.name, is?.name)) return wrong('a use has another type');
+  }
+  for (const pointer of wrapped) if (!checks.types.has(pointer) && !checks.copies.has(pointer)) {
     const old = before.uses.find(u => u.pointer === pointer && u.how === 'type'), n = restrictionOf(pointer), u = next.uses.find(u => u.pointer === n?.pointer && u.how === 'restricts');
     if (!old || !u || !sameName(old.name, u.name) || old.state !== u.state) return wrong('a new type is not made from the one that was there');
   }
@@ -90,7 +110,8 @@ export const xsdResult: Writer = async ({ doc, companion, files, changes, as, st
   for (const pointer of checks.names) {
     const p = at(pointer), [d] = next.at(p);
     if (!d) return wrong('a name is not there');
-    for (let x = d.in; x; x = x.in) if (x.what === 'complexType') { const c = next.contentOf(x); if ((d.what === 'attribute' ? c.attributes : c.elements).some(e => e !== d && sameName(e.name, d.name))) refuse('conflict', `There is another "${d.name!.local}" here already`, p); break; }
+    const around = d.global ? next.usesOf(d).filter(u => u.how === 'ref').map(u => u.from) : d.in ? [d.in] : [];
+    if (around.flatMap(x => holdersOf(next, x)).some(x => { const c = next.contentOf(x); return (d.what === 'attribute' ? c.attributes : c.elements).some(e => e !== d && sameName(e.name, d.name)); })) refuse('conflict', `There is another "${d.name!.local}" here already`, p);
   }
   // A value that is not certain to fit is no value. The rules above only find what is certainly wrong.
   for (const pointer of checks.presets) {
@@ -123,15 +144,50 @@ export const xsdResult: Writer = async ({ doc, companion, files, changes, as, st
   // A type that nothing uses any more, because its last use got another one, stays in UDM. The import only takes what is used.
   const left = (c: { id: string; text: string }) => c.text === 'was added' && !used.has(c.id) && was.some(d => d.id === old(c.id) && !('object' in d.type));
   const rest = against(result, again.answer.links).filter(c => !always.has(`${c.id} ${c.text}`) && !left(c));
-  if (rest.length) { rows = check(rows, rest); return answer(); }
+  if (rest.length) {
+    // One place of the original can say it for others too. Then the new file knows what else is different for them.
+    const more = plan.leads.size ? became({ all: imported, at: id => links[id].map(p => to(p).pointer) }, { all: result, at: id => (again.answer.links[id] ?? []).map(l => l.slice(l.indexOf('#') + 1)) }, new Map(a.map((x, i) => [x, b[i]])))?.filter(x => !plan.leads.has(x.id)) : undefined;
+    // What it brings can be in UDM already. Then something else is different, and it is said below.
+    const has = more && brought(now, more);
+    if (more?.length && (!has || JSON.stringify(has) !== JSON.stringify(now))) {
+      const names = [...new Set(rest.map(c => c.at))], ids = new Set([...plan.leads.keys()].map(x => back.get(x) ?? x)), why = `The original says this for other parts of the schema too, and the schema says something else there: ${names.slice(0, 3).join(', ')}${names.length > 3 ? ` and ${names.length - 3} more` : ''}`;
+      rows = rows.map(r => ids.has(r.id) ? { ...r, state: 'conflict', reasons: [{ text: why }] } : r);
+      for (const [x, ways] of plan.leads) plan.reasons.set(x, [{ kind: 'conflict', text: why, ways }]);
+      return answer({ brings: renamed(more, x => back.get(x) ?? x) });
+    }
+    rows = check(rows, rest); return answer();
+  }
   // A new note of the import would be a loss that nobody planned.
   const said = (n: typeof again.answer.conversion.notes) => Map.groupBy(n.filter(x => x.significant), x => x.code), [first, then] = [start.answer, again.answer].map(x => said(x.conversion.notes));
-  for (const [code, list] of then) if (list.length > (first.get(code)?.length ?? 0) && !(EXPECTED.has(code) && checks.presets.size)) { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
+  for (const [code, list] of then) if (list.length > (first.get(code)?.length ?? 0) && !(EXPECTED.has(code) && checks.presets.size) && !(code === NULL && checks.nulls)) { const n = list.find(l => !first.get(code)?.some(o => o.at === l.at)) ?? list[0]; rows = check(rows, [{ id: '', at: n.at, text: n.text }]); return answer(); }
 
   const places: Changed[] = plan.touched.map(t => { const n = edit.node(t.at.pointer)!; return { name: n.attrs.name ?? n.attrs.ref ?? n.attrs.xpath ?? n.local, line: line(t.at), how: t.how, ids: t.ids.map(x => back.get(x) ?? x) }; }).sort((x, y) => (x.line ?? 0) - (y.line ?? 0));
   const facts = start.answer.conversion.notes.filter(n => n.outcome === 'lost').reduce((n, x) => n + (x.each?.length ?? 1), 0);
   return answer({ facts, files: [{ path: files[0].path, bytes, places, hunks: hunks(text.text, { text: after, edits: edits.toSorted((x, y) => x.from - y.from || x.to - y.to) }) }] });
 };
+
+/** A global element with limits is a definition in UDM, and one without them is not. So a limit can change how a field that refers to
+ *  it is written in UDM, and not what it says. Here it is written as before. */
+function sameForm(old: Definition[], oldAt: (id: string) => string[], next: Definition[], nextAt: (id: string) => string[], before: XsdPlaces, to: (p: Place) => Place, renamed: Set<string>, called: (pointer: string) => string | undefined): Definition[] {
+  const out = structuredClone(next), byId = new Map(old.map(d => [d.id, d])), refs = new Map(before.uses.flatMap(u => u.how === 'ref' && u.to?.what !== 'group' && u.to?.what !== 'attributeGroup' && u.to ? [[to(u).pointer, to(u.to).pointer] as const] : [])), taken = new Set(idsOf(next));
+  // If two parts have the same name, the import adds a word to one of them. This can change with a new name of the other one.
+  const names = new Map(old.flatMap(d => { const [p] = oldAt(d.id); return d.name && p !== undefined ? [[p, d.name] as const] : []; }));
+  for (const d of out) { const [p] = nextAt(d.id), name = renamed.has(p) ? called(p) : names.get(p); if (d.name && name !== undefined) d.name = name; }
+  const own = (all: Definition[], at: (id: string) => string[], pointer: string) => all.find(d => d.name && !('object' in d.type) && at(d.id)[0] === pointer), was = new Map<string, boolean>();
+  /** The type of a value, also of each entry of a list. */
+  const value = (t: Type, all: Map<string, Definition>): Type => { const d = 'ref' in t ? all.get(t.ref.definition) : undefined; return 'array' in t ? value(t.array.items, all) : d && !d.name && 'array' in d.type ? value(d.type.array.items, all) : t; };
+  const fields = (all: Definition[]) => all.flatMap(d => 'object' in d.type ? d.type.object.elements : []);
+  for (const e of fields(old)) { const [p] = oldAt(e.id), g = refs.get(p); if (g !== undefined) { const v = value(e.type, byId); was.set(p, 'ref' in v && v.ref.definition === own(old, oldAt, g)?.id); } }
+  const put = (t: Type, v: Type): Type => { if ('array' in t) return { array: { ...t.array, items: put(t.array.items, v) } }; const d = 'ref' in t ? out.find(x => x.id === t.ref.definition) : undefined; if (d && !d.name && 'array' in d.type) { d.type = put(d.type, v); return t; } return v; };
+  for (const e of fields(out)) {
+    const [p] = nextAt(e.id), g = refs.get(p), d = g === undefined ? undefined : own(out, nextAt, g), named = was.get(p);
+    if (!d || named === undefined) continue;
+    const v = value(e.type, new Map(out.map(x => [x.id, x]))), is = 'ref' in v && v.ref.definition === d.id;
+    if (is && !named) { let id = `${d.id}_own`; while (taken.has(id)) id += '_'; taken.add(id); if (d.constraints) out.push({ id, type: structuredClone(d.type), constraints: structuredClone(d.constraints) }); e.type = put(e.type, d.constraints ? { ref: { definition: id } } : structuredClone(d.type)); }
+    else if (!is && named && !d.constraints && JSON.stringify(v) === JSON.stringify(d.type)) e.type = put(e.type, { ref: { definition: d.id } });
+  }
+  return out;
+}
 
 function nodeAt(root: Node, pointer: string): Node | undefined { let n: Node | undefined = root; for (const s of pointer.split('/nodes/').slice(1)) n = n?.nodes[Number(s)]; return pointer.startsWith('gone') ? undefined : n; }
 

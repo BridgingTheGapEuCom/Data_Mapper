@@ -2,6 +2,7 @@ import type { Definition, UdmDocument } from '../formats';
 import { elementsOf, idsOf, importedState, placesIn, UNMARKED, type Change, type Companion, type Decision } from './companion';
 import { readSchema } from './convert';
 import type { Step } from './decide';
+import type { Brought } from './follow';
 import type { Usage } from './jsonReach';
 import type { At, Choice, Plan, Reason } from './jsonUpdate';
 import type { Callers } from './openapiNames';
@@ -12,6 +13,7 @@ import type { Sources } from './sources';
 import type { Hunk } from './textEdits';
 import type { Beside, Neighbour } from './together';
 import { compareVersions, withIds } from './versions';
+import type { XsdReach } from './xsdReach';
 
 // What an update of an original is, for every format: the question, the answer, and the original as it was imported.
 // How a change is written into the text belongs to the format, see "Writer".
@@ -25,7 +27,7 @@ export interface UpdateRequest {
 }
 /** What can be decided. It was tried, and its result has passed all checks. */
 export interface Option {
-  choice: Choice | 'undo'; rule: string; about: string; mirror?: 'fields' | 'all'; twins?: Twin[];
+  choice: Choice | 'undo'; rule: string; about: string; mirror?: 'fields' | 'all'; twins?: Twin[]; brings?: Brought[];
   /** For "for-all": what changes in the original, and what else gets it. */ impact?: Impact;
   /** "for-all" can need more than one place of the original. These are decided with it. */ then?: Step[];
   /** What it brings with it, in words. */ notes: string[]; /** What changes in UDM too. */ follow: { id: string; at: string; text: string }[]; /** What is different in the original, with only this change. */ pieces: ({ path: string } & Hunk)[]; more: number; /** All files that would be different. */ files: string[];
@@ -35,6 +37,7 @@ export interface Impact {
   /** They come from the same part too, but UDM says nothing else about them afterwards. */ stay: { id: string; at: string }[];
   /** What UDM does not show, and that changes too. It has to be acknowledged. */ usages: Usage[];
   /** The operations of the API that get the change, and what is certain for their callers. Never that they are compatible. */ api?: { uses: Used[]; unsure: string[]; callers: Callers };
+  /** For an XSD: who uses each part that changes. */ xsd?: XsdReach[];
   /** Whose schema it is. */ owner?: { kind: 'schema' | 'part' | 'operation' | 'address'; name?: string };
   /** The content is written once for each of its types. The first one is the one that UDM has. For the others, it has to be said. */ media?: { of: Occurs; others: (Occurs & { about: string; choice: 'for-all' | 'only-here' })[] };
 }
@@ -55,7 +58,7 @@ export interface UpdateAnswer {
 }
 /** A declaration in a file that is written again. "ids" are the fields and definitions that wanted it. */
 export interface Changed { name: string; line?: number; how: 'change' | 'name' | 'reference' | 'new'; ids: string[] }
-export interface Outcome extends UpdateAnswer { reasons: Map<string, Reason[]> }
+export interface Outcome extends UpdateAnswer { reasons: Map<string, Reason[]>; /** What the new original says for others too, and UDM does not say yet. */ brings?: Brought[] }
 
 export const DEFECT = 'The result was checked, and it is not what it should be. So it is not given out, and the original stays as it is. This is a defect of the application';
 export const yaml = (path: string) => /\.ya?ml$/i.test(path);

@@ -1,37 +1,40 @@
 import type { Definition, Element, Type } from '../formats';
 import { shapeOf, type Shape } from './jsonReach';
-import type { At, Reason } from './jsonUpdate';
+import type { At, Reason, Way } from './jsonUpdate';
 import { toXsd } from './patternXsd';
 import { Blocked } from './report';
 import type { XmlEdit, Fresh } from './xmlEdit';
 import type { Node } from './xml';
 import { XML_NS } from './xml';
 import { tidy } from './xsdRead';
-import { child, isXs, type Declaration, type Unclear, type XsdPlaces } from './xsdPlaces';
+import { child, isXs, type Constraint, type Declaration, type Unclear, type Use, type XsdPlaces } from './xsdPlaces';
+import { holdersOf, reachOf, ruleName, title, topOf, valueChain, valueUsers } from './xsdReach';
 import { BUILT_IN, valueOf, XSD } from './xsdTypes';
 import { TYPES, written } from './xsdWrite';
 
 // The changes of the architect, planned as small changes in one XSD file. Only what is said in one declaration is
-// changed, and only if it is certain what this does. A part that others use, a choice, a restriction and everything
-// that nobody can follow is refused with its reason. The result is checked again by "xsdResult.ts", which does not know why.
+// changed, and only if it is certain what this does. A choice, a restriction and everything that nobody can follow is
+// refused with its reason. If others use a place too, its global name changes, or a key gets another effect, somebody has
+// to agree to it, with a list of what else changes. The result is checked again by "xsdResult.ts", which does not know why.
 
 class Refuse extends Error { constructor(readonly reason: Reason) { super(reason.text); } }
 const conflict = (text: string, place?: At): never => { throw new Refuse({ kind: 'conflict', text, place }); };
 const unsupported = (text: string, place?: At): never => { throw new Refuse({ kind: 'unsupported', text, place }); };
 
 /** One element or attribute of the file, and what is around it. "d" is missing for a reference: what is there is declared somewhere else. */
-interface Spot { at: At; node: Node; d?: Declaration; around: Declaration; ref: boolean; attribute: boolean }
+interface Spot { at: At; node: Node; d?: Declaration; around: Declaration; ref: boolean; attribute: boolean; /** A reference that becomes a declaration of its own. "node" is then what it says afterwards, and "d" the global part. */ copy?: true }
 /** What is checked again when the new file is read. */
 export interface Checks {
   /** These have a default or a fixed value, and their type or the value itself is new. */ presets: Set<string>;
   /** Restrictions with a limit or a value that is new. */ limits: Set<string>;
   /** The type that is meant now, by the element or restriction that names it. */ types: Map<string, { uri: string; local: string }>;
-  /** Other names. */ names: Set<string>;
+  /** Other names. */ names: Set<string>; /** A global element can be null now. */ nulls?: true;
   /** Types whose content has to be clear. */ contents: Set<string>;
+  /** References that are declarations of their own now, with the global part that they were. */ copies: Map<string, { of: string; name: string; type?: true }>;
 }
 export interface Touched { at: At; how: 'change' | 'name' | 'reference'; ids: string[] }
-export interface XsdPlan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; touched: Touched[]; checks: Checks }
-interface Given { places: XsdPlaces; edit: XmlEdit; links: Record<string, At[]>; was: Definition[]; now: Definition[]; /** The IDs with a change. */ changed: string[] }
+export interface XsdPlan { reasons: Map<string, Reason[]>; notes: Map<string, string[]>; touched: Touched[]; checks: Checks; /** With a decision for everything that uses a place, and what it was about. */ leads: Map<string, Way[]> }
+interface Given { places: XsdPlaces; edit: XmlEdit; links: Record<string, At[]>; was: Definition[]; now: Definition[]; /** The IDs with a change. */ changed: string[]; /** What the architect has decided about a place. */ decided: (id: string, pointer: string, rule: string) => string | undefined }
 
 const LATER = 'This is a later step';
 /** Letters that every program takes in a name. XML 1.0 had a shorter list at first, and many programs still use it. */
@@ -43,23 +46,29 @@ const SHOWN: Record<string, string[]> = { length: ['minLength', 'maxLength'], mi
 const KINDS = ['minLength', 'maxLength', ...Object.keys(EDGES), 'totalDigits', 'fractionDigits', 'enum', 'pattern'];
 /** Types with a meaning for the whole message, or for other parts of the schema. */
 const BEYOND = new Set(['ID', 'IDREF', 'IDREFS', 'ENTITY', 'ENTITIES', 'NOTATION', 'QName']);
+/** What of a field or definition is different. A limit is said by its side, because the file can say both sides in one. */
+type Aspect = 'name' | 'text' | 'occurs' | 'null' | 'type' | 'default' | `limit ${string}`;
+const limitOf = (k: string): Aspect => `limit ${/Length$/.test(k) ? 'length' : /imum$/.test(k) ? /min/i.test(k) ? 'low' : 'high' : k}`, isValue = (a: Aspect) => a === 'type' || a.startsWith('limit ');
+const AGREED = ['shared', 'name', 'key'];
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 const yes = (v: string | undefined) => /^\s*(true|1)\s*$/.test(v ?? '');
 const up = (pointer: string) => pointer.slice(0, pointer.lastIndexOf('/nodes/')), nth = (pointer: string) => Number(pointer.slice(pointer.lastIndexOf('/') + 1));
 const some = (all: string[]) => { const l = [...new Set(all)]; return l.length > 3 ? `${l.slice(0, 3).join(', ')} and ${l.length - 3} more` : l.join(', '); };
 
 export class XsdPlanner {
-  private readonly plan: XsdPlan = { reasons: new Map(), notes: new Map(), touched: [], checks: { presets: new Set(), limits: new Set(), types: new Map(), names: new Set(), contents: new Set() } };
+  private readonly plan: XsdPlan = { reasons: new Map(), notes: new Map(), touched: [], checks: { presets: new Set(), limits: new Set(), types: new Map(), names: new Set(), contents: new Set(), copies: new Map() }, leads: new Map() };
   private readonly before: Map<string, Definition>; private readonly after: Map<string, Definition>;
   private readonly fieldsWere = new Map<string, { e: Element; owner: string }>(); private readonly fieldsNow = new Map<string, { e: Element; owner: string }>();
   /** The fields that come from one place. */ private readonly byPlace = new Map<string, string[]>();
   /** Everything that UDM shows. */ private readonly shown = new Set<string>();
   /** From a definition without a name to the field, or the definition with a name, that it belongs to. */ private readonly holders = new Map<string, string>();
   private readonly file: string;
+  /** What a field only gets because another one was decided for everything that uses the place. */ private readonly follows = new Map<string, Set<Aspect>>();
+  private readonly aspects = new Map<string, Aspect[]>(); private readonly chains = new Map<string, Set<Declaration>>(); private readonly copied = new Map<string, Spot>(); private readonly usesAt: Map<string, Use[]>;
   constructor(private readonly g: Given) {
     this.before = new Map(g.was.map(d => [d.id, d])); this.after = new Map(g.now.map(d => [d.id, d]));
     for (const [all, fields] of [[g.was, this.fieldsWere], [g.now, this.fieldsNow]] as const) for (const d of all) if ('object' in d.type) for (const e of d.type.object.elements) fields.set(e.id, { e, owner: d.id });
-    this.file = g.places.schema.files[0].place;
+    this.file = g.places.schema.files[0].place; this.usesAt = Map.groupBy(g.places.uses, u => u.pointer);
     for (const [id, all] of Object.entries(g.links)) for (const p of all) { this.shown.add(p.pointer); if (this.fieldsWere.has(id)) { const l = this.byPlace.get(p.pointer); if (l) l.push(id); else this.byPlace.set(p.pointer, [id]); } }
     for (const [all, by] of [[g.was, this.before], [g.now, this.after]] as const) {
       const hold = (t: Type, id: string): void => { const d = 'array' in t ? undefined : 'ref' in t ? by.get(t.ref.definition) : undefined; if ('array' in t) hold(t.array.items, id); else if (d && !d.name && !this.holders.has(d.id)) { this.holders.set(d.id, id); if (!('object' in d.type)) hold(d.type, id); } };
@@ -68,11 +77,13 @@ export class XsdPlanner {
   }
 
   run(): XsdPlan {
+    this.lead();
     for (const d of this.g.was) { const n = this.after.get(d.id); if (n) this.definition(d, n); else if (d.name) this.no(d.id, `A definition cannot be taken out of the original yet. ${LATER}`); }
     for (const d of this.g.now) if (d.name && !this.before.has(d.id)) this.no(d.id, `A new definition cannot be written into the original yet. ${LATER}`);
     for (const id of this.fieldsWere.keys()) if (!this.fieldsNow.has(id)) this.no(id, `A field cannot be taken out of the original yet. ${LATER}`);
     for (const [id, { e, owner }] of this.fieldsNow) { const w = this.fieldsWere.get(id); if (!w) this.no(id, `A new field cannot be written into the original yet. ${LATER}`); else if (w.owner !== owner) this.no(id, `It is in another object now. ${LATER}`); else this.field(w.e, e); }
     // Nothing is given out without a word about it.
+    for (const [id, l] of this.follows) if (this.g.changed.includes(id) && !this.plan.reasons.has(id) && this.aspectsOf(id).some(a => l.has(a))) for (const t of this.plan.touched) if (t.ids.some(x => this.plan.leads.get(x)?.some(w => w.place.pointer === t.at.pointer)) && !t.ids.includes(id) && this.aspectsOf(id).some(a => l.has(a) && (this.target(id, a) === t.at.pointer || isValue(a)))) t.ids.push(id);
     const done = new Set(this.plan.touched.flatMap(t => t.ids));
     for (const id of this.g.changed) if (!done.has(id) && !this.plan.reasons.has(id)) this.no(id, 'The original has no place for this change, or it means the same in XML');
     return this.plan;
@@ -100,19 +111,17 @@ export class XsdPlanner {
       if (!same(x.entries, y.entries)) this.attempt(id, () => unsupported('XSD has no fields with free names', at));
     }
     if (!a.name) return;
-    const own = at && places.length === 1 ? this.g.places.at(at)[0] : undefined;
-    if (a.name !== b.name) this.no(id, own ? `This name can be used everywhere in the original, and messages can start with it. Changing it is a later step` : 'This name is made by the import. The original does not have it', at);
-    if (!('object' in a.type) || !('object' in b.type)) {
-      const [x, y] = [shapeOf(this.before, a.type, a), shapeOf(this.after, b.type, b)];
-      if (!same([x.form, x.builtin, x.ref, x.union, [...x.limits].sort()], [y.form, y.builtin, y.ref, y.union, [...y.limits].sort()])) this.no(id, own ? 'This type has a name, so it can be used in several places. Changing it for all of them is a later step' : 'This is a type of XSD itself', at);
+    const own = at && places.length === 1 ? this.g.places.at(at)[0] : undefined, todo = (x: Aspect, action: () => void) => { if (this.aspectsOf(id).includes(x) && !this.follows.get(id)?.has(x)) this.attempt(id, action); };
+    if (!own) { if (a.name !== b.name) this.no(id, at ? 'This name is made by the import. The original does not have it' : 'This is a type of XSD itself. It has no other name', at); if (this.aspectsOf(id).some(isValue)) this.no(id, 'This is a type of XSD itself', at); }
+    else {
+      todo('name', () => { if (own.name?.local !== a.name) unsupported('This name is made by the import. The original does not have it', at); this.name(id, this.where(id, 'name'), b.name!); });
+      if (this.aspectsOf(id).some(x => isValue(x) && !this.follows.get(id)?.has(x))) this.attempt(id, () => this.type(id, { shape: shapeOf(this.before, a.type, a) }, { shape: shapeOf(this.after, b.type, b) }));
     }
-    if ((a.description ?? '') === (b.description ?? '')) return;
+    if ((a.description ?? '') === (b.description ?? '') || this.follows.get(id)?.has('text')) return;
+    if (this.text(a.description) === this.text(b.description)) return this.no(id, 'Only the spaces of the description are different. They belong to the layout of the file');
     this.attempt(id, () => {
       if (!own?.global) return unsupported(at ? 'This definition is made by the import. The original has its description at the field' : 'This is a type of XSD itself. It cannot have a description of its own', at);
-      // A field without a description shows the one of the global element that it refers to.
-      const show = this.g.places.usesOf(own).filter(u => u.how === 'ref' && !this.words(u.node)).flatMap(u => this.byPlace.get(u.pointer) ?? []).filter(f => this.fieldsNow.has(f) && !same(this.text(this.fieldsNow.get(f)!.e.description), this.text(b.description)));
-      if (show.length) unsupported(`${show.length === 1 ? 'A field has' : `${show.length} fields have`} no description in the original, and ${show.length === 1 ? 'shows' : 'show'} this one: ${some(show.map(f => `"${this.fieldsNow.get(f)!.e.name}"`))}. Changing it for all of them is a later step`, at);
-      this.describe(id, own.node, b.description);
+      this.describe(id, this.where(id, 'text').node, b.description);
     });
   }
 
@@ -125,15 +134,16 @@ export class XsdPlanner {
     if (Boolean(a.deprecated) !== Boolean(b.deprecated)) this.no(id, 'XSD cannot say that something is deprecated');
     if (a.access !== b.access) this.no(id, 'XSD cannot say that something is only for requests or only for responses');
     if (!same((known(a) as { constraints?: unknown }).constraints, (known(b) as { constraints?: unknown }).constraints)) this.no(id, 'This limit has no place in the original');
-    if (a.description !== b.description && this.text(a.description) !== this.text(b.description)) this.attempt(id, () => { const s = this.spot(id, true); if (this.words(s.node) === undefined && a.description !== undefined && this.text(b.description) === undefined) unsupported('The description belongs to the global element that is used here. Taking it away is a later step', s.at); this.describe(id, s.node, b.description); });
+    const todo = (x: Aspect, action: () => void) => { if (!this.follows.get(id)?.has(x)) this.attempt(id, action); };
+    if (a.description !== b.description && this.text(a.description) !== this.text(b.description)) todo('text', () => { const s = this.where(id, 'text'); if (this.words(s.node) === undefined && a.description !== undefined && this.text(b.description) === undefined) unsupported('The description belongs to the global part that is used here. It can be taken away there', s.at); this.describe(id, s.node, b.description); });
     else if (a.description !== b.description) this.no(id, 'Only the spaces of the description are different. They belong to the layout of the file');
-    if (a.name !== b.name) this.attempt(id, () => this.name(id, this.free(id, true), b.name));
+    if (a.name !== b.name) todo('name', () => this.name(id, this.where(id, 'name'), b.name));
     const [x, y] = [this.value(this.before, a.type), this.value(this.after, b.type)];
     if (!x || !y) { if (!same(a.type, b.type)) this.no(id, 'Lists in lists have no place in XML'); return; }
-    this.attempt(id, () => this.occurs(id, a, b, x, y));
-    this.attempt(id, () => this.nulls(id, a, b, x, y));
-    this.attempt(id, () => this.type(id, x, y));
-    this.attempt(id, () => this.preset(id, a, b, y));
+    todo('occurs', () => this.occurs(id, a, b, x, y));
+    todo('null', () => this.nulls(id, a, b, x, y));
+    todo('type', () => this.type(id, x, y));
+    todo('default', () => this.preset(id, a, b, y));
   }
   /** A type without the list around it. Nothing for a list in a list. */
   private value(all: Map<string, Definition>, t: Type): { shape: Shape; list?: Shape } | undefined {
@@ -143,36 +153,95 @@ export class XsdPlanner {
     return inner.form === 'list' ? undefined : { shape: inner, list: shape };
   }
 
-  /** The place of a field. "text" is for its description, which decides nothing about a message. */
-  private spot(id: string, text = false): Spot {
-    const places = this.g.links[id] ?? [], [at] = places, node = at && this.edit.node(at.pointer);
+  // ---- places, and who else uses them ----
+
+  private useAt(pointer: string, attribute: string): Use | undefined { return this.usesAt.get(pointer)?.find(u => u.attribute === attribute); }
+  /** How often a field is there, from the smallest to the largest number. */
+  private times(e: Element, l?: Shape): [number, number] { const low = l?.limits.get('minItems') as number | undefined ?? 0; return l ? [e.required ? Math.max(1, low) : low, l.limits.get('maxItems') as number | undefined ?? Infinity] : [e.required ? 1 : 0, 1]; }
+  private limits(s: Shape) { return new Map([...s.limits].filter(([k]) => k !== 'minItems' && k !== 'maxItems')); }
+  private otherType(x: Shape, y: Shape) { return x.form !== y.form || x.builtin !== y.builtin || x.ref !== y.ref || x.object?.id !== y.object?.id || !same(x.union, y.union); }
+  private aspectsOf(id: string): Aspect[] {
+    const there = this.aspects.get(id);
+    if (there) return there;
+    const out: Aspect[] = [], w = this.fieldsWere.get(id)?.e, n = this.fieldsNow.get(id)?.e, d = this.before.get(id), e = this.after.get(id), value = (x: Shape, y: Shape) => { const [p, q] = [this.limits(x), this.limits(y)]; if (this.otherType(x, y)) out.push('type'); for (const k of new Set([...p.keys(), ...q.keys()])) if (!same(p.get(k), q.get(k)) && !out.includes(limitOf(k))) out.push(limitOf(k)); };
+    if (w && n) {
+      if (w.name !== n.name) out.push('name');
+      if (this.text(w.description) !== this.text(n.description)) out.push('text');
+      if (!same(w.default, n.default)) out.push('default');
+      const [x, y] = [this.value(this.before, w.type), this.value(this.after, n.type)];
+      if (x && y) { if (w.required !== n.required || !same(this.times(w, x.list).map(String), this.times(n, y.list).map(String))) out.push('occurs'); if ((x.list ? Boolean(x.list.nulls) : w.nullable) !== (y.list ? Boolean(y.list.nulls) : n.nullable)) out.push('null'); value(x.shape, y.shape); }
+    } else if (d && e) {
+      if (d.name !== e.name) out.push('name');
+      if (this.text(d.description) !== this.text(e.description)) out.push('text');
+      if (!('object' in d.type) || !('object' in e.type)) value(shapeOf(this.before, d.type, d), shapeOf(this.after, e.type, e));
+    }
+    this.aspects.set(id, out);
+    return out;
+  }
+  /** Where the original decides about something: at the field itself, or at the global part that it refers to. */
+  private target(id: string, a: Aspect): string | undefined {
+    const [at, ...more] = this.g.links[id] ?? [], ref = at && this.useAt(at.pointer, 'ref');
+    if (!at || more.length) return undefined;
+    return !ref || a === 'occurs' || a === 'text' || this.g.decided(id, at.pointer, 'copy') === 'only-here' ? at.pointer : ref.to?.pointer;
+  }
+  private chain(pointer: string): Set<Declaration> {
+    const there = this.chains.get(pointer), all = there ?? new Set<Declaration>(), { places } = this.g, [d] = places.at(this.place(pointer));
+    if (!there) { if (d) valueChain(places, d, all); else for (const u of this.usesAt.get(pointer) ?? []) if (u.to) valueChain(places, u.to, all); this.chains.set(pointer, all); }
+    return all;
+  }
+  /** Everything of UDM that gets something from this place. For a value, only what repeats it: what names the type stays as it is. */
+  private sharing(pointer: string, a: Aspect): string[] {
+    const [d] = this.g.places.at(this.place(pointer)), refs = new Set(d?.global && a !== 'occurs' ? this.g.places.usesOf(d).filter(u => u.how === 'ref' && (a !== 'text' || !this.words(u.node))).map(u => u.pointer) : []), out = new Set<string>();
+    for (const [id, all] of Object.entries(this.g.links)) if (all.some(p => p.pointer === pointer || refs.has(p.pointer) || (d && isValue(a) && this.repeats(id) && this.chain(p.pointer).has(d)))) out.add(this.holder(id));
+    return [...out];
+  }
+  private repeats(id: string): boolean { const e = this.fieldsWere.get(id)?.e, d = this.before.get(id); return e ? this.value(this.before, e.type)?.shape.form !== 'ref' : d !== undefined && !('object' in d.type) && shapeOf(this.before, d.type, d).form !== 'ref'; }
+  /** What was decided for everything that uses a place. The others get the same, and nobody has to say it for each of them. */
+  private lead() {
+    for (const id of this.g.changed) for (const a of this.aspectsOf(id)) {
+      const at = this.target(id, a);
+      if (at === undefined || this.follows.get(id)?.has(a) || !AGREED.some(r => this.g.decided(id, at, r) === 'for-all')) continue;
+      if (!this.plan.leads.has(id)) this.plan.leads.set(id, []);
+      for (const x of this.sharing(at, a)) if (x !== id) { const l = this.follows.get(x) ?? new Set(); l.add(a); this.follows.set(x, l); }
+    }
+  }
+
+  /** The place of a field or definition. */
+  private spot(id: string): Spot {
+    const places = this.g.links[id] ?? [], [at] = places, node = at && this.edit.node(at.pointer), [d] = at ? this.g.places.at(at) : [];
     if (!node) return unsupported('It is not known where the original says this');
     if (places.length > 1) return unsupported(`The original describes it in ${places.length} places. All of them would have to change together`, at);
+    if (this.before.has(id)) return d ? { at, node, d, around: d, ref: false, attribute: d.what === 'attribute' } : unsupported('This definition is made by the import', at);
     if (!isXs(node, 'element', 'attribute')) return unsupported('This is the text of an element that has attributes or other elements too. It cannot be changed in the original yet', at);
-    const ids = this.byPlace.get(at.pointer) ?? [], [d] = this.g.places.at(at);
     if (d?.global) return unsupported(`"${d.name?.local}" is there because it can take the place of another element. This is only for reading`, at);
-    const others = ids.filter(x => x !== id && !(text && same(this.fieldsWere.get(id)?.e.description, this.fieldsWere.get(x)?.e.description) && this.text(this.fieldsNow.get(x)?.e.description) === this.text(this.fieldsNow.get(id)?.e.description)));
-    if (others.length) return unsupported(`${ids.length} fields come from this place of the original. Changing it for all of them is a later step`, at);
     let around: Declaration | undefined;
     for (let p = at.pointer; p && !around;) { p = up(p); around = this.g.places.at(this.place(p))[0]; }
     return around ? { at, node, ...d && { d }, around, ref: node.attrs.ref !== undefined, attribute: isXs(node, 'attribute') } : unsupported('It is not known what this belongs to', at);
   }
-  /** The place of a field, if a change there concerns nothing else. */
-  private free(id: string, name = false): Spot {
-    const s = this.spot(id), { places } = this.g, { at } = s;
-    for (let x: Declaration | undefined = s.around; x; x = x.in) {
-      const uses = places.usesOf(x), called = x.name ? `"${x.name.local}"` : 'this';
-      if (x.what === 'group' || x.what === 'attributeGroup') unsupported(`It is in the group ${called}, which others can use. Changing it for all of them is a later step`, at);
-      if (x.what === 'complexType') {
-        const by = places.derivation(x.node);
-        if (by && isXs(by, 'restriction') && child(x.node, 'complexContent')) unsupported('It is in a type that restricts another one. Both would have to change together, so this is only for reading', at);
-        if (places.derived(x).length) unsupported(`Other types are made from ${called}: ${some(places.derived(x).map(d => `"${d.name?.local ?? 'a type without a name'}"`))}. Changing it for all of them is a later step`, at);
-      }
-      if (x.what === 'element' && x.global && (places.members(x).length || places.used(x.node, x.source, 'substitutes').length)) unsupported(`${called} belongs to elements that can take the place of each other. This is only for reading`, at);
-      if (!x.global) continue;
-      if (uses.length > 1) unsupported(`It is in ${called}, which is used in ${uses.length} places. Changing it for all of them is a later step`, at);
-      for (const u of uses) if (!this.shown.has(u.from.pointer) && !this.shown.has(u.pointer)) unsupported(`It is in ${called}, which is also used by a part that was not imported (line ${u.node.line}). Changing it for both is a later step`, at);
+  /** The place where something is changed. It is certain what this does, and who has to agree to it has agreed. */
+  private where(id: string, a: Aspect): Spot {
+    const s = this.spot(id), use = s.ref ? this.useAt(s.at.pointer, 'ref') : undefined, g = use?.to;
+    if (a === 'text') { this.agree(id, s, s.at); return s; }
+    if (!s.ref || a === 'occurs') { this.bound(id, s, a === 'name'); this.agree(id, s, s.at); return s; }
+    if (!g) return unsupported('This belongs to a part that is described somewhere else', s.at);
+    if (this.g.decided(id, s.at.pointer, 'copy') === 'only-here') { this.bound(id, s, true); this.agree(id, s, s.at); return this.copy(id, s, g); }
+    const at = this.place(g.pointer), t: Spot = { at, node: this.edit.node(g.pointer)!, d: g, around: g, ref: false, attribute: s.attribute };
+    this.bound(id, t, a === 'name'); this.agree(id, t, s.at);
+    return t;
+  }
+  /** What nobody can agree to, because it is not certain what it would do, or because the original has rules here that only a person can change. */
+  private bound(id: string, s: Spot, name: boolean) {
+    const { places } = this.g, { at } = s, takes = (x: Declaration) => places.members(x).length || this.useAt(x.pointer, 'substitutionGroup');
+    for (const x of holdersOf(places, s.around)) {
+      const by = places.derivation(x.node), called = x.name ? `"${x.name.local}"` : 'This';
+      if (by && isXs(by, 'restriction') && child(x.node, 'complexContent')) unsupported(`It is in a type that restricts another one${x.name ? ` (${called})` : ''}. Both would have to change together, so this is only for reading`, at);
+      const strict = places.usesOf(x).find(u => u.how === 'restricts');
+      if (strict) unsupported(`${called} is restricted by ${title(strict.from)} (line ${strict.node.line}). Both would have to change together, so this is only for reading`, at);
+      const group = places.usesOf(x).filter(u => u.how === 'type').map(u => u.from).find(takes) ?? (x.in?.what === 'element' && takes(x.in) ? x.in : undefined);
+      if (group) unsupported(`${title(group)[0].toUpperCase()}${title(group).slice(1)} belongs to elements that can take the place of each other. This is only for reading`, at);
+      this.plan.checks.contents.add(x.pointer);
     }
+    for (let x: Declaration | undefined = s.d ?? s.around; x; x = x.in) if (x.what === 'element' && x.global && takes(x)) unsupported(`"${x.name!.local}" belongs to elements that can take the place of each other. This is only for reading`, at);
     if (s.d) {
       const a = places.affected(s.d);
       if (a.twins.length) unsupported(`"${s.d.name?.local}" is there several times, and all of them need the same type`, at);
@@ -180,26 +249,97 @@ export class XsdPlanner {
     }
     const [doubt] = this.doubts(s, name);
     if (doubt) unsupported(`It is not certain what else this would change. ${doubt.text}`, this.place(doubt.pointer));
-    const { roots } = places.affected(s.d ?? s.around);
-    if (roots.length > 1) this.note(id, `Messages that start with ${some(roots.map(r => `"${r.name!.local}"`))} can contain this`);
-    this.plan.checks.contents.add(s.around.pointer);
-    return s;
+    void id;
+  }
+  /** If others get it too, if messages have the name, or if a key gets another effect, somebody has to agree. */
+  private agree(id: string, s: Spot, from: At) {
+    const { places } = this.g, { pointer } = s.at, mine = this.aspectsOf(id).filter(a => this.target(id, a) === pointer), real = mine.filter(a => a !== 'text'), others = [...new Set(mine.flatMap(a => this.sharing(pointer, a)))].filter(x => x !== id), wants = (x: string, a: Aspect) => a === 'text' && this.aspectsOf(x).includes('text') && same(this.said(x), this.said(id));
+    if (!real.length && others.every(x => wants(x, 'text'))) { for (const x of others) this.follows.set(x, (this.follows.get(x) ?? new Set()).add('text')); if (others.length) this.touch(id, s.at); for (const x of others) this.touch(x, s.at); return; }
+    const e = this.fieldsWere.get(id)?.e, n = this.fieldsNow.get(id)?.e, least = (x: Element, all: Map<string, Definition>) => x.required ? this.times(x, this.value(all, x.type)?.list)[0] : 0, optional = real.includes('occurs') && e && n ? least(n, this.after) < least(e, this.before) : false, more = real.includes('occurs') && e && n ? this.times(n, this.value(this.after, n.type)?.list)[1] > this.times(e, this.value(this.before, e.type)?.list)[1] : false;
+    const name = real.includes('name') ? n?.name ?? this.after.get(id)?.name : undefined, refers = s.ref ? this.useAt(pointer, 'ref')?.to : undefined;
+    const { reach, usages, direct } = reachOf(places, s.d, s.around, this.shown, { ...name !== undefined && { name }, optional, more, value: real.some(isValue) });
+    // A reference has no paths of its own. The ones of the global part go through it.
+    if (refers && (optional || more)) reach.rules.push(...reachOf(places, refers, refers, this.shown, { optional, more }).reach.rules);
+    const needs = optional && this.keys(s).find(k => k.rule.rule.what === 'key' && k.rule.fields.some(f => f.includes(k.path)));
+    // Agreeing to it would not help: UDM would say that it can be left out, and the original would go on refusing it.
+    if (needs) conflict(`Messages without this would still be refused by ${this.rule(needs)}`, s.at);
+    const apart = reach.rules.some(x => x.apart), field = apart ? this.keys(s)[0] ?? this.keyOf(s) : optional || more ? this.inField(s) ?? this.keys(s)[0] : undefined, many = direct.filter(x => x.uses.length > 1), global = name !== undefined && s.d?.global === true;
+    const rule = !real.length || others.length || many.length || usages.length ? 'shared' : global ? 'name' : field ? 'key' : undefined;
+    if (!rule) {
+      if (reach.roots.length > 1) this.note(id, `Messages that start with ${some(reach.roots.map(r => `"${r.name}"`))} can contain this`);
+      return;
+    }
+    if (global) reach.named = this.named(s.d!);
+    if (s.d?.global && s.d.what === 'element' && real.includes('null')) reach.named.push(`Messages that start with "${s.d.name!.local}" get this too. The schema cannot show it, because UDM only has null for a field`);
+    const why = [...others.length ? [`${others.length === 1 ? 'Another part of this schema comes' : `${others.length} other parts of this schema come`} from the same place of the original`] : [], ...many.length ? [many[0].of === s.d ? `"${s.d!.name!.local}" is used in ${many[0].uses.length} places` : `It is in "${many[0].of.name!.local}", which is used in ${many[0].uses.length} places`] : [], ...usages.length ? [`${usages.length === 1 ? 'A use' : `${usages.length} uses`} of it ${usages.length === 1 ? 'is' : 'are'} not in this schema (line ${usages[0].line})`] : [], ...global ? ['Messages and other files can use this name'] : [], ...field ? [`${ruleName(field.rule)[0].toUpperCase()}${ruleName(field.rule).slice(1)} ${!field.rule.fields.some(f => f.includes(field.path)) ? 'looks for its entries here' : !apart && field.rule.rule.what === 'key' ? 'needs this value' : 'compares this value'}`] : []].join('. ');
+    const g = s.ref || this.fieldsWere.get(id) === undefined || from.pointer === pointer ? undefined : s.d, copy = g ? this.alone(g) : undefined;
+    reach.single = g ? copy : this.single(s);
+    const values = [...new Set([...others, ...real.some(isValue) && s.d ? Object.entries(this.g.links).filter(([, all]) => all.some(p => this.chain(p.pointer).has(s.d!))).map(([x]) => this.holder(x)).filter(x => x !== id) : []])];
+    const ways: Way[] = [{ choice: 'for-all', rule, place: s.at, shared: { values, usages, unsure: [], line: s.node.line, xsd: reach } }, ...g && !copy ? [{ choice: 'only-here' as const, rule: 'copy', place: from }] : []];
+    if (this.g.decided(id, pointer, rule) === 'for-all') {
+      this.plan.leads.set(id, [...(this.plan.leads.get(id) ?? []).filter(w => w.place.pointer !== pointer || w.rule !== rule), ...ways]);
+      if (rule === 'shared') this.note(id, 'It is changed for everything that uses this place of the original');
+      return;
+    }
+    throw new Refuse({ kind: 'confirm', text: why, place: s.at, ways });
+  }
+  private said(id: string) { return this.text((this.fieldsNow.get(id)?.e ?? this.after.get(id))?.description); }
+  /** What a new name of a global part means, beside its references. */
+  private named(d: Declaration): string[] {
+    const { wildcards } = this.g.places.affected(d), old = d.name!.local;
+    return [...d.what === 'element' ? [`Messages that start with "${old}" do not fit any more`, ...wildcards.length ? [`It can also be where any element is allowed (line ${this.edit.node(wildcards[0].pointer)!.line}). Such messages can have the old name, and it is not certain what happens to them`] : []] : d.what === 'attribute' ? [] : [`Messages that name the type "${old}" with "xsi:type" do not fit any more`], 'Files that were not chosen and use the old name do not work any more'];
+  }
+  /** Why a change for one use only is not offered, and what it would lead to. */
+  private single(s: Spot): string | undefined {
+    if (s.d?.global && s.d.what === 'simpleType') return `To change it for one field only, take this change back, and give that field limits of its own in the schema. The original then gets a small type there, which is made from "${s.d.name!.local}" and can only be stricter`;
+    const top = topOf(s.d ?? s.around), holder = holdersOf(this.g.places, s.around).find(x => x.name) ?? top;
+    return holder.name && (s.d ?? s.around) !== holder ? `For one use only, the original would need a second copy of ${title(holder)}. In this schema, that copy would be a new part with new IDs. Mappings that use it there would still lead to the old one, so they would have to be changed too. This is not done here` : undefined;
+  }
+  /** Why a reference to a global part cannot become a declaration of its own. Nothing if it can. */
+  private alone(g: Declaration): string | undefined {
+    const { places } = this.g, type = places.typeOf(g);
+    if (type && 'id' in type && type.what === 'complexType') return `For one use only, the original would need a second copy of ${title(type)}. In this schema, that copy would be a new part with new IDs. Mappings that use it there would still lead to the old one, so they would have to be changed too. This is not done here`;
+    if (g.node.attrs.type === undefined || !type) return `It cannot be changed for one use only, because the type of "${g.name!.local}" has no name that another place could use`;
+    if (places.stepsOf(g).length) return `It cannot be changed for one use only, because ${ruleName(places.stepsOf(g)[0].rule)} looks for "${g.name!.local}" in all of its places`;
+    if (yes(g.node.attrs.abstract)) return 'It cannot be changed for one use only, because the global element stands for others';
+    return undefined;
+  }
+  /** The reference becomes a declaration with the same name, the same namespace, and everything that the global part says. */
+  private copy(id: string, s: Spot, g: Declaration): Spot {
+    const there = this.copied.get(id), why = this.alone(g), { pointer } = s.at, { edit } = this;
+    if (there) return there;
+    if (why) unsupported(why, s.at);
+    const { name, uri } = { name: g.name!.local, uri: g.name!.uri }, root = this.g.places.schema.files[0], byDefault = root.root.attrs[s.attribute ? 'attributeFormDefault' : 'elementFormDefault']?.trim() === 'qualified' ? root.uri : '', { ref: _, ...kept } = s.node.attrs, attrs: Record<string, string> = { ...kept, name };
+    void _;
+    if (uri !== byDefault) attrs.form = uri ? 'qualified' : 'unqualified';
+    attrs.type = this.called(this.meaning(g.node, 'type').name, pointer);
+    for (const k of ['nillable', 'default', 'fixed', 'block']) if (g.node.attrs[k] !== undefined && kept[k] === undefined) attrs[k] = g.node.attrs[k];
+    edit.drop(pointer, 'ref');
+    for (const [k, v] of Object.entries(attrs)) if (kept[k] !== v) edit.set(pointer, k, v);
+    const words = this.words(s.node) ? undefined : this.text(this.fieldsNow.get(id)!.e.description);
+    if (words !== undefined && !this.aspectsOf(id).includes('text')) this.describe(id, s.node, words);
+    const spot: Spot = { ...s, node: { ...s.node, attrs }, d: g, ref: false, copy: true };
+    this.copied.set(id, spot); this.plan.checks.copies.set(pointer, { of: g.pointer, name }); this.plan.checks.presets.add(pointer); this.touch(id, s.at);
+    this.note(id, `This use does not refer to the global ${s.attribute ? 'attribute' : 'element'} "${name}" any more. It says the same itself, with the same name and namespace in messages`);
+    return spot;
   }
   /** What nobody can follow. A note for a program, or a value that is a name, matters only for another name. */
   private doubts(s: Spot, name: boolean): Unclear[] { return this.g.places.affected(s.d ?? s.around).unclear.filter(u => name || (u.kind !== 'addition' && u.kind !== 'value')); }
   /** The paths of keys that end at this place, or go through it. */
-  private keys(s: Spot) { return s.d ? this.g.places.affected(s.d).steps : this.g.places.used(s.node, s.around.source, 'ref').flatMap(u => u.to ? this.g.places.affected(u.to).steps : []); }
+  private keys(s: Spot) { return s.d ? this.g.places.stepsOf(s.d) : this.usesAt.get(s.at.pointer)?.flatMap(u => u.how === 'ref' && u.to ? this.g.places.stepsOf(u.to) : []) ?? []; }
   private inField(s: Spot) { return this.keys(s).find(k => k.rule.fields.some(f => f.includes(k.path))); }
-  private rule(k: { rule: { rule: Declaration } }) { return `the rule "${k.rule.rule.name?.local ?? ''}" (${k.rule.rule.what}, line ${k.rule.rule.node.line})`; }
+  /** The rule that compares a value of this type, if the type is not in its path itself. */
+  private keyOf(s: Spot) { return s.d && valueUsers(this.g.places, s.d).flatMap(d => this.g.places.stepsOf(d))[0]; }
+  private rule(k: { rule: Constraint }) { return ruleName(k.rule); }
 
   // ---- names ----
 
   private name(id: string, s: Spot, name: string) {
-    if (s.ref || !s.d) return unsupported('The name belongs to the global part that is used here. Changing it is a later step', s.at);
+    if (!s.d) return unsupported('It is not known where the original says this name', s.at);
     if (!NAME.test(name)) conflict(`"${name}" is not a name that every XML program takes. It can have letters, digits, ".", "-" and "_", and starts with a letter or "_"`, s.at);
     if (s.attribute && name === 'xmlns') conflict('An attribute cannot be called "xmlns"', s.at);
     const rules = new Set<string>();
-    for (const k of this.keys(s)) {
+    if (!s.copy) for (const k of this.keys(s)) {
       const at = { file: k.path.file, pointer: k.path.pointer }, ways = k.rule.selector.includes(k.path) ? k.rule.selector : k.rule.fields.find(f => f.includes(k.path)) ?? [];
       if (ways.length > 1 || k.path.unclear.length || k.path.steps.some(x => x.kind === 'any' || x.kind === 'any-of')) unsupported(`It is not certain what the path "${k.path.text}" of ${this.rule(k)} means after this`, at);
       if (k.path.open) unsupported(`The path "${k.path.text}" of ${this.rule(k)} can also lead to elements that the files do not describe. With another name, it would not find them any more`, at);
@@ -210,25 +350,32 @@ export class XsdPlanner {
     }
     this.edit.set(s.at.pointer, 'name', name); this.touch(id, s.at, 'name'); this.plan.checks.names.add(s.at.pointer);
     const old = s.d.name!;
-    this.note(id, this.g.places.takes(s.around, old.uri, s.attribute) ? `Messages with the name "${old.local}" can still fit, because the original takes other names here too. But they are not read as this field, and it can be that nobody checks the value` : `Messages with the name "${old.local}" do not fit any more`);
+    if (s.copy) { const c = this.plan.checks.copies.get(s.at.pointer)!; c.name = name; }
+    // Everything that names a global part says the new name, with the prefix that it has there.
+    if (s.d.global && !s.copy) {
+      const uses = this.g.places.usesOf(s.d);
+      for (const u of uses) { const word = [...u.node.attrs[u.attribute].matchAll(/\S+/g)][u.index], to = word.index + word[0].length; this.edit.word(u.pointer, u.attribute, { from: to - old.local.length, to }, name); this.touch(id, { file: u.file, pointer: u.pointer }, 'reference'); }
+      if (uses.length) this.note(id, `The new name is written into ${uses.length === 1 ? 'its reference' : `its ${uses.length} references`} too`);
+      for (const t of this.named(s.d)) this.note(id, t);
+    } else this.note(id, this.g.places.takes(s.around, old.uri, s.attribute) ? `Messages with the name "${old.local}" can still fit, because the original takes other names here too. But they are not read as this field, and it can be that nobody checks the value` : `Messages with the name "${old.local}" do not fit any more`);
     if (rules.size) this.note(id, `The new name is written into the paths of ${[...rules].join(' and ')} too`);
   }
 
   // ---- how often ----
 
   private occurs(id: string, a: Element, b: Element, x: { list?: Shape }, y: { list?: Shape }) {
-    const times = (e: Element, l?: Shape): [number, number] => { const low = l?.limits.get('minItems') as number | undefined ?? 0; return l ? [e.required ? Math.max(1, low) : low, l.limits.get('maxItems') as number | undefined ?? Infinity] : [e.required ? 1 : 0, 1]; };
     if (y.list?.unique && !x.list?.unique) unsupported('XSD cannot say here that no entry is there twice', this.g.links[id]?.[0]);
     if (y.list?.words && !same(x.list?.words?.text, y.list.words.text)) unsupported('A list has no description of its own in XSD', this.g.links[id]?.[0]);
-    const [low, high] = times(b, y.list), was = times(a, x.list);
+    const [low, high] = this.times(b, y.list), was = this.times(a, x.list);
     if (y.list && !b.required && low > 1) unsupported(`XSD cannot say that this can be left out, but has at least ${low} entries if it is there`, this.g.links[id]?.[0]);
     const min = y.list && !b.required ? 0 : low;
     if (min === was[0] && high === was[1]) return;
-    const s = this.free(id), { node, at } = s;
+    const s = this.where(id, 'occurs'), { node, at } = s;
     if (!Number.isInteger(min) || (high !== Infinity && !Number.isInteger(high)) || high < 1 || min > high) conflict(`It cannot be there from ${min} to ${high} times`, at);
     const field = this.inField(s);
-    if (field && (high > 1 || min < was[0])) conflict(high > 1 ? `${this.rule(field)[0].toUpperCase()}${this.rule(field).slice(1)} needs one value here, and not a list` : `Messages without this would still be refused by ${this.rule(field)}. This needs a decision, which is a later step`, at);
-    if (min < was[0]) for (const k of new Set(this.keys(s).map(k => this.rule(k)))) this.note(id, `Messages without this fit here, but ${k} still counts for them`);
+    if (field && high > 1) conflict(`${this.rule(field)[0].toUpperCase()}${this.rule(field).slice(1)} needs one value here, and not a list`, at);
+    if (min < was[0]) for (const [t, k] of new Map(this.keys(s).map(k => [this.rule(k), k]))) this.note(id, !k.rule.fields.some(f => f.includes(k.path)) || k.rule.rule.what === 'key' ? `Messages without this fit here, but ${t} still counts for them` : `Entries without this are not compared by ${t} any more`);
+    this.inGroups(s.around, at);
     if (s.attribute) {
       if (high > 1) conflict('An attribute can be there only once', at);
       if (min && node.attrs.default !== undefined && b.default !== undefined) conflict('An attribute with a default cannot be required', at);
@@ -251,44 +398,50 @@ export class XsdPlanner {
     this.touch(id, at);
   }
 
+  /** A group that is one of several alternatives: if it can be empty now, the whole choice can be. */
+  private inGroups(around: Declaration, at: At, seen = new Set<Declaration>()) {
+    if (around.what !== 'group' || seen.has(around)) return;
+    seen.add(around);
+    for (const u of this.g.places.usesOf(around)) { if (this.above(u.pointer).some(n => isXs(n, 'choice'))) unsupported(`The group "${around.name!.local}" is one of several alternatives in ${title(u.from)} (line ${u.node.line}). How often this is there could change the whole choice, which is only for reading`, at); this.inGroups(u.from, at, seen); }
+  }
+
   private nulls(id: string, a: Element, b: Element, x: { list?: Shape }, y: { list?: Shape }) {
     if (y.list && b.nullable && !(x.list && a.nullable)) unsupported('A whole list cannot be null in XML', this.g.links[id]?.[0]);
     const was = x.list ? Boolean(x.list.nulls) : a.nullable, now = y.list ? Boolean(y.list.nulls) : b.nullable;
     if (was === now) return;
-    const s = this.free(id);
-    if (s.attribute) conflict('An attribute cannot be null', s.at);
-    if (s.ref) unsupported('If it can be null belongs to the global element that is used here. Changing it is a later step', s.at);
+    if (isXs(this.edit.node(this.g.links[id]?.[0]?.pointer ?? '') ?? this.edit.text.root, 'attribute')) conflict('An attribute cannot be null', this.g.links[id][0]);
+    const s = this.where(id, 'null');
     if (now && s.node.attrs.fixed !== undefined) conflict('It always has the same value, so it cannot be null', s.at);
     const field = this.inField(s);
     if (field) conflict(`Its value counts for ${this.rule(field)}, so it is not changed if it can be null`, s.at);
     this.edit.set(s.at.pointer, 'nillable', String(now)); this.touch(id, s.at);
     if (now) this.note(id, 'In a message, null is written as xsi:nil="true"');
+    if (now && s.d?.global && !s.copy) this.plan.checks.nulls = true;
   }
 
   // ---- types and limits ----
 
   private type(id: string, { shape: x }: { shape: Shape }, { shape: y }: { shape: Shape }) {
-    const limits = (s: Shape) => new Map([...s.limits].filter(([k]) => k !== 'minItems' && k !== 'maxItems')), [had, want] = [limits(x), limits(y)], other = x.form !== y.form || x.builtin !== y.builtin || x.ref !== y.ref || x.object?.id !== y.object?.id || !same(x.union, y.union);
-    if (!same(x.words?.text, y.words?.text)) unsupported('A type without a name has no description of its own in UDM and XSD', this.g.links[id]?.[0]);
-    const changed = [...new Set([...had.keys(), ...want.keys()])].filter(k => !same(had.get(k), want.get(k)));
+    const [had, want] = [this.limits(x), this.limits(y)], follows = this.follows.get(id), other = this.otherType(x, y) && !follows?.has('type'), whole = this.before.get(id);
+    if (!whole && !same(x.words?.text, y.words?.text)) unsupported('A type without a name has no description of its own in UDM and XSD', this.g.links[id]?.[0]);
+    const changed = [...new Set([...had.keys(), ...want.keys()])].filter(k => !same(had.get(k), want.get(k)) && !follows?.has(limitOf(k)) && !(follows?.has('type') && this.otherType(x, y)));
     if (!other && !changed.length) return;
-    const s = this.free(id), { node, at } = s;
-    if (s.ref) return unsupported('The type belongs to the global part that is used here. Changing it is a later step', at);
-    if (x.form === 'object' || y.form === 'object' || x.form === 'none' || y.form === 'none') return unsupported('A single value cannot become an object in the original, and an object no single value', at);
-    if (x.form === 'union' || y.form === 'union') return unsupported('A value of several kinds is only for reading in an XSD', at);
-    const field = this.inField(s);
+    if (x.form === 'object' || y.form === 'object' || x.form === 'none' || y.form === 'none') return unsupported('A single value cannot become an object in the original, and an object no single value', this.g.links[id]?.[0]);
+    if (x.form === 'union' || y.form === 'union') return unsupported('A value of several kinds is only for reading in an XSD', this.g.links[id]?.[0]);
+    const s = this.where(id, 'type'), { node, at } = s, users = s.d && !s.copy ? valueUsers(this.g.places, s.d) : [], field = this.inField(s) ?? users.flatMap(u => this.g.places.stepsOf(u)).find(k => k.rule.fields.some(f => f.includes(k.path)));
     if (field && other) conflict(`${this.rule(field)[0].toUpperCase()}${this.rule(field).slice(1)} compares this value with others. With another type, they could be different`, at);
-    if (node.attrs.fixed !== undefined) { this.fixed(id, s, other, changed, had, want); return; }
-    const inner = child(node, 'complexType', 'simpleType'), restriction = inner && isXs(inner, 'simpleType') ? child(inner, 'restriction') : undefined, prefix = this.prefix(at.pointer);
+    if (node.attrs.fixed !== undefined) { this.fixed(id, s, other, changed, had, want, this.builtin(y)); return; }
+    const inner = isXs(node, 'simpleType') ? node : child(node, 'complexType', 'simpleType'), restriction = inner && isXs(inner, 'simpleType') ? child(inner, 'restriction') : undefined, prefix = this.prefix(at.pointer);
     if (inner ? !restriction : node.attrs.type === undefined) unsupported(inner ? 'The type here is a list in one text, one of several types, or has fields of its own. This is only for reading' : 'The original says no type here', at);
-    const old = this.meaning(restriction ?? node, restriction ? 'base' : 'type');
+    const old = this.meaning(restriction ?? (s.copy ? s.d!.node : node), restriction ? 'base' : 'type');
     if (!restriction) {
       if (old.to?.what === 'complexType') unsupported('This element has fields or attributes. It cannot become a single value', at);
       const end = old.to ? this.g.places.limitsOf(old.to).end : { builtIn: old.name.local };
       if (!('builtIn' in end) || BUILT_IN[end.builtIn]?.list) unsupported('The type here is a list in one text, or one of several types. This is only for reading', at);
       else if (other && BEYOND.has(end.builtIn)) unsupported(`The original has "${end.builtIn}" here. This has to do with other parts of a message or the schema, which UDM does not know`, at);
     }
-    const target = other ? this.wanted(y, at) : undefined, builtin = this.builtin(y);
+    const target = other ? this.wanted(y, at) : undefined, builtin = this.builtin(y), first = target?.builtIn ? { builtIn: target.local } : (d => d && this.g.places.limitsOf(d).end)(target ? undefined : restriction ? this.g.places.at(this.place(inner!.pointer))[0] : old.to) ?? { builtIn: old.name.local };
+    if ('builtIn' in first && ['QName', 'NOTATION'].includes(first.builtIn) && changed.some(k => /Length$/.test(k) && want.has(k))) conflict(`A length has no effect on the type "${first.builtIn}". XSD takes every length there`, at);
     if (!builtin || builtin === 'any') return unsupported('Every value would be allowed here. This is not written into the original', at);
     for (const k of changed) if (!KINDS.includes(k)) unsupported(k === 'format' ? 'XSD has no place for a "format"' : `XSD cannot say "${k}"`, at);
     if (target && !target.builtIn && restriction) unsupported('This place has a type of its own, with rules that UDM may not know. Another type with a name would take them away', at);
@@ -321,6 +474,9 @@ export class XsdPlanner {
       } else this.edit.set(at.pointer, 'type', type);
     }
     this.plan.checks.presets.add(at.pointer);
+    if (s.copy && target) this.plan.checks.copies.get(at.pointer)!.type = true;
+    // Their defaults and their own limits have to fit the new ones too.
+    for (const u of users) { if (u.what === 'element' || u.what === 'attribute') this.plan.checks.presets.add(u.pointer); const by = u.what === 'simpleType' ? child(u.node, 'restriction') : undefined; if (by) this.plan.checks.limits.add(by.pointer); }
     this.touch(id, at);
   }
   /** The type of XSD said more than UDM knows. */
@@ -442,16 +598,15 @@ export class XsdPlanner {
 
   // ---- defaults and fixed values ----
 
-  private fixed(id: string, s: Spot, other: boolean, changed: string[], had: Map<string, unknown>, want: Map<string, unknown>) {
-    const [a, b] = [had, want].map(l => l.get('enum') as unknown[] | undefined), builtin = this.builtin(this.value(this.after, this.fieldsNow.get(id)!.e.type)!.shape);
+  private fixed(id: string, s: Spot, other: boolean, changed: string[], had: Map<string, unknown>, want: Map<string, unknown>, builtin: string | undefined) {
+    const [a, b] = [had, want].map(l => l.get('enum') as unknown[] | undefined);
     if (other || !same(changed, ['enum']) || a?.length !== 1 || b?.length !== 1 || had.size > 1 || !builtin) return unsupported('The original says that this always has the same value ("fixed"). Only this value can be changed', s.at);
     this.edit.set(s.at.pointer, 'fixed', this.raw(b[0], builtin, s.at)); this.plan.checks.presets.add(s.at.pointer); this.touch(id, s.at);
     this.note(id, 'Messages with the old value do not fit any more');
   }
   private preset(id: string, a: Element, b: Element, y: { shape: Shape; list?: Shape }) {
     if (same(a.default, b.default)) return;
-    const s = this.free(id), { node, at } = s, builtin = this.builtin(y.shape);
-    if (s.ref) unsupported('The default belongs to the global part that is used here. Changing it is a later step', at);
+    const s = this.where(id, 'default'), { node, at } = s, builtin = this.builtin(y.shape);
     if (y.list) unsupported('A list has no default in XSD', at);
     if (node.attrs.fixed !== undefined) conflict('It always has the same value ("fixed"), so it has no default', at);
     if (a.default === undefined && node.attrs.default !== undefined) unsupported('The original has a default here already, and UDM could not show it', at);

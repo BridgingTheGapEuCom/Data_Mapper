@@ -39,7 +39,7 @@ export interface Reference { file: string; /** The schema that has it. */ at: st
 /** Something of the original that also gets what a place says, and that UDM does not show. */
 export interface Usage {
   file: string; pointer: string; line?: number; name: string;
-  /** "apart": it was not imported. "alternative": it was not taken over. "condition": it only decides when something else holds. */ why: 'apart' | 'alternative' | 'condition';
+  /** "apart": it was not imported. "alternative": it was not taken over. "condition": it only decides when something else holds. */ why: 'apart' | 'alternative' | 'condition' | /** It is a part of a text, such as an entry of a list in one text. */ 'text';
   /** It gets there over something else that refers to it. */ over?: string;
 }
 const onlyRefers = (v: unknown) => isObject(v) && typeof v.$ref === 'string' && !Object.keys(v).some(k => k !== '$ref' && RULES.has(k));

@@ -81,7 +81,7 @@ export class Schema {
   }
 }
 
-const keyOf = (c: Component) => `${c.kind} ${c.local}`;
+export const keyOf = (c: Pick<Component, 'kind' | 'local'>) => `${c.kind} ${c.local}`;
 function choices(sources: Sources): Choice[] {
   const s = new Schema(sources), all = new Map(s.offered().map(c => [keyOf(c), c]));
   return [...all.values()].sort((a, b) => Number(a.kind === 'type') - Number(b.kind === 'type')).map(c => ({ key: keyOf(c), label: c.kind === 'type' && all.has(`element ${c.local}`) ? `${c.local} (type)` : c.local }));

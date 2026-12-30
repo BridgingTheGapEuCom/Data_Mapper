@@ -1,3 +1,4 @@
+import type { XsdReach } from './xsdReach';
 import { choicesOf, whenOf, type Composition, type Definition, type Element, type Entries, type Union } from '../formats';
 import { allParts } from '../project';
 import { leftOf } from '../rules';
@@ -24,6 +25,7 @@ export type Choice = 'take-out' | 'for-all' | 'only-here';
 export interface Way { choice: Choice; rule: string; place: At; /** For "for-all": what else gets what the place says. */ shared?: Shared }
 /** "values" are the things of UDM that come from the same place. */
 export interface Shared { values: string[]; line?: number; usages: Usage[]; unsure: string[]; /** The operations that it reaches, and why the list may not be complete. */ api?: { uses: ApiUse[]; unsure: string[] }; /** Whose schema it is. */ owner?: { kind: 'schema' | 'part' | 'operation' | 'address'; name?: string }; /** Other fields of UDM that come from the same parameter or header, and what of them does not. */ twins?: Twin[];
+  /** For an XSD: who uses it there. */ xsd?: XsdReach;
   /** For the rule "media": the content is described several times, and this is one of them. */ scope?: Scope }
 /** A content that is described once for each of its types. "of" is the one that the import took. */
 export interface Scope { of: { media: string; at: At; line?: number; uses: ApiUse[] }; media: string; at: At; line?: number; uses: ApiUse[] }

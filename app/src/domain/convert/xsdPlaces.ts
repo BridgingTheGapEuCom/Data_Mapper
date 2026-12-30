@@ -397,6 +397,8 @@ export class XsdPlaces {
     });
     return go(by ?? type.node);
   }
+  /** Steps in the paths of keys that lead to it. */
+  stepsOf(d: Declaration): Affected['steps'] { return this.stepsTo.get(d) ?? []; }
   /** Everything that a change of this declaration has to do with, and everything where nobody can say it. */
   affected(d: Declaration): Affected {
     const near = new Set<Declaration>(), sure = this.containers(d, false), all = this.containers(d, true), roots = (s: Set<Declaration>) => [...s].filter(x => x.global && x.what === 'element'), name = d.name?.local, concerns = (u: Unclear) => (!u.within && !u.words) || (u.within !== undefined && (u.near ? near : all).has(u.within)) || (u.words !== undefined && name !== undefined && u.words.has(name));

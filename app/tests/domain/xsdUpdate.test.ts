@@ -1,10 +1,9 @@
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import { sameBytes } from '../../src/domain/convert/together';
-import type { UpdateAnswer } from '../../src/domain/convert/update';
 import { hasJava, hasLint, judged, type Case } from './judges';
 import { bytes, imported, textOf, update, type Udm } from './updating';
 import { XmlEdit, type Fresh } from '../../src/domain/convert/xmlEdit';
-import { changed, xs, xt } from './xsdFiles';
+import { changed, el, inType, m, r, reasons, run, seq, type, with_, xs, xt } from './xsdFiles';
 import { Random } from './random';
 import { fits, randomXsd } from './xsdRandom';
 import { parseXml, type Node } from '../../src/domain/convert/xml';
@@ -17,9 +16,6 @@ import type { Element } from '../../src/domain/formats';
 type Change = (u: Udm) => void;
 /** A message, and if it fits before and after. */
 type Message = [text: string, before: boolean, after: boolean];
-const m = (inner: string, attrs = '') => `<r xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"${attrs}>${inner}</r>`;
-const el = (n: string, t = 'xs:string', o = '') => `<xs:element name="${n}" type="${t}"${o && ` ${o}`}/>`, seq = (...e: string[]) => `<xs:sequence>${e.join('')}</xs:sequence>`, type = (base: string, own: string) => `<xs:simpleType><xs:restriction base="${base}">${own}</xs:restriction></xs:simpleType>`;
-const r = (content: string, more = '', keys = '') => xt(`<xs:element name="r"><xs:complexType>${content}</xs:complexType>${keys}</xs:element>${more}`), inType = (n: string, base: string, own: string, o = '') => `<xs:element name="${n}"${o && ` ${o}`}>${type(base, own)}</xs:element>`;
 const SHORT = `<xs:simpleType name="Short"><xs:restriction base="xs:string"><xs:maxLength value="4"/></xs:restriction></xs:simpleType>`;
 const list = (u: Udm, path: string, more: { minItems?: number; maxItems?: number; nullableItems?: boolean }) => { const e = u.field(path); e.type = u.define({ type: { array: { items: e.type, ...more } } }); };
 
@@ -64,10 +60,6 @@ const WRITTEN: Record<string, { of: string; change: Change; /** What stands ther
   'another name where any element is taken': { of: r(`<xs:sequence>${el('a', 'xs:int')}<xs:any processContents="lax" minOccurs="0"/></xs:sequence>`), change: u => { u.field('r/a').name = 'b'; }, to: [['name="a"', 'name="b"']], messages: [[m('<a>1</a>'), true, false], [m('<b>1</b><a>x</a>'), false, true]] },
   'everything at once': { of: r(seq(el('a', 'xs:string', 'minOccurs="0"'))), change: u => { const e = u.field('r/a'); Object.assign(e, { name: 'k', required: true, nullable: true, description: 'K' }); u.limit('r/k', 'maxLength', 2); }, to: [['name="a" type="xs:string" minOccurs="0"/>', `name="k" minOccurs="1" nillable="true"><xs:annotation><xs:documentation>K</xs:documentation></xs:annotation>${type('xs:string', '<xs:maxLength value="2"/>')}</xs:element>`]], messages: [[m('<k>12</k>'), false, true], [m('<k>123</k>'), false, false], [m('<k xsi:nil="1"/>'), false, true], [m(''), true, false]] },
 };
-/** Not letter by letter in one step: later pairs can have what an earlier one has written. */
-const with_ = (text: string, to: [string, string][]) => { const at = to.map(([a, b]) => { if (text.split(a).length !== 2) throw new Error(`"${a}" is there ${text.split(a).length - 1} times`); return { i: text.indexOf(a), a, b }; }).sort((x, y) => y.i - x.i); return at.reduce((s, { i, a, b }) => s.slice(0, i) + b + s.slice(i + a.length), text); };
-const run = async (text: string | Uint8Array, change: Change, more?: Parameters<typeof imported>[1]) => { const i = await imported([{ path: 'a.xsd', bytes: typeof text === 'string' ? bytes(text) : text }], more); if (!i) throw new Error('It cannot be imported'); return (await update(i, change)).answer; };
-const reasons = (a: UpdateAnswer) => [a.problem, ...a.rows.flatMap(x => x.reasons.map(y => y.text))].filter(x => x !== undefined).join('\n');
 
 // Some tests below ask both, and go on with one of them if the other is not there. Then this is seen here.
 test.skipIf(!hasLint)('xmllint is there, and judges every edit of this file', () => expect(judged([{ files: { 'a.xsd': r(seq(el('a'))) } }])[0].xmllint).toEqual({ schema: true, why: '', messages: [] }));
@@ -89,12 +81,7 @@ describe('what is written', async () => {
 const ITEMS = (content: string, more = '', key = '<xs:key name="k"><xs:selector xpath="t:i"/><xs:field xpath="t:id"/></xs:key>') => r(seq(`<xs:element name="i" maxOccurs="9"><xs:complexType>${content}</xs:complexType></xs:element>`, `<xs:element name="u" minOccurs="0" maxOccurs="9"><xs:complexType><xs:attribute name="to" type="xs:string"/></xs:complexType></xs:element>`), more, key);
 const REFER = '<xs:key name="k"><xs:selector xpath=".//t:i"/><xs:field xpath="t:id"/></xs:key><xs:keyref name="f" refer="t:k"><xs:selector xpath="t:u"/><xs:field xpath="@to"/></xs:keyref><xs:unique name="q"><xs:selector xpath="t:i"/><xs:field xpath="t:id"/><xs:field xpath="@v"/></xs:unique>';
 const REFUSED: Record<string, [of: string, change: Change, reason: string]> = {
-  'a type with a name': [r(seq(el('a', 'Short')), SHORT), u => u.limit('Short', 'maxLength', 3), 'This type has a name, so it can be used in several places'],
-  'the name of a type': [r(seq(el('a', 'Short')), SHORT), u => { u.named('Short').name = 'Long'; }, 'Changing it is a later step'],
   'a field in a type that is used twice': [r(seq(el('a', 'T'), el('b', 'T')), `<xs:complexType name="T">${seq(el('x'))}</xs:complexType>`), u => { u.field('T/x').name = 'y'; }, 'It is in "T", which is used in 2 places'],
-  'a field in a base type': [xt(`<xs:element name="r" type="E"/><xs:complexType name="B">${seq(el('x'))}</xs:complexType><xs:complexType name="E"><xs:complexContent><xs:extension base="B">${seq(el('y'))}</xs:extension></xs:complexContent></xs:complexType>`), u => { u.field('B/x').name = 'z'; }, 'fields come from this place of the original'],
-  'a field in a group': [r('<xs:group ref="G"/>', `<xs:group name="G">${seq(el('x'))}</xs:group>`), u => { u.field('r/x').name = 'y'; }, 'It is in the group "G", which others can use'],
-  'an attribute in a group': [r('<xs:attributeGroup ref="G"/>', '<xs:attributeGroup name="G"><xs:attribute name="x"/></xs:attributeGroup>'), u => { u.field('r/x').name = 'y'; }, 'It is in the group "G"'],
   'a restriction': [xt(`<xs:element name="r" type="E"/><xs:complexType name="B">${seq(el('x', 'xs:string', 'minOccurs="0"'))}</xs:complexType><xs:complexType name="E"><xs:complexContent><xs:restriction base="B">${seq(el('x'))}</xs:restriction></xs:complexContent></xs:complexType>`), u => { u.field('E/x').required = false; }, 'It is in a type that restricts another one'],
   'how often, in a choice': [r(`<xs:choice>${el('a')}${el('b')}</xs:choice>`), u => list(u, 'r/a', { minItems: 1 }), 'It is one of several alternatives'],
   'how often, in a group that can be left out': [r(`<xs:sequence>${el('z')}<xs:sequence minOccurs="0">${el('a')}${el('b')}</xs:sequence></xs:sequence>`), u => { u.field('r/a').required = true; }, 'It is in a group of elements that can be left out or repeated'],
@@ -105,7 +92,6 @@ const REFUSED: Record<string, [of: string, change: Change, reason: string]> = {
   'a name that is there already': [r(seq(el('a'), el('b'))), u => { u.field('r/a').name = 'b'; }, 'There is another "b" here already'],
   'a name that XML does not have': [r(seq(el('a'))), u => { u.field('r/a').name = 'net weight'; }, '"net weight" is not a name that every XML program takes'],
   'a name that only newer programs know': [r(seq(el('a'))), u => { u.field('r/a').name = 'm\u00B2'; }, 'is not a name that every XML program takes'],
-  'the name of a global element that is used': [r(seq('<xs:element ref="g"/>'), el('g')), u => { u.field('r/g').name = 'h'; }, 'The name belongs to the global part that is used here'],
   'an element that is there twice': [r(seq(el('a'), el('b'), el('a'))), u => { u.behindList('r/a'); }, ''],
   'a required attribute with a default': [r('<xs:attribute name="v" type="xs:int" default="1"/>'), u => { u.field('r/v').required = true; }, 'An attribute with a default cannot be required'],
   'null and always the same value': [r(seq(el('a', 'xs:int', 'fixed="1"'))), u => { u.field('r/a').nullable = true; }, 'It always has the same value, so it cannot be null'],
@@ -128,8 +114,7 @@ const REFUSED: Record<string, [of: string, change: Change, reason: string]> = {
   'a note for a program with the name': [r(seq(el('a')), '<xs:annotation><xs:appinfo>path: r/a</xs:appinfo></xs:annotation>').replace(/(<xs:element name="r">.*<\/xs:element>)(<xs:annotation>.*<\/xs:annotation>)/s, '$2$1'), u => { u.field('r/a').name = 'b'; }, 'is a note for a program'],
   'several languages': [r(seq('<xs:element name="a" type="xs:string"><xs:annotation><xs:documentation xml:lang="en">One</xs:documentation><xs:documentation xml:lang="de">Eins</xs:documentation></xs:annotation></xs:element>')), u => { u.field('r/a').description = 'Two'; }, 'The original has descriptions in several languages'],
   'a description with elements': [r(seq('<xs:element name="a" type="xs:string"><xs:annotation><xs:documentation>One <b>two</b></xs:documentation></xs:annotation></xs:element>')), u => { u.field('r/a').description = 'Two'; }, 'The description in the original contains elements or comments'],
-  'the description of a global element, away': [r(seq('<xs:element ref="g"/>'), '<xs:element name="g" type="xs:string"><xs:annotation><xs:documentation>G</xs:documentation></xs:annotation></xs:element>'), u => { delete u.field('r/g').description; }, 'The description belongs to the global element'],
-  'the description of a global element that fields show': [r(seq('<xs:element ref="g"/>'), '<xs:element name="g" type="xs:string"><xs:annotation><xs:documentation>G</xs:documentation></xs:annotation></xs:element>'), u => { u.named('g').description = 'H'; }, 'A field has no description in the original, and shows this one: "g"'],
+  'the description of a global element, away': [r(seq('<xs:element ref="g"/>'), '<xs:element name="g" type="xs:string"><xs:annotation><xs:documentation>G</xs:documentation></xs:annotation></xs:element>'), u => { delete u.field('r/g').description; }, 'The description belongs to the global'],
   'a new field': [r(seq(el('a'))), u => u.add('r', 'b', { builtin: 'string' }), 'A new field cannot be written into the original yet'],
   'a field less': [r(seq(el('a'), el('b'))), u => u.drop('r/b'), 'A field cannot be taken out of the original yet'],
   'examples': [r(seq(el('a'))), u => { u.field('r/a').examples = ['x']; }, 'XSD has no place for examples'],
@@ -141,7 +126,6 @@ const REFUSED: Record<string, [of: string, change: Change, reason: string]> = {
   'another name in one of two paths': [ITEMS(seq(el('id')), '', '<xs:unique name="k"><xs:selector xpath="t:i|t:u"/><xs:field xpath="t:id"/></xs:unique>'), u => { u.field('r/i').name = 'j'; }, 'It is not certain'],
   'another name for one of two elements that a path finds': [r(seq(`<xs:element name="x"><xs:complexType>${seq(el('i'))}</xs:complexType></xs:element>`, `<xs:element name="y"><xs:complexType>${seq(el('i'))}</xs:complexType></xs:element>`), '', '<xs:unique name="k"><xs:selector xpath=".//t:i"/><xs:field xpath="."/></xs:unique>'), u => { u.field('r/x/i').name = 'j'; }, 'leads to several elements with this name'],
   'another name in a path beside "xs:any"': [ITEMS(`<xs:sequence>${el('id')}<xs:any namespace="##other" processContents="lax"/></xs:sequence>`), u => { u.field('r/i/id').name = 'nr'; }, 'elements that the files do not describe'],
-  'the field of a key can be missing': [ITEMS(seq(el('id'))), u => { u.field('r/i/id').required = false; }, 'Messages without this would still be refused by the rule "k"'],
   'the field of a key as a list': [ITEMS(seq(el('id'))), u => list(u, 'r/i/id', { minItems: 1 }), 'needs one value here, and not a list'],
   'the field of a key as null': [ITEMS(seq(el('id'))), u => { u.field('r/i/id').nullable = true; }, 'Its value counts for the rule "k"'],
   'another type for the field of a key': [ITEMS(seq(el('id'))), u => { u.field('r/i/id').type = { builtin: 'integer' }; }, 'compares this value with others'],
@@ -152,8 +136,7 @@ const REFUSED: Record<string, [of: string, change: Change, reason: string]> = {
   'a default for a pattern that is not understood here': [r(seq(inType('a', 'xs:token', '<xs:pattern value="\\*|([\\i-[:]][\\c-[:]]*:)?[\\i-[:]][\\c-[:]]*\\*?"/>'))), u => { u.field('r/a').default = '1'; }, 'fit the type and its limits'],
   'a default for an object with text': [r(seq('<xs:element name="a"><xs:complexType mixed="true"><xs:sequence><xs:element name="b" type="xs:string"/></xs:sequence></xs:complexType></xs:element>')), u => { u.field('r/a').default = ''; }, 'Only a single value with a certain type can have a default'],
   'a default for one of several types': [r(`<xs:attribute name="v" type="U"/>`, '<xs:simpleType name="U"><xs:union memberTypes="xs:NCName xs:date"/></xs:simpleType>'), u => { u.field('r/v').default = '1'; }, 'Only a single value with a certain type can have a default'],
-  'another type below a type with a name': [r(seq(el('a', 'Short')), SHORT), u => { u.named('Short').type = { builtin: 'integer' }; }, 'This type has a name, so it can be used in several places'],
-  'the name of a global attribute': [r('<xs:attribute ref="g"/>', '<xs:attribute name="g" type="xs:string"/>'), u => { u.field('r/g').name = 'h'; }, 'The name belongs to the global part that is used here'],
+  'another type below a type with a name': [r(seq(el('a', 'Short')), SHORT), u => { u.named('Short').type = { builtin: 'integer' }; }, 'XSD does not allow this: "maxLength"'],
   'values that are not in the type below': [r(seq(inType('a', 'V', '<xs:enumeration value="A"/>')), '<xs:simpleType name="V"><xs:restriction base="xs:string"><xs:enumeration value="A"/><xs:enumeration value="B"/></xs:restriction></xs:simpleType>'), u => u.limit('r/a', 'enum', ['A', 'C']), 'The value "C" is not allowed by the type that this is made from'],
 };
 describe('what is refused, and why', () => {
@@ -165,7 +148,7 @@ describe('what is refused, and why', () => {
   });
   test('a type that something else uses, which was not imported', async () => {
     const a = await run(xt(`<xs:element name="r" type="T"/><xs:element name="s" type="T"/><xs:complexType name="T">${seq(el('x'))}</xs:complexType>`), u => { u.field('T/x').name = 'y'; }, { chosen: ['element r'] }); expect(reasons(a)).toContain('used in 2 places');
-    const b = await run(xt(`<xs:element name="s" type="T"/><xs:complexType name="T">${seq(el('x'))}</xs:complexType>`), u => { u.field('T/x').name = 'y'; }, { chosen: ['type T'] }); expect(reasons(b)).toContain('also used by a part that was not imported (line 1)');
+    const b = await run(xt(`<xs:element name="s" type="T"/><xs:complexType name="T">${seq(el('x'))}</xs:complexType>`), u => { u.field('T/x').name = 'y'; }, { chosen: ['type T'] }); expect(reasons(b)).toContain('A use of it is not in this schema (line 1)');
   });
   test('several files are a later step, also for a description', async () => {
     const i = (await imported([{ path: 'a.xsd', bytes: bytes(xt(`<xs:include schemaLocation="b.xsd"/><xs:element name="r"><xs:complexType>${seq(el('a', 'B'))}</xs:complexType></xs:element>`)) }, { path: 'b.xsd', bytes: bytes(xt('<xs:simpleType name="B"><xs:restriction base="xs:string"/></xs:simpleType>')) }]))!;
@@ -185,7 +168,7 @@ describe('what is said about messages with the old name', () => {
     ['any element, and it is an attribute', r(`<xs:sequence><xs:any processContents="lax"/></xs:sequence>${v}`), 'r/v', false], ['any element', r(`<xs:sequence>${el('v')}<xs:any namespace="##targetNamespace" processContents="lax"/></xs:sequence>`), 'r/v', true], ['any element of another namespace', r(`<xs:sequence>${el('v')}<xs:any namespace="##other" processContents="lax"/></xs:sequence>`), 'r/v', false],
     ['only in the element beside it', r(seq(el('v'), '<xs:element name="z"><xs:complexType><xs:sequence><xs:any/></xs:sequence></xs:complexType></xs:element>')), 'r/v', false],
   ])('%s', async (_, of, path, open) => { const a = await run(of, u => { u.field(path).name = 'w'; }); expect(reasons(a)).toBe(''); expect(a.rows[0].notes.some(n => n.startsWith('Messages with the name "v" can still fit'))).toBe(open); expect(a.rows[0].notes.some(n => n === 'Messages with the name "v" do not fit any more')).toBe(!open); });
-  test('a key still counts when the element that it looks at can be missing', async () => { const a = await run(ITEMS(seq(el('id'))), u => { u.field('r/i').required = false; }); expect(reasons(a)).toBe(''); expect(a.rows[0].notes).toContain('Messages without this fit here, but the rule "k" (key, line 1) still counts for them'); });
+  test('a key still counts when the element that it looks at can be missing', async () => { const a = await run(ITEMS(seq(el('id'))), u => { u.field('r/i').required = false; }); expect(a.rows[0].state).toBe('confirm'); expect(reasons(a)).toBe('The rule "k" (key, line 1) looks for its entries here'); expect(a.rows[0].options![0].notes).toContain('Messages without this fit here, but the rule "k" (key, line 1) still counts for them'); });
 });
 describe('keys', () => {
   const of = ITEMS(`${seq(el('id'))}<xs:attribute name="v" type="xs:string"/>`, '', REFER);
@@ -206,7 +189,9 @@ describe('keys', () => {
     for (const s of said) for (const x of [s.xmllint, s.java]) if (x) expect([x.schema, x.messages]).toEqual([true, fit]);
   });
   test('limits of a field do not touch its key, and a name with the same letters in another namespace neither', async () => {
-    const a = await run(of, u => u.limit('r/i/id', 'maxLength', 5)); expect(reasons(a)).toBe('');
+    const a = await run(ITEMS(seq(el('id'))), u => u.limit('r/i/id', 'maxLength', 5)); expect(reasons(a)).toBe('');
+    // With a reference to the key, only one of both sides gets the limit. This is asked.
+    const c = await run(of, u => u.limit('r/i/id', 'maxLength', 5)); expect(c.rows[0].state).toBe('confirm'); expect(reasons(c)).toBe('The rule "k" (key, line 1) compares this value');
     const b = await run(xt(`<xs:element name="r"><xs:complexType>${seq('<xs:element name="i" type="xs:string" form="unqualified"/>')}</xs:complexType><xs:unique name="q"><xs:selector xpath="i"/><xs:field xpath="."/></xs:unique></xs:element>`), u => { u.field('r/i').name = 'j'; }); expect(reasons(b)).toBe(''); expect(textOf(b.files![0].bytes)).toContain('xpath="j"');
   });
 });

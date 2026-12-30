@@ -377,7 +377,7 @@ The application understands more of a JSON Schema or OpenAPI file, or of an XSD,
 
 | Way | Result |
 | --- | --- |
-| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI, this works for schemas, parameters and headers, see [below](#changes-in-an-openapi-file). For XSD, this works for simple changes in an original with one file, see [below](#changes-in-an-xsd) |
+| **Updated original**, for a schema with an original | The files that were imported, byte for byte, with everything that UDM cannot say. Several files are one `.zip`. For JSON Schema, your changes since the import are written into it, see below. For OpenAPI, this works for schemas, parameters and headers, see [below](#changes-in-an-openapi-file). For XSD, this works for an original with one file, also for its shared parts, see [below](#changes-in-an-xsd) |
 | **Another format** | A new file, made only from UDM, with the same kind of report as an import |
 
 **Updated original with changes** (JSON Schema, as JSON or YAML):
@@ -441,16 +441,18 @@ This is an editor for the schemas in an OpenAPI file, not for the whole file. Pa
 
 #### Changes in an XSD
 
-Simple changes are written into an XSD that has one file. The layout, the comments, the prefixes and the encoding stay.
+Changes are written into an XSD that has one file. The layout, the comments, the prefixes and the encoding stay.
 
 - **Can be written:** descriptions; the name of a field; required or optional; one value or a list, and the number of entries; null; a simple type; limits, patterns and allowed values; defaults.
-- **Only in one place.** If several fields or parts of the file use a place, the change is refused for now, and the report says how many use it.
-- **Keys** (`xs:key`, `xs:keyref`, `xs:unique`): a new name is also written into their paths. If it is not certain what a path means, the change is refused. The field of a key cannot become optional, null, a list or another type.
+- **Shared parts** (types, groups, base types, global elements and attributes) change for everything that uses them, and only after you have confirmed it. The page shows every use with its line, also the ones that were not imported, the types made from it, the kinds of messages, the rules that compare its values, and the mappings and integrations. It also says what nobody can know, such as other files that use this original.
+- A new name of a type, a global element or a global attribute is written into all references. It is always asked, because messages and other files can use the name.
+- **Give this use a copy of its own** is there for a reference to a global element or attribute with a simple type. A shared type with fields cannot get a copy, because mappings would still lead to the old one.
+- **Keys** (`xs:key`, `xs:keyref`, `xs:unique`): a new name is also written into their paths. If it is not certain what a path means, the change is refused. The field of a key cannot become optional, null, a list or another type, also if you would confirm it. Other effects on a key are asked.
 - A new limit for a field with a named type gives the field a small type of its own. It can only be stricter than the named one.
 - A default is only written if it is certain that it fits the type and its limits.
 - If the original takes any name in a place, messages with the old name can still fit after a new name. The report says so.
 - If a file is missing that could use the place, only descriptions can change.
-- **Not possible yet:** several files, shared parts, new and removed fields. Choices, the order of elements, restrictions and namespaces are only for reading.
+- **Not possible yet:** several files, new and removed fields. Choices, the order of elements, restrictions, elements that take the place of others, and namespaces are only for reading.
 
 **What cannot be written into an original JSON Schema**
 
@@ -530,6 +532,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** expressions, and functions that the application does not know. They are shown and kept, but have to be changed in the file.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original XSD with several files, and changes of its shared parts, changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
+- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), writing changes into an original XSD with several files, new and removed fields there, changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

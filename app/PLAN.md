@@ -71,7 +71,7 @@ Updated after the review of the first plan. Phases 0 to 2b and the Schema Editor
 | UDM coverage, checkpoint 6 | *Read the original again* for older imports, and versions compared with all new parts | Done, see [what it has](./PLAN_6_DESIGN.md#16-what-checkpoint-6-has) |
 | UDM coverage, checkpoint 7 | Validation: real schemas, meaning, workflows, recovery, speed, older projects | Done, see [what it found](./PLAN_6_DESIGN.md#17-what-checkpoint-7-found). With it, checkpoints 0 to 7 are complete. What is left is in [the backlog](./PLAN_6_DESIGN.md#18-limits-and-backlog) |
 | Part 2, phase D | Changes of the schemas, parameters and headers in the original of an OpenAPI file | **Done.** D1 to D6 are complete, see [the design and the results](./PLAN_8_DESIGN.md). It is no editor for whole OpenAPI files, see [what it is not](./PLAN_8_DESIGN.md#22-what-phase-d-is-and-what-it-is-not). What is left is in [the backlog](./PLAN_8_DESIGN.md#the-backlog) |
-| Part 2, phase E | Changes in the original of an XSD | [Design](./PLAN_9_DESIGN.md) approved. E1, the foundation, is complete. E2, simple changes in one place of one file, is complete. E3 is next. E4 to E6 are not started |
+| Part 2, phase E | Changes in the original of an XSD | [Design](./PLAN_9_DESIGN.md) approved. E1, the foundation, is complete. E2, simple changes in one place of one file, is complete. E3, shared parts, is complete. E4 is next. E5 and E6 are not started |
 | Part 2, phase F | Newer versions and other formats | Not started |
 
 How phase 2a works, to be judged with the examples:

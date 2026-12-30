@@ -603,3 +603,111 @@ test('an XSD: a change that its key does not allow is refused with the line, loo
   await expect(save(page)).toBeEnabled();
   expect((await saved(page)).bytes.equals(latin(KEYED.replace('name="note"', 'name="text"')))).toBe(true);
 });
+
+const PARTS = `<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema" xmlns:s="urn:s" targetNamespace="urn:s" elementFormDefault="qualified">
+  <xs:element name="ship">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="from" type="s:Place"/>
+        <xs:element name="to" type="s:Place"/>
+        <xs:element ref="s:note"/>
+        <xs:element name="box" maxOccurs="9">
+          <xs:complexType>
+            <xs:sequence>
+              <xs:element ref="s:note" minOccurs="0"/>
+            </xs:sequence>
+            <xs:attribute name="nr" type="s:Nr" use="required"/>
+          </xs:complexType>
+        </xs:element>
+      </xs:sequence>
+    </xs:complexType>
+    <xs:key name="byNumber">
+      <xs:selector xpath="s:box"/>
+      <xs:field xpath="@nr"/>
+    </xs:key>
+  </xs:element>
+  <xs:element name="old" type="s:Place"/>
+  <xs:element name="note" type="xs:string"/>
+  <xs:complexType name="Place">
+    <xs:sequence>
+      <xs:element name="town" type="xs:string"/>
+    </xs:sequence>
+    <xs:attribute name="nr" type="s:Nr"/>
+  </xs:complexType>
+  <xs:simpleType name="Nr">
+    <xs:restriction base="xs:string">
+      <xs:maxLength value="9"/>
+    </xs:restriction>
+  </xs:simpleType>
+</xs:schema>
+`;
+test('an XSD: a field of a shared type changes for all uses only after everything that it affects was shown, with the keyboard, and undo, redo and opening again keep it right', async ({ page }) => {
+  await simple(page, { name: 'ship.xsd', mimeType: 'application/xml', buffer: Buffer.from(PARTS) }, true);
+  await page.getByText('Definitions', { exact: true }).first().click();
+  await page.getByRole('treeitem', { name: /^Place\b/ }).first().press('ArrowRight');
+  await rename(page, 'town', 'city');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).press('Enter');
+  const report = form(page).getByRole('region', { name: 'Report' }), would = report.getByRole('region', { name: 'What this means: change for all uses' }), apply = would.getByRole('button', { name: 'Apply' }), box = would.getByRole('checkbox', { name: 'I have seen what gets this change in the original, and that there can be more' });
+  await expect(report).toContainText('1 change since the import · 1 to confirm');
+  await expect(report).toContainText('No file is made before each change of a shared part is confirmed.');
+  await expect(report).toContainText('It is in "Place", which is used in 3 places');
+  await expect(save(page)).toBeDisabled();
+  await report.getByRole('button', { name: 'Look at what it affects and confirm…' }).press('Enter');
+  await expect(would.getByRole('list', { name: 'Uses of element "town" in type "Place"' }).getByRole('listitem')).toHaveCount(3);
+  await expect(would.getByRole('list', { name: 'Messages with element "town" in type "Place"' }).getByRole('listitem')).toHaveText([/^Messages that start with "ship", line 2/, /^Messages that start with "old", line 23/]);
+  await expect(would).toContainText('that copy would be a new part with new IDs');
+  await expect(would).toContainText('Not known: other files that use this original, messages that name a type with "xsi:type", and programs that read or write these messages.');
+  await expect(would).toContainText('No mapping or integration that could be read uses these parts.');
+  await expect(would).not.toContainText(/\bAPI\b|operation|compatible|safe/);
+  await expect(apply).toBeDisabled();
+  await expect(would).toContainText('Confirm the change of the shared part first');
+  if (process.env.SHOT) { await page.setViewportSize({ width: 1500, height: 1700 }); await would.screenshot({ path: process.env.SHOT }); }
+  for (const colorScheme of ['light', 'dark'] as const) { await page.emulateMedia({ colorScheme }); expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]); }
+  await box.press('Space');
+  await apply.press('Enter');
+  await expect(save(page)).toBeEnabled();
+  const want = PARTS.replace('name="town"', 'name="city"');
+  expect((await saved(page)).bytes.toString()).toBe(want);
+  await step(page, /^ship/, 'Undo');
+  await expect(save(page)).toBeDisabled();
+  await step(page, /^ship/, 'Redo');
+  await expect(save(page)).toBeEnabled();
+  await page.getByRole('tab', { name: /^ship/ }).first().click();
+  await page.getByRole('button', { name: /^Save/ }).filter({ hasNotText: 'copy' }).first().click();
+  await expect(page.locator('footer')).toContainText('Saved');
+  await page.getByRole('button', { name: 'Reload' }).click();
+  await page.getByRole('tab', { name: /^Export/ }).click();
+  await expect(report).toContainText('1 decision about the original');
+  expect((await saved(page)).bytes.toString()).toBe(want);
+});
+
+test('an XSD: a shared limit that a key compares needs both confirmations, and a reference can get a part of its own', async ({ page }) => {
+  await simple(page, { name: 'ship.xsd', mimeType: 'application/xml', buffer: Buffer.from(PARTS) }, true);
+  await page.getByText('Definitions', { exact: true }).first().click();
+  await page.getByRole('treeitem', { name: /^Nr\b/ }).first().click();
+  await page.getByLabel('Maximum length', { exact: true }).fill('5');
+  await page.keyboard.press('Enter');
+  await page.getByRole('treeitem', { name: /^ship\b/ }).last().press('ArrowRight');
+  await rename(page, 'note', 'remark');
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).click();
+  const report = form(page).getByRole('region', { name: 'Report' }), would = report.getByRole('region', { name: 'What this means: change for all uses' }), apply = would.getByRole('button', { name: 'Apply' });
+  await expect(report).toContainText('2 changes since the import · 2 to confirm');
+  await report.getByRole('group', { name: 'What can be done about ship / note' }).getByRole('button', { name: 'Give this use a copy of its own…' }).press('Enter');
+  const copy = report.getByRole('region', { name: 'What this means: Give this use a copy of its own' });
+  await expect(copy).toContainText('This use does not refer to the global element "note" any more');
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await copy.getByRole('button', { name: 'Apply' }).press('Enter');
+  await expect(report).toContainText('2 changes since the import · 1 to confirm');
+  await report.getByRole('button', { name: 'Look at what it affects and confirm…' }).press('Enter');
+  await expect(would.getByRole('list', { name: 'Rules about type "Nr"' })).toContainText('The key "byNumber", line 18: It compares this value.');
+  await would.getByRole('checkbox', { name: /^I have seen what gets this change/ }).check();
+  await expect(apply).toBeDisabled();
+  await expect(would).toContainText('Confirm the rules that compare values first');
+  await would.getByRole('checkbox', { name: 'I have seen what this means for 1 rule that compares values' }).check();
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  await apply.click();
+  await expect(save(page)).toBeEnabled();
+  expect((await saved(page)).bytes.toString()).toBe(PARTS.replace('value="9"', 'value="5"').replace('<xs:element ref="s:note"/>', '<xs:element name="remark" type="xs:string"/>'));
+});

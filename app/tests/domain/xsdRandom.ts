@@ -74,6 +74,36 @@ export function randomXsd(r: Random): { text: string; message: () => { text: str
   return { text: `${HEAD}${types.join('\n')}<xs:element name="Root"><xs:complexType>${root.xsd}${at.xsd}</xs:complexType></xs:element></xs:schema>`, message: () => { ordered = true; const text = `<Root${at.say()}>${root.say()}</Root>`; return { text, ordered }; } };
 }
 
+/** A random schema where nearly everything is used in several places: types, base types, groups, groups of attributes and global elements, also inside of each other. */
+export function randomShared(r: Random): { text: string; message: () => string } {
+  type Part = { xsd: string; say: (deep: number) => string };
+  let n = 0;
+  const out: string[] = [], groups: Part[] = [], attributeGroups: Part[] = [], globals: { name: string; say: (deep: number) => string }[] = [], types: { name: string; inner: Part; attrs: Part }[] = [];
+  const often = (): [string, number, number] => r.one([['', 1, 1], ['', 1, 1], [' minOccurs="0"', 0, 1], [' maxOccurs="3"', 1, 3], [' minOccurs="0" maxOccurs="unbounded"', 0, 3]]);
+  const many = ([, a, b]: [string, number, number], say: () => string) => Array.from({ length: r.chance(0.08) ? r.below(4) : a + r.below(b - a + 1) }, say).join('');
+  const word = (v: string[]) => r.chance(0.92) ? v[0] : r.one(v), list = (all: Part[]): Part => ({ xsd: all.map(p => p.xsd).join(''), say: d => all.map(p => p.say(d)).join('') }), times = (k: number, make: () => Part) => list(Array.from({ length: k }, make));
+  const attribute = (): Part => { const name = `t${++n}`, [t, v] = r.one(SIMPLE), need = r.chance(0.5); return { xsd: `<xs:attribute name="${name}" type="${t}"${need ? ' use="required"' : ''}/>`, say: () => r.chance(need ? 0.95 : 0.5) ? ` ${name}="${word(v)}"` : '' }; };
+  const field = (): Part => {
+    const o = often();
+    if (globals.length && r.chance(0.3)) { const g = r.one(globals); return { xsd: `<xs:element ref="${g.name}"${o[0]}/>`, say: d => many(o, () => g.say(d)) }; }
+    const name = `e${++n}`;
+    if (types.length && r.chance(0.5)) { const t = r.one(types); return { xsd: `<xs:element name="${name}" type="${t.name}"${o[0]}/>`, say: d => d > 4 ? '' : many(o, () => `<${name}${t.attrs.say(d)}>${t.inner.say(d + 1)}</${name}>`) }; }
+    const [t, v] = r.one(SIMPLE); return { xsd: `<xs:element name="${name}" type="${t}"${o[0]}/>`, say: () => many(o, () => `<${name}>${word(v)}</${name}>`) };
+  };
+  // An element cannot be there twice in one sequence, so each group and each global element is taken once.
+  const content = (): Part => { const seen = new Set<string>(), all = Array.from({ length: 1 + r.below(3) }, () => groups.length && r.chance(0.35) ? r.one(groups) : field()).filter(p => { const k = p.xsd.match(/ref="([^"]*)"/)?.[1] ?? p.xsd; return !seen.has(k) && Boolean(seen.add(k)); }); return { xsd: `<xs:sequence>${all.map(p => p.xsd).join('')}</xs:sequence>`, say: d => all.map(p => p.say(d)).join('') }; };
+  const attributes = (): Part => attributeGroups.length && r.chance(0.5) ? r.one(attributeGroups) : times(r.below(2), attribute);
+  for (let i = 0; i < 3; i++) { const name = `g${++n}`, [t, v] = r.one(SIMPLE); out.push(`<xs:element name="${name}" type="${t}"/>`); globals.push({ name, say: () => `<${name}>${word(v)}</${name}>` }); }
+  for (let i = 0; i < 2; i++) { const name = `AG${++n}`, inner = times(1 + r.below(2), attribute); out.push(`<xs:attributeGroup name="${name}">${inner.xsd}</xs:attributeGroup>`); attributeGroups.push({ xsd: `<xs:attributeGroup ref="${name}"/>`, say: inner.say }); }
+  for (let i = 0; i < 2; i++) { const name = `G${++n}`, inner = times(1 + r.below(2), field); out.push(`<xs:group name="${name}"><xs:sequence>${inner.xsd}</xs:sequence></xs:group>`); groups.push({ xsd: `<xs:group ref="${name}"/>`, say: inner.say }); }
+  for (let i = 0; i < 3; i++) {
+    const name = `T${++n}`, inner = content(), attrs = attributes(); out.push(`<xs:complexType name="${name}">${inner.xsd}${attrs.xsd}</xs:complexType>`); types.push({ name, inner, attrs });
+    if (r.chance(0.6)) { const more = `X${++n}`, own = times(1, () => { const e = `e${++n}`, [t, v] = r.one(SIMPLE); return { xsd: `<xs:element name="${e}" type="${t}"/>`, say: () => `<${e}>${word(v)}</${e}>` }; }); out.push(`<xs:complexType name="${more}"><xs:complexContent><xs:extension base="${name}"><xs:sequence>${own.xsd}</xs:sequence></xs:extension></xs:complexContent></xs:complexType>`); types.push({ name: more, inner: list([inner, own]), attrs }); }
+  }
+  const root = content(), more = times(2, field), attrs = attributes();
+  return { text: `${HEAD}${out.join('\n')}\n<xs:element name="Root"><xs:complexType><xs:sequence>${root.xsd.replace(/^<xs:sequence>|<\/xs:sequence>$/g, '')}<xs:element name="z"><xs:complexType><xs:sequence>${more.xsd}</xs:sequence></xs:complexType></xs:element></xs:sequence>${attrs.xsd}</xs:complexType></xs:element></xs:schema>`, message: () => `<Root${attrs.say(0)}>${root.say(0)}<z>${more.say(0)}</z></Root>` };
+}
+
 /** If a message fits a definition of UDM, as the format describes it. */
 export function fits(definitions: Definition[], start: string, message: Node): boolean {
   const by = new Map(definitions.map(d => [d.id, d]));

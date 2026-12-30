@@ -1,6 +1,6 @@
 # Phase E: changes in the original of an XSD
 
-**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is next. E4 to E6 are not started.
+**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is complete, see [section 18](#18-what-e3-has-shown). E4 is next. E5 and E6 are not started.
 
 Today, an XSD can be imported, and its original can be exported again if nothing was changed. A change in UDM cannot be written into it. Phase E adds this, in the way it works for JSON Schema and OpenAPI.
 
@@ -197,7 +197,7 @@ An earlier trial with 8,999 random changes of XSD text had no wrong result. It s
 | Part | Rule |
 | --- | --- |
 | `ref="…"` | How often it occurs and its text belong to this place. Name, type, null and default belong to the global element, which is shared |
-| Local into global, or back | Refused. It can change the namespace in messages |
+| Local into global, or back | Refused. It can change the namespace in messages. One exception since E3: *only here* for an element or attribute with a simple type. The new local part keeps the name and the namespace (`form`), and this is checked |
 | Substitution groups | For reading: the head, its members and their types. The members have to fit the head |
 
 ### Keys
@@ -552,3 +552,119 @@ For a limit, a number of entries, *required*, an allowed value and a type, a tes
 - Shared parts are the largest reason for a refusal in schemas with one file.
 - A new base for a type with a name needs the rule from the 4 cases above.
 - 106 of the 184 schemas get nothing before E4.
+
+## 18. What E3 has shown
+
+### What is built
+
+| File in `src/domain/convert` | What it does |
+| --- | --- |
+| `xsdReach.ts` (new) | Who gets a change: all uses over all steps, types made from it, kinds of messages, rules that compare values, and uses that were not imported |
+| `follow.ts` (new) | What else is different in UDM after one change of the original. It compares two imports, so nothing is guessed |
+| `xsdUpdate.ts`, `xsdResult.ts` | Ask, refuse, or write a shared part. All checks of E2 stay |
+| `XsdImpact.vue` (new), `ChangeForAll.vue` | The same page as for JSON Schema and OpenAPI, with a part for XSD |
+
+Decisions, conflicts, undo and export are the ones of JSON Schema and OpenAPI.
+
+### What can change for all uses
+
+| Shared part | Changes |
+| --- | --- |
+| Simple type with a name | Limits, allowed values, the type below, name, description |
+| Complex type with a name, also a base type and one that contains itself | Name of the type; everything that E2 can do with its fields |
+| Group, group of attributes | The same for its fields |
+| Global element or attribute | Name with all references, limits, simple type, default, null, description |
+| What a key compares | Names with their paths, limits. Entries that can be left out |
+
+### When it is asked
+
+| | |
+| --- | --- |
+| Other fields, several uses, or a use that was not imported | Yes |
+| New name of a global part, also with one use | Yes. Messages and other files can use the name |
+| A rule of a key looks for this place, or only one side of a key and its reference gets a limit | Yes |
+| A part with a name that is used once, and no new name | No. The report says that other files are not known |
+
+The page always says what nobody can know: other files, `xsi:type`, and programs that read or write the messages. A choice counts only for the change that it was made for.
+
+### What is refused, also if somebody would agree
+
+| Case | Why |
+| --- | --- |
+| A type that is a restriction, or that another one restricts, also over a group or a base type | Both would have to change together |
+| Substitution groups | Only for reading |
+| The field of a `key` becomes optional, null, a list or another type | The XSD could still be valid, but the key would refuse messages that UDM allows |
+| A path of a key that is not certain | It could find something else |
+| A file is missing that could use the place | The effect is not known |
+| A default somewhere that does not fit any more, two parts with one name, a type made from itself | XSD does not allow it, or it is not certain |
+| Lists in one text, `xs:union`, a group inside of a choice | Only for reading |
+| Two fields want something else at the same place | A conflict |
+
+### For one use only
+
+| Case | |
+| --- | --- |
+| A limit for one field with a simple type that has a name | Written since E2. The field gets a small type of its own. It can only be stricter |
+| A reference to a global element or attribute with a simple type that has a name | **New.** The reference becomes a part of its own, with the same name, namespace, type and default. No ID changes. All other uses stay byte for byte |
+| The same, if a key looks for this element | Refused. The path would find something else |
+| A field of a shared complex type, a group or a base type | Refused, with the reason: the copy would be a new part with new IDs, and mappings would still lead to the old one. This needs a workflow of its own |
+
+### A gap of E2 that is closed
+
+If the field of a key was a **reference** to a global element, E2 did not see the key. It wrote "optional" or "a list" without a word. Both are refused now, with tests. For an element that is described in its place, E2 was right.
+
+### The real files
+
+Up to 20 fields and 10 definitions of each schema were changed. This is another sample than in E2.
+
+| | |
+| --- | --- |
+| Exported without a change | All 184, byte for byte |
+| With several files | 106. All 212 trial edits are refused. This is E4 |
+| With one file | 78. In each of them, at least one edit was written |
+| Trial edits in one file | 2,965, and 103 more were left out because of the time |
+| Written | **1,870 (63%)**. 499 of them only after a confirmation |
+| Refused | 1,095: 996 not possible, 99 in conflict with a rule |
+| Asked, and then refused | None |
+| Fields only, to compare with E2 | 61%. E2 had 46% |
+
+| Asked because of | Written |
+| --- | --- |
+| Something shared | 403 |
+| A global name | 95 |
+| A key | 1 |
+
+- 53 of them have a use that was not imported, and the page says so.
+- A copy for one use is rare in schemas with one file: 3 references in all of them can get one, and all 3 were written. In the others, the global part has fields, or is in another file.
+- The slowest edit took 10 seconds, in a schema with very many uses. It can be stopped.
+
+### Tests by others
+
+| | |
+| --- | --- |
+| Java and `xmllint` on the 1,870 files | No schema became invalid. Where one of them refused the original already, its messages are the same |
+| Judgements of messages that can be compared with UDM | 42,574. **250 are different** |
+| Of these: any attribute is allowed (190), two attributes with one name in different namespaces (38), a choice (8), a key (2) | UDM cannot say this. The original does, and it is right |
+| Of these: the message of the trial had no namespace | 12 |
+| The list of uses, made again with another program (`lxml`) | 1,684 global parts. The same for 1,666. The other 18 are in `XMLSchema.xsd`, which describes XSD itself and is refused |
+| Random schemas where nearly everything is shared | In larger runs, about 2,500 schemas. Nothing was different |
+| 28 faults on purpose in the new code | The tests find each one |
+
+### Keys and types made from others
+
+- A valid XSD says nothing about keys. An optional key field is valid for both validators, and the key then refuses each message without it. So this is decided by a rule of the application, and not by a validator.
+- With `unique`, it is the other way: entries without the value are not compared any more. This is asked, and a test shows it with both validators.
+- A limit in a base type also counts in all types made from it. They get it in UDM too, in the same step.
+- Messages can name another type with `xsi:type`. These are listed apart, as "only if".
+
+### What this does not prove
+
+- That all IDs stay does not say that a mapping still fits. The page shows what is new from the checker, and says that the rest is not certain.
+- Other files that use the original are not known. The application cannot find them.
+
+### What it means for E4 and E5
+
+- E4: 106 of 184 schemas have several files. All uses are already found over files, but only one file is written.
+- E4: a missing file blocks 283 of the trial edits, because it could use everything.
+- E5: a new field in a shared type, a group or a base type will need the same list and the same questions.
+- A copy of a complex type for one use needs new IDs, and a decision about the mappings that use it.

@@ -1,7 +1,8 @@
 import type { Definition, UdmDocument } from '../formats';
 import type { FormatId } from './adapter';
 import { changesSince, elementsOf, importedState, type Companion, type Decision } from './companion';
-import { around, mediaOf, mirrored, placeIn, resolved, stateOf as stateNow, undone, validDecisions, type Step } from './decide';
+import { around, mediaOf, mirrored, placeIn, resolved, stateOf as stateNow, undone, validDecisions, withBrought, type Step } from './decide';
+import type { Brought } from './follow';
 import { shapeOf } from './jsonReach';
 import { jsonResult } from './jsonResult';
 import type { At, Reason, Way } from './jsonUpdate';
@@ -74,6 +75,19 @@ async function own(request: UpdateRequest): Promise<UpdateAnswer> {
       /** One answer, tried. It works, or it leads to the next question, or it is nothing. */
       const answered = async (way: Way, now: { alone: UdmDocument; doc: UdmDocument; companion: Companion }): Promise<Answered | undefined> => {
         const about = aboutOf(way);
+        // An XSD is written first, and the new import says what else is different now. So nothing has to be guessed.
+        if (doc.source?.format === 'xsd') {
+          let brings: Brought[] | undefined, whole: { doc: UdmDocument } | undefined = now, done = resolved(now.alone, now.companion, row.id, { choice: way.choice, rule: way.rule, about }), got = done && await attempt({ ...request, doc: done.doc, companion: done.companion }, done.companion.decisions as Decision[]);
+          for (let n = 0; got?.brings && n < 5; n++) {
+            brings = [...brings ?? [], ...got.brings]; whole = withBrought(now.doc, brings); done = resolved(now.alone, now.companion, row.id, { choice: way.choice, rule: way.rule, about, brings });
+            if (!whole) { failed = 'Another change of this schema stands against what this one brings with it'; return undefined; }
+            got = done && await attempt({ ...request, doc: done.doc, companion: done.companion }, done.companion.decisions as Decision[]);
+          }
+          if (!done || !got || got.brings) return undefined;
+          const next = got.rows.filter(r => r.state !== 'updated'), open = got.reasons.get(row.id), further = !got.files && next.length === 1 && next[0].id === row.id && !got.problem && open?.length && open.every(r => r.ways?.length && !r.ways.some(w => w.rule === way.rule && equal(w.place, way.place))) ? { text: next[0].reasons[0].text, ways: open.flatMap(r => r.ways!) } : undefined;
+          failed = got.problem ?? next[0]?.reasons.at(-1)?.text ?? '';
+          return got.files || further ? { got, further, step: { choice: way.choice, rule: way.rule, about, ...brings && { brings } }, now: { alone: done.doc, doc: whole!.doc, companion: done.companion } } : undefined;
+        }
         for (const mirror of way.choice === 'for-all' && way.rule !== 'media' ? way.shared?.twins ? [undefined, 'all'] as const : [undefined, 'fields', 'all'] as const : [undefined]) {
           const twins = mirror && way.shared?.twins;
           const done = resolved(now.alone, now.companion, row.id, { choice: way.choice, rule: way.rule, about, mirror, twins });
@@ -121,6 +135,7 @@ async function own(request: UpdateRequest): Promise<UpdateAnswer> {
       const impact: Impact | undefined = way.choice !== 'for-all' && way.rule !== 'media' ? undefined : {
         source: shared.map(({ file, line }) => ({ file, line })), usages: [...new Map(shared.flatMap(x => x.usages).map(u => [`${u.file}#${u.pointer}`, u])).values()],
         owner: parts[0].shared?.owner, ...types.length && { media: { of: occurs(types[0].shared!.scope!.of), others: types.map(p => ({ ...occurs(p.shared!.scope!), about: aboutOf(p), choice: p.choice as 'for-all' | 'only-here' })) } },
+        ...shared.some(x => x.xsd) && { xsd: shared.flatMap(x => x.xsd ? [x.xsd] : []) },
         ...shared.some(x => x.api) && { api: { uses: used([...shared.flatMap(x => x.api?.uses ?? []), ...uses], companion), unsure: [...new Set(shared.flatMap(x => x.api?.unsure ?? []))], callers: callersOf(doc, companion, [row.id, ...follow.map(f => f.id)]) } },
         stay: [...new Set(shared.flatMap(x => x.values))].filter(id => !moved.has(id) && !holds.has(id)).flatMap(id => { const at = placeIn(doc, id); return at === undefined ? [] : [{ id, at }]; }),
       };

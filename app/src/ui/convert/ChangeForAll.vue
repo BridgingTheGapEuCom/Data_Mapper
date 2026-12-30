@@ -11,6 +11,7 @@ import type { Consequence } from '../../domain/schemaUse';
 import { SchemaModel } from '../../domain/schema';
 import { operationsOf, useText } from '../../domain/convert/openapiPlaces';
 import ApiUses from './ApiUses.vue';
+import XsdImpact from './XsdImpact.vue';
 import Icon from '../Icon.vue';
 import { useSession } from '../session';
 import { useWork } from './work';
@@ -46,19 +47,20 @@ const what = (a: Affected) => { const list = some(a.at); return a.how === 'reuse
 /** Never "still valid": the checker sees types and structure, and not what is meant. */
 const state = (a: Affected) => a.worse ? count(a.worse, 'new problem') : a.notes ? `${count(a.notes, 'new note')}. If it still fits is not certain` : 'nothing new from the checker. If it still fits is not certain';
 const worse = computed(() => effects.value?.added.filter(x => x.finding.severity === 'error' || x.finding.severity === 'warning') ?? []);
-const usages = computed(() => impact.value.usages), WHY = { apart: 'was not imported', alternative: 'an alternative that was not taken over', condition: 'only a condition' };
+const usages = computed(() => impact.value.usages), WHY = { apart: 'was not imported', alternative: 'an alternative that was not taken over', condition: 'only a condition', text: 'a part of a text, which the schema does not show' };
 const lines = (file: string, line?: number) => line === undefined ? file : `${file}, line ${line}`;
 
 // ---- what has to be seen ----
-const seen = ref(false), sure = ref(false), agreed = ref(false);
+const seen = ref(false), sure = ref(false), agreed = ref(false), known = ref(false), ruled = ref(false);
 const api = computed(() => impact.value.api), reaches = computed(() => api.value ? operationsOf(api.value.uses) : 0), asks = computed(() => reaches.value > 0 || Boolean(api.value?.unsure.length));
 /** What can go wrong, for the kinds of messages that use it. Never that nothing can. */
 const certain = computed(() => { const inResponse = (u: { part: string }) => u.part.startsWith('response'), a = api.value; return !a ? [] : [...a.uses.some(u => !inResponse(u)) ? a.callers.request.map(x => `In a request: ${x}`) : [], ...a.uses.some(inResponse) ? a.callers.response.map(x => `In a response: ${x}`) : []]; });
 /** Without another part of the schema, this is only about the API. */
-const only = computed(() => row.state === 'confirm');
+const only = computed(() => row.state === 'confirm' && !impact.value.xsd);
+const xsd = computed(() => impact.value.xsd ?? []), rules = computed(() => new Set(xsd.value.flatMap(x => x.rules.map(r => `${r.file} ${r.line}`))).size);
 // What was confirmed was this list. With another one, both are asked again.
-watch(() => JSON.stringify([picks, impact.value, parts.value, worse.value.map(say)]), () => { seen.value = sure.value = agreed.value = false; });
-const reason = computed(() => undecided.value ? 'Decide about each type of the content first' : work.busy.value ? 'Not ready yet' : !now.value ? 'This choice is not possible' : !effects.value ? 'It is not certain what would change' : effects.value.lost.length ? 'Parts of the schema would lose their identity' : asks.value && !agreed.value ? 'Confirm the change of the API first' : usages.value.length && !seen.value ? `Confirm the ${usages.value.length === 1 ? 'use' : 'uses'} that this schema does not show first` : worse.value.length && !sure.value ? 'Confirm what the checker says first' : '');
+watch(() => JSON.stringify([picks, impact.value, parts.value, worse.value.map(say)]), () => { seen.value = sure.value = agreed.value = known.value = ruled.value = false; });
+const reason = computed(() => undecided.value ? 'Decide about each type of the content first' : work.busy.value ? 'Not ready yet' : !now.value ? 'This choice is not possible' : !effects.value ? 'It is not certain what would change' : effects.value.lost.length ? 'Parts of the schema would lose their identity' : asks.value && !agreed.value ? 'Confirm the change of the API first' : xsd.value.length && !known.value ? 'Confirm the change of the shared part first' : rules.value && !ruled.value ? 'Confirm the rules that compare values first' : usages.value.length && !seen.value ? `Confirm the ${usages.value.length === 1 ? 'use' : 'uses'} that this schema does not show first` : worse.value.length && !sure.value ? 'Confirm what the checker says first' : '');
 function apply() { if (!reason.value && now.value) emit('apply', now.value); }
 const show = (file: string, line?: number) => { const at = place(file); if (at !== undefined) session.showLine(at, line); };
 const mark = (x: Effect) => x.yours ? ' (already there, since your change)' : '';
@@ -126,6 +128,13 @@ const mark = (x: Effect) => x.yours ? ' (already there, since your change)' : ''
       </template>
       <template v-if="api.unsure.length"><p class="warning">The list may not be complete:</p><ul aria-label="What may be missing in the list"><li v-for="x in api.unsure" :key="x">{{ x }}.</li></ul></template>
       <label v-if="asks" class="sure"><input v-model="agreed" type="checkbox" :disabled="undecided || !now" /> I have seen that this changes the API{{ reaches ? ` for ${count(reaches, 'operation')}` : '' }}{{ types ? `, for ${types}` : '' }}{{ api.unsure.length ? ', and that there can be more' : '' }}</label>
+    </section>
+    <section v-if="xsd.length" :aria-labelledby="`${id}-xsd`">
+      <h3 :id="`${id}-xsd`">What gets the change in the original</h3>
+      <XsdImpact v-for="(x, i) in xsd" :key="i" :reach="x" @show="show" />
+      <p>Not known: other files that use this original, messages that name a type with "xsi:type", and programs that read or write these messages. If they still fit is not certain.</p>
+      <label class="sure"><input v-model="known" type="checkbox" :disabled="!now" /> I have seen what gets this change in the original, and that there can be more</label>
+      <label v-if="rules" class="sure"><input v-model="ruled" type="checkbox" :disabled="!now" /> I have seen what this means for {{ count(rules, 'rule that compares values', 'rules that compare values') }}</label>
     </section>
     <section v-if="usages.length" :aria-labelledby="`${id}-usages`">
       <h3 :id="`${id}-usages`">Used in the original, but not in this schema: {{ usages.length.toLocaleString('en') }}</h3>

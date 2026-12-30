@@ -3,6 +3,8 @@ import { XmlText } from '../../src/domain/convert/xmlText';
 import { xsd } from '../../src/domain/convert/xsd';
 import { XsdPlaces, type Declaration, type Use } from '../../src/domain/convert/xsdPlaces';
 import { XSD } from '../../src/domain/convert/xsdTypes';
+import type { UpdateAnswer } from '../../src/domain/convert/update';
+import { imported, update, type Udm } from './updating';
 
 // Small XSD files, and what the application says about them.
 
@@ -33,3 +35,12 @@ export function changed(file: string, ...changes: [string, string][]): string {
   return changes.reduce((s, [a, b]) => { if (s.split(a).length !== 2) throw new Error(`"${a}" is there ${s.split(a).length - 1} times`); return s.replace(a, () => b); }, file);
 }
 export { XmlText };
+
+// ---- one element "r", its changes in UDM, and what comes out ----
+export const m = (inner: string, attrs = '') => `<r xmlns="urn:t" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"${attrs}>${inner}</r>`;
+export const el = (n: string, t = 'xs:string', o = '') => `<xs:element name="${n}" type="${t}"${o && ` ${o}`}/>`, seq = (...e: string[]) => `<xs:sequence>${e.join('')}</xs:sequence>`, type = (base: string, own: string) => `<xs:simpleType><xs:restriction base="${base}">${own}</xs:restriction></xs:simpleType>`;
+export const r = (content: string, more = '', keys = '') => xt(`<xs:element name="r"><xs:complexType>${content}</xs:complexType>${keys}</xs:element>${more}`), inType = (n: string, base: string, own: string, o = '') => `<xs:element name="${n}"${o && ` ${o}`}>${type(base, own)}</xs:element>`;
+/** Not letter by letter in one step: later pairs can have what an earlier one has written. */
+export const with_ = (text: string, to: [string, string][]) => { const at = to.map(([a, b]) => { if (text.split(a).length !== 2) throw new Error(`"${a}" is there ${text.split(a).length - 1} times`); return { i: text.indexOf(a), a, b }; }).sort((x, y) => y.i - x.i); return at.reduce((s, { i, a, b }) => s.slice(0, i) + b + s.slice(i + a.length), text); };
+export const run = async (text: string | Uint8Array, change: (u: Udm) => void, more?: Parameters<typeof imported>[1]) => { const i = await imported([{ path: 'a.xsd', bytes: typeof text === 'string' ? bytes(text) : text }], more); if (!i) throw new Error('It cannot be imported'); return (await update(i, change)).answer; };
+export const reasons = (a: UpdateAnswer) => [a.problem, ...a.rows.flatMap(x => x.reasons.map(y => y.text))].filter(x => x !== undefined).join('\n');

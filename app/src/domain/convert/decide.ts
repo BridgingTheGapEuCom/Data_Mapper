@@ -3,6 +3,7 @@ import { fieldsIn, leftOf } from '../rules';
 import { changesSince, companionText, elementsOf, idsOf, importedState, placesIn, UNKNOWN, type Companion, type Decision } from './companion';
 import { allParts } from '../project';
 import { isPart } from '../tree';
+import { brought, type Brought } from './follow';
 import type { Choice } from './jsonUpdate';
 import { JsonText } from './jsonText';
 import type { Twin } from './openapiParts';
@@ -183,11 +184,13 @@ export function rewritten(text: string, next: unknown): string {
   go(value, next, '');
   return t.write().text;
 }
+/** The same schema with what an edit of the original brings. Nothing if that is not possible for certain. */
+export function withBrought(doc: UdmDocument, all: Brought[]): { doc: UdmDocument } | undefined { const next = brought(doc.definitions, all), definitions = next && tidy(next); return definitions && { doc: { ...doc, definitions } }; }
 /** What the editor does when the architect has decided. It is one step, also if two files change. */
 /** One answer, for one place of the original. */
-export interface Step { choice: Choice; rule: string; about: string; mirror?: 'fields' | 'all'; twins?: Twin[] }
+export interface Step { choice: Choice; rule: string; about: string; mirror?: 'fields' | 'all'; twins?: Twin[]; /** What the original says for others afterwards, see "follow.ts". */ brings?: Brought[] }
 export function resolved(doc: UdmDocument, c: Companion, id: string, { then = [], ...how }: Step & { /** What is decided with it. */ then?: Step[] }): { doc: UdmDocument; companion: Companion } | undefined {
-  const m = how.mirror ? mirrored(doc, c, id, how.mirror === 'all', how.twins) : { doc };
+  const m = how.brings ? withBrought(doc, how.brings) : how.mirror ? mirrored(doc, c, id, how.mirror === 'all', how.twins) : { doc };
   if (!m) return undefined;
   const decision: Decision = { on: id, about: how.about, rule: how.rule, choice: how.choice, for: stateOf(m.doc, id) };
   const done = { doc: m.doc, companion: withDecision(c, decision) };
@@ -222,4 +225,4 @@ export function placeIn(doc: Pick<UdmDocument, 'definitions'>, id: string): stri
 const sharedName = (about: string) => { const way = steps(about.slice(about.indexOf('#') + 1)); return ['$defs', 'definitions', 'properties'].includes(way.at(-2)!) ? `"${way.at(-1)}"` : 'the shared part'; };
 /** The type of content that a decision is about. */
 export const mediaOf = (about: string) => { const way = steps(about.slice(about.indexOf('#') + 1)); return way.at(-1) === 'schema' ? way.at(-2)! : 'another type'; };
-export const optionText = (o: { choice: string; rule: string; about: string }) => o.rule === 'media' ? o.choice === 'for-all' ? `Change ${mediaOf(o.about)} too` : `Leave ${mediaOf(o.about)} as it is` : o.rule === 'api' ? 'Change it for the operations that use it' : o.choice === 'take-out' ? `Take "${o.rule}" out of the original` : o.choice === 'for-all' ? `Change ${sharedName(o.about)} for everything that uses it` : o.choice === 'only-here' ? 'Give this use a copy of its own' : 'Undo this change';
+export const optionText = (o: { choice: string; rule: string; about: string }) => o.rule === 'media' ? o.choice === 'for-all' ? `Change ${mediaOf(o.about)} too` : `Leave ${mediaOf(o.about)} as it is` : o.rule === 'api' ? 'Change it for the operations that use it' : o.rule === 'name' ? 'Change the name everywhere' : o.rule === 'key' ? 'Change it, although a rule of the original uses it' : o.choice === 'take-out' ? `Take "${o.rule}" out of the original` : o.choice === 'for-all' ? `Change ${sharedName(o.about)} for everything that uses it` : o.choice === 'only-here' ? 'Give this use a copy of its own' : 'Undo this change';
