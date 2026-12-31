@@ -4,6 +4,7 @@ import { changesSince, companionOf, idsOf } from './companion';
 import { readSchema } from './convert';
 import { withLimits } from './jsonResult';
 import type { At, Reason } from './jsonUpdate';
+import type { Sources } from './sources';
 import { hunks, untouched, type Edit } from './textEdits';
 import { check, DEFECT, placeOf, rowsOf, type Changed, type Outcome, type Row, type Writer } from './updateParts';
 import { became, brought, renamed } from './follow';
@@ -29,19 +30,23 @@ const ORDER = 'order';
 /** A global element can be null. This is said before somebody agrees to it, because UDM cannot show it for the element itself. */
 const NULL = 'type-null';
 
+const placesOf = new WeakMap<Sources, XsdPlaces>();
+/** The original is the same for each look at it. */
+const placed = (s: Sources): XsdPlaces => { let p = placesOf.get(s); if (!p) placesOf.set(s, p = new XsdPlaces(s)); return p; };
+
 export const xsdResult: Writer = async ({ doc, companion, files, changes, decisions, as, stop }) => {
   const { request, start, a, b, imported, was } = as, names = [...start.sources.placed.keys()];
 
   // ---- the same things in the import, in the imported state, and now ----
   const there = new Set(idsOf(doc.definitions)), { ids } = compareVersions(was, doc.definitions, Object.fromEntries(b.filter(x => there.has(x)).map(x => [x, x]))), back = new Map([...ids].map(([now, old]) => [old, now]));
-  const now = withIds(doc.definitions, x => ids.get(x) ?? (b.includes(x) ? `new ${x}` : x)), old = (x: string) => ids.get(x) ?? x;
+  const inB = new Set(b), now = withIds(doc.definitions, x => ids.get(x) ?? (inB.has(x) ? `new ${x}` : x)), old = (x: string) => ids.get(x) ?? x;
   const moved = compareVersions(was, imported, Object.fromEntries(b.map(x => [x, x]))).different.filter(d => changes.some(c => old(c.id) === d.id));
   if (moved.length) return stop(`This version of the application reads "${moved[0].at}" in another way than the one that imported it. Connect the schema with its original again`);
   const links = Object.fromEntries(a.map((x, i) => [b[i], (start.answer.links[x] ?? []).map(l => placeOf(l, names))]));
 
   // ---- the plan ----
   const chosen = new Map(decisions.map(d => [`${old(d.on)} ${keyAt(placeOf(d.about, names))} ${d.rule}`, d.choice]));
-  const edits = new XmlEdits(file => files[names.indexOf(file)].bytes), before = new XsdPlaces(start.sources), newId = (x: string) => changes.find(c => old(c.id) === x || `new ${c.id}` === x)?.id;
+  const edits = new XmlEdits(file => files[names.indexOf(file)].bytes), before = placed(start.sources), newId = (x: string) => changes.find(c => old(c.id) === x || `new ${c.id}` === x)?.id;
   const plan = new XsdPlanner({ places: before, edits, links, was, now, changed: changes.map(c => old(c.id)), decided: (id, key, rule) => chosen.get(`${id} ${key} ${rule}`) }).run(), line = (p?: At) => p && start.sources.placed.get(p.file)?.parsed.line(p.pointer);
   const asNow = (r: Reason): Reason => r.ways ? { ...r, ways: r.ways.map(w => w.shared ? { ...w, shared: { ...w.shared, values: w.shared.values.map(x => back.get(x) ?? x) } } : w) } : r;
   let rows: Row[] = rowsOf(changes, plan, old, x => newId(x) ?? back.get(x) ?? x, line);
@@ -206,17 +211,19 @@ function sameForm(old: Definition[], oldAt: (id: string) => string[], next: Defi
   // A file that counts for several namespaces gives one for each of them from the same place, always in the same order.
   const names = Map.groupBy(old.filter(d => d.name && oldAt(d.id).length), d => oldAt(d.id)[0]);
   for (const [p, all] of Map.groupBy(out.filter(d => d.name && nextAt(d.id).length), d => nextAt(d.id)[0])) all.forEach((d, i) => { const name = renamed.has(p) ? called(p) : names.get(p)?.[i]?.name; if (name !== undefined) d.name = name; });
-  const own = (all: Definition[], at: (id: string) => string[], pointer: string) => all.find(d => d.name && !('object' in d.type) && at(d.id)[0] === pointer), was = new Map<string, boolean>();
+  // What is looked for has a name, and never is an object. New definitions of this function have no name.
+  const simple = (all: Definition[], at: (id: string) => string[]) => { const by = new Map<string, Definition>(); for (const d of all) { const [p] = at(d.id); if (d.name && !('object' in d.type) && p !== undefined && !by.has(p)) by.set(p, d); } return by; };
+  const oldSimple = simple(old, oldAt), newSimple = simple(out, nextAt), outById = new Map(out.map(x => [x.id, x])), was = new Map<string, boolean>();
   /** The type of a value, also of each entry of a list. */
   const value = (t: Type, all: Map<string, Definition>): Type => { const d = 'ref' in t ? all.get(t.ref.definition) : undefined; return 'array' in t ? value(t.array.items, all) : d && !d.name && 'array' in d.type ? value(d.type.array.items, all) : t; };
   const fields = (all: Definition[]) => all.flatMap(d => 'object' in d.type ? d.type.object.elements : []);
-  for (const e of fields(old)) { const [p] = oldAt(e.id), g = refs.get(p); if (g !== undefined) { const v = value(e.type, byId); was.set(p, 'ref' in v && v.ref.definition === own(old, oldAt, g)?.id); } }
-  const put = (t: Type, v: Type): Type => { if ('array' in t) return { array: { ...t.array, items: put(t.array.items, v) } }; const d = 'ref' in t ? out.find(x => x.id === t.ref.definition) : undefined; if (d && !d.name && 'array' in d.type) { d.type = put(d.type, v); return t; } return v; };
+  for (const e of fields(old)) { const [p] = oldAt(e.id), g = refs.get(p); if (g !== undefined) { const v = value(e.type, byId); was.set(p, 'ref' in v && v.ref.definition === oldSimple.get(g)?.id); } }
+  const put = (t: Type, v: Type): Type => { if ('array' in t) return { array: { ...t.array, items: put(t.array.items, v) } }; const d = 'ref' in t ? outById.get(t.ref.definition) : undefined; if (d && !d.name && 'array' in d.type) { d.type = put(d.type, v); return t; } return v; };
   for (const e of fields(out)) {
-    const [p] = nextAt(e.id), g = refs.get(p), d = g === undefined ? undefined : own(out, nextAt, g), named = was.get(p);
+    const [p] = nextAt(e.id), g = refs.get(p), d = g === undefined ? undefined : newSimple.get(g), named = was.get(p);
     if (!d || named === undefined) continue;
-    const v = value(e.type, new Map(out.map(x => [x.id, x]))), is = 'ref' in v && v.ref.definition === d.id;
-    if (is && !named) { let id = `${d.id}_own`; while (taken.has(id)) id += '_'; taken.add(id); if (d.constraints) out.push({ id, type: structuredClone(d.type), constraints: structuredClone(d.constraints) }); e.type = put(e.type, d.constraints ? { ref: { definition: id } } : structuredClone(d.type)); }
+    const v = value(e.type, outById), is = 'ref' in v && v.ref.definition === d.id;
+    if (is && !named) { let id = `${d.id}_own`; while (taken.has(id)) id += '_'; taken.add(id); if (d.constraints) { const x = { id, type: structuredClone(d.type), constraints: structuredClone(d.constraints) }; out.push(x); outById.set(id, x); } e.type = put(e.type, d.constraints ? { ref: { definition: id } } : structuredClone(d.type)); }
     else if (!is && named && !d.constraints && JSON.stringify(v) === JSON.stringify(d.type)) e.type = put(e.type, { ref: { definition: d.id } });
   }
   return out;

@@ -1,6 +1,6 @@
 # Phase E: changes in the original of an XSD
 
-**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is complete, see [section 18](#18-what-e3-has-shown). E4 is complete, see [section 19](#19-what-e4-has-shown). E5 is complete, see [section 20](#20-what-e5-has-shown). E6 is not started.
+**Status: all six checkpoints are built.** E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is complete, see [section 18](#18-what-e3-has-shown). E4 is complete, see [section 19](#19-what-e4-has-shown). E5 is complete, see [section 20](#20-what-e5-has-shown). E6 is complete, see [section 21](#21-what-e6-has-shown).
 
 Today, an XSD can be imported, and its original can be exported again if nothing was changed. A change in UDM cannot be written into it. Phase E adds this, in the way it works for JSON Schema and OpenAPI.
 
@@ -24,6 +24,7 @@ Today, an XSD can be imported, and its original can be exported again if nothing
 18. [What E3 has shown](#18-what-e3-has-shown)
 19. [What E4 has shown](#19-what-e4-has-shown)
 20. [What E5 has shown](#20-what-e5-has-shown)
+21. [What E6 has shown](#21-what-e6-has-shown)
 
 ## 1. The proposal in short
 
@@ -838,3 +839,79 @@ The time for each run was limited, so the large schemas with several files got o
 
 - Large schemas are slow: the slowest edit of the real files took about 12 seconds. The goal is 2 seconds for a usual change.
 - New fields next to a choice, and fields in types that take the place of an abstract one, are the refusals that people will meet most.
+
+## 21. What E6 has shown
+
+E6 checks phase E as a whole, and makes slow changes faster. It has no new kind of change.
+
+### Is the result right?
+
+| Check | Result |
+| --- | --- |
+| 180 real schemas, 110 of them with several files, all kinds of change | 5,803 tried: 4,116 written, 1,345 of them after confirming, and 1,687 refused with a reason. Each schema has at least one written change |
+| Java and `xmllint` for each written change | No schema that was valid is invalid afterwards |
+| Compared with the version before E6 | 5,480 changes, none is different |
+| New random schemas: UDM, Java and `xmllint` about each message | 70,644 results, all the same |
+
+For the largest schemas, a time limit ended the trial early.
+
+### Speed
+
+*Median / worst* of 12 fields, in milliseconds, with Node. It is the time until the first answer. If the change has to be confirmed, the answer has the question and everything that it affects.
+
+| Schema | Before: description | Now: description | Before: name | Now: name |
+| --- | --- | --- | --- | --- |
+| Word, 12 files, 500 KB | 1,725 / 1,885 | 1,375 / 2,805 | 329 / 379 | 379 / 446 |
+| Excel, 10 files, 543 KB | 521 / 718 | 468 / 552 | 504 / 824 | 471 / 683 |
+| VML, 17 files, 561 KB | 2,375 / 2,828 | 1,740 / 2,081 | 425 / 507 | 443 / 574 |
+| XHTML, 1 file with 4,700 fields in UDM | 3,158 / 3,492 | 2,243 / 2,544 | 2,730 / 2,812 | 1,938 / 2,162 |
+
+- Other programs ran on the computer too, so single values can be too high. The numbers for VML and XHTML were measured with both versions side by side.
+- **The goal of 2 seconds is reached for a usual change** in the Word schema. In the browser, the page *Export* was ready after 870 to 880 ms for 4 fields that nothing else shares. The window never stood still for more than 50 ms.
+- It is **not** reached for the XHTML schema, where very many elements share the same groups. After confirming, each further answer takes about 0.7 seconds.
+- In the Word schema, names were refused, because a file is missing there. So its fast times for names are the times of a refusal.
+- What was slow: the original was read again for each look at it, and the rules of XSD were checked twice.
+- The 12 to 14 seconds of section 20 were measured while 20 programs ran at the same time, and with all confirmations.
+
+### The whole way
+
+| Way | Result |
+| --- | --- |
+| Import, change, compare, confirm, export, save, open again, export again. With `xs:include` in the light theme, and `xs:import` in the dark one | With the keyboard only. The automatic accessibility checks find nothing. The second export is the same as the first |
+| The confirmation is left with *Cancel* | Nothing is decided, and no file can be saved |
+| *Stop* while a large XSD is written, then *Try again* | Works |
+
+A person with a screen reader has not tried it.
+
+### A mistake that was found, older than phase E
+
+The page *Compare with the original* read the original a second time, and then only took the parts whose names the schema has. For an API, whole operations were left out, and were shown as "only in the schema". It takes what the import took now. The test was too fast to see it, and waits for the last result now.
+
+### What stays refused
+
+A change of each kind was tried in many places, also where it makes no sense.
+
+| Reason | Changes |
+| --- | --- |
+| A file is missing, so it is not certain what else uses it | 270 |
+| The element has only a text and attributes, or it is that text | 232 |
+| The type restricts another one, or is restricted | 221 |
+| It is in a choice | 210 |
+| Other parts would get it too, and this is not possible for them | 130 |
+| Defaults: they do not fit, may not fit, or the attribute is required | 126 |
+| The description has several texts, or a language or a source | 97 |
+| What was chosen as a type is an element in the original | 97 |
+| The place for a new field is not certain | 64 |
+| It is in a group that can be left out or repeated | 48 |
+| Abstract types, and elements that take the place of others | 38 |
+| It would need a new reference to a file, or a new prefix | 37 |
+| Something still uses the definition | 26 |
+| XSD does not allow it | 3 |
+| Others, such as a second pattern, or a key inside | 88 |
+
+### What is left
+
+- **The real files are not yours.** They come from programs that are installed on this computer. One or two schemas of your integrations would help most.
+- Order, choices, inheritance, namespaces and the rules of keys cannot be changed, as agreed in [section 7](#7-which-edits-are-possible).
+- Very many changes at once in a large schema are not measured.
+- Other files that use the same original, and that are not in the project, are not known. The page says so.

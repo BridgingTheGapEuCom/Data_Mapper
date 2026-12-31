@@ -329,7 +329,9 @@ class Rules {
   }
 }
 
-export const problems = (places: XsdPlaces): Problem[] => new Rules(places).run();
+const known = new WeakMap<XsdPlaces, Problem[]>();
+/** Files that were read do not change any more, so they are looked at once. */
+export const problems = (places: XsdPlaces): Problem[] => { let all = known.get(places); if (!all) known.set(places, all = new Rules(places).run()); return all; };
 /** If a value is one of a type. Nothing if it is not certain. */
 export const fits = (places: XsdPlaces, raw: string, type: Type) => new Rules(places).fits(raw, type);
 /** What is wrong now, and was not before. */

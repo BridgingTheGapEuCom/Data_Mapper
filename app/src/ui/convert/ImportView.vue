@@ -65,11 +65,11 @@ function run(wait = 0) {
 }
 watch([files, main, kind, picked], () => run());
 function pick(key: string, value: string) { const { [key]: _, ...rest } = picked.value; picked.value = value === '' ? rest : { ...rest, [key]: Number(value) }; }
-// Of a newer version, the definitions that the schema already has are taken over first.
+// Of a newer version, the definitions that the schema already has are taken over first. The original itself is compared with what was taken from it.
 watch(answer, a => {
   if (!a?.choices.length || chosen.value || !base.value) return;
-  const names = new Set(base.value.doc.definitions.map(d => d.name)), known = a.choices.filter(c => names.has(c.label)).map(c => c.key);
-  if (known.length && known.length < a.choices.length) chosen.value = known;
+  const links = looking || connecting ? known() : undefined, took = links && new Set(links.import.chosen ?? a.choices.map(c => c.key)), names = new Set(base.value.doc.definitions.map(d => d.name)), first = a.choices.filter(c => took ? took.has(c.key) : names.has(c.label)).map(c => c.key);
+  if (first.length && first.length < a.choices.length) chosen.value = first;
 });
 watch(chosen, c => { if (c) run(200); });
 

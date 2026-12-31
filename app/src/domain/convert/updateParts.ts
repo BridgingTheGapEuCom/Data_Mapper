@@ -23,6 +23,7 @@ export type File = { path: string; bytes: Uint8Array };
 export interface UpdateRequest {
   doc: UdmDocument; companion: Companion; files: File[];
   /** Other schemas of the project. They can come from the same files, and want to change them too. */ others?: Neighbour[];
+  /** For one answer, the same originals are looked at several times. They are read once. */ seen?: Map<string, Promise<Stage | undefined>>;
   /** Only this change is asked about, with this answer for each other type of its content. By the place of the content. */ scope?: { id: string; media: Record<string, 'for-all' | 'only-here'> };
 }
 /** What can be decided. It was tried, and its result has passed all checks. */
@@ -67,7 +68,7 @@ export const placeOf = (at: string, files: string[]): At => { const [, n, pointe
 
 /** The originals, read in the way that made the schema. It is certain which place belongs to which field, or it is a problem. */
 const no = (problem: string): { problem: string } => ({ problem });
-export async function asImported({ doc, companion, files }: UpdateRequest) {
+export async function asImported({ doc, companion, files, seen }: UpdateRequest) {
   const request = { main: files[0].path, used: [], version: companion.import.version, picked: companion.import.picked ?? {}, reading: companion.import.reading ?? UNMARKED };
   const read = async (files: File[], chosen = companion.import.chosen, picked = request.picked): Promise<Stage | undefined> => { const { answer, sources, owners } = await readSchema({ ...request, files, chosen, picked }); return sources && owners && answer.conversion.result ? { files, sources, owners, answer } : undefined; };
   // The reading got better since some schemas were imported. Such a schema is read as it was then, and the file with the
@@ -76,9 +77,11 @@ export async function asImported({ doc, companion, files }: UpdateRequest) {
     const all = s?.answer.conversion.result, a = all ? idsOf(all) : [], own = new Map(a.map((id, i) => [id, b[i]]));
     return !all || a.length !== b.length ? Infinity : compareVersions(was, withIds(all, id => own.get(id) ?? id), Object.fromEntries(b.map(x => [x, x]))).different.length;
   };
-  let start = await read(files);
+  /** Nothing changes what was read, so the next look at the same files can use it. */
+  const once = () => { const k = String(request.reading), there = seen?.get(k); if (there) return there; const got = read(files); seen?.set(k, got); return got; };
+  let start = await once();
   const far = companion.import.reading === undefined ? distance(start) : 0;
-  if (far) { request.reading = 1; const before = await read(files); if (distance(before) < far) start = before; else request.reading = UNMARKED; }
+  if (far) { request.reading = 1; const before = await once(); if (distance(before) < far) start = before; else request.reading = UNMARKED; }
   if (!start) return no('The original cannot be read any more');
   const found = start.answer.conversion.result!, a = idsOf(found), name = new Map(a.map((id, i) => [id, b[i]]));
   const places = (ids: string[], links: Record<string, string[]>) => ids.map(id => links[id] ?? []), at = placesIn(companion);

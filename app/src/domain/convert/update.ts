@@ -40,8 +40,8 @@ export async function updateOriginal(request: UpdateRequest): Promise<UpdateAnsw
   if (beside.some(x => x.conflicts.length)) { answer.planned = answer.files?.map(({ path, hunks, places }) => ({ path, hunks, places })); delete answer.files; }
   return { ...answer, ...beside.length && { others: beside } };
 }
-async function own(request: UpdateRequest): Promise<UpdateAnswer> {
-  const { doc, companion } = request, first = await attempt(request, validDecisions(companion, doc)), { reasons, ...answer } = first, refused = () => answer.rows.filter(r => r.state !== 'updated');
+async function own(asked: UpdateRequest): Promise<UpdateAnswer> {
+  const request: UpdateRequest = asked.doc.source?.format === 'xsd' ? { ...asked, seen: new Map() } : asked, { doc, companion } = request, first = await attempt(request, validDecisions(companion, doc)), { reasons, ...answer } = first, refused = () => answer.rows.filter(r => r.state !== 'updated');
   if (!refused().length || answer.problem || !WRITES.has(doc.source?.format as FormatId)) return answer;
   // Each way out is tried by itself: with only this one change, and with everything that is checked for an export.
   const started = performance.now(), late = () => performance.now() - started > 10_000, all = new Set(answer.rows.filter(r => r.id).map(r => r.id)), changed = new Set(changesSince(companion, doc).filter(c => !c.own).map(c => c.id));
@@ -153,17 +153,17 @@ async function own(request: UpdateRequest): Promise<UpdateAnswer> {
   return answer;
 }
 
-async function attempt({ doc, companion, files }: UpdateRequest, decisions: Decision[]): Promise<Outcome & { names?: string[] }> {
+async function attempt({ doc, companion, files, seen }: UpdateRequest, decisions: Decision[]): Promise<Outcome & { names?: string[] }> {
   const none = new Map<string, Reason[]>(), changes = changesSince(companion, doc).filter(c => !c.own), all = (state: Row['state'], text: string): Row[] => changes.map(c => ({ ...c, state, reasons: [{ text }], notes: [] }));
   if (!changes.length) {
     // Also without a change, the links have to be the ones of the import. If a field is missing in them that the
     // architect took out, there would seem to be no change, and it would be exported as if nothing had been done.
-    const as = await asImported({ doc, companion, files });
+    const as = await asImported({ doc, companion, files, seen });
     return 'problem' in as ? { rows: [], problem: as.problem, reasons: none } : { rows: [], files, reasons: none };
   }
   const format = doc.source?.format as FormatId;
   if (!WRITES.has(format)) return { rows: all('unsupported', 'Writing changes into this format is not possible yet'), reasons: none };
-  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), as = await asImported({ doc, companion, files });
+  const stop = (problem: string): Outcome => ({ rows: all('unsupported', 'See above'), problem, reasons: none }), as = await asImported({ doc, companion, files, seen });
   if ('problem' in as) return stop(as.problem);
   return WRITERS[format]!({ doc, companion, files, changes, decisions, as, stop });
 }
