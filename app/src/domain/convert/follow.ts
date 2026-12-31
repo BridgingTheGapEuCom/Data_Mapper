@@ -36,7 +36,7 @@ function asOwn(all: Map<string, Definition>, from: Whole, to: Whole): Whole {
 }
 
 /** What is different after an edit, by the IDs of before. Nothing if the two do not have the same parts, so that it is not certain what belongs together. "at" gives the places of something, as they are after the edit. */
-export function became(before: { all: Definition[]; at: (id: string) => string[] }, after: { all: Definition[]; at: (id: string) => string[] }, /** The ID that an import gives to something, and the one that it has. */ known: Map<string, string>): Brought[] | undefined {
+export function became(before: { all: Definition[]; at: (id: string) => string[] }, after: { all: Definition[]; at: (id: string) => string[] }, /** The ID that an import gives to something, and the one that it has. */ known: Map<string, string>, /** What is new in UDM already. */ own = new Map<string, string>()): Brought[] | undefined {
   const key = (at: string[]) => at.toSorted().join(' '), kind = (d: Definition) => 'object' in d.type ? 'object' : 'value', old = new Map(before.all.map(d => [d.id, d])), now = new Map(after.all.map(d => [d.id, d])), ids = new Map<string, string>(), met = new Set<string>(), open: [next: string, prior: string][] = [], out: Brought[] = [];
   const link = (next: string, prior: string) => { if (ids.has(next) || met.has(prior)) return; ids.set(next, prior); met.add(prior); open.push([next, prior]); };
   const places = Map.groupBy(before.all.filter(d => d.name), d => `${kind(d)} ${key(before.at(d.id))}`);
@@ -55,6 +55,8 @@ export function became(before: { all: Definition[]; at: (id: string) => string[]
   const name = (id: string): string => {
     const there = ids.get(id);
     if (there !== undefined) return there;
+    // It is new, and UDM has it already.
+    if (after.at(id).length && own.has(id) && !old.has(own.get(id)!)) return own.get(id)!;
     let free = id;
     for (let n = 2; old.has(free) || met.has(free); n++) free = `${id}_${n}`;
     ids.set(id, free); met.add(free);
@@ -65,22 +67,36 @@ export function became(before: { all: Definition[]; at: (id: string) => string[]
     out.push({ id: free, key: 'definition', to: { id: free, ...rest, type } });
     return free;
   };
-  let lost = false;
+  let lost = false, fewer = false;
   const differ = (id: string, k: string, from: unknown, to: unknown) => { if (!same(from, to)) out.push({ id, key: k, ...from !== undefined && { from }, ...to !== undefined && { to } }); };
   for (let one = open.shift(); one; one = open.shift()) {
     const [next, prior] = one;
     const [a, b] = [old.get(prior)!, now.get(next)!];
     if ('object' in a.type && 'object' in b.type) {
       const [x, y] = [a.type.object, b.type.object], fields = Map.groupBy(x.elements, e => key(before.at(e.id)));
-      if (x.elements.length !== y.elements.length || (x.composition?.length ?? 0) !== (y.composition?.length ?? 0) || !same(x.entries, y.entries)) return undefined;
-      const field = new Map<string, string>();
+      if ((x.composition?.length ?? 0) !== (y.composition?.length ?? 0) || !same(x.entries, y.entries)) return undefined;
+      const field = new Map<string, string>(), here = new Set(y.elements.flatMap(e => after.at(e.id)));
+      let last: string | undefined;
       for (const e of y.elements) {
         const all = fields.get(key(after.at(e.id))) ?? [], f: Element | undefined = all.length === 1 ? all[0] : all.find(z => z.id === known.get(e.id));
-        if (!f || field.has(f.id)) return undefined;
-        field.set(e.id, f.id);
+        if (f && [...field.values()].includes(f.id)) return undefined;
+        if (!f) {
+          // Nothing of before is at this place, so it is new.
+          if (all.length) return undefined;
+          const { id: _, type, ...rest } = e;
+          void _;
+          out.push({ id: prior, key: 'field', to: { ...rest, type: whole(now, type, name), after: last } });
+          continue;
+        }
+        field.set(e.id, f.id); last = f.id;
         for (const k of KEYS) differ(f.id, k, f[k], e[k]);
         pair(f.type, e.type);
         const was = whole(old, f.type); differ(f.id, 'type', was, asOwn(old, was, whole(now, e.type, name)));
+      }
+      for (const f of x.elements) if (![...field.values()].includes(f.id)) {
+        // Its place is gone. If it is not, then something else is at it, and nobody knows what.
+        if (before.at(f.id).some(p => here.has(p))) return undefined;
+        fewer = true; out.push({ id: f.id, key: 'gone', from: { ...f, id: undefined, type: whole(old, f.type) } });
       }
       const rules = JSON.stringify(y.composition ?? []).replace(/"((?:[^"\\]|\\.)*)"/g, (t, s: string) => JSON.stringify(field.get(s) ?? s) || t);
       if (!same(x.composition ?? [], JSON.parse(rules))) return undefined;
@@ -92,13 +108,14 @@ export function became(before: { all: Definition[]; at: (id: string) => string[]
     for (const k of new Set([...a.constraints ?? [], ...b.constraints ?? []].map(c => c.kind))) differ(prior, `limit ${k}`, a.constraints?.find(c => c.kind === k)?.value, b.constraints?.find(c => c.kind === k)?.value);
     differ(prior, 'type', whole(old, a.type), whole(now, b.type, name));
   }
-  return lost || before.all.some(d => 'object' in d.type && !met.has(d.id)) ? undefined : out;
+  // Without a field, its object can be nowhere any more.
+  return lost || !fewer && before.all.some(d => 'object' in d.type && !met.has(d.id)) ? undefined : out;
 }
 
 /** The same with other IDs. */
 export const renamed = (all: Brought[], at: (id: string) => string): Brought[] => {
   const go = (x: unknown): unknown => Array.isArray(x) ? x.map(go) : typeof x === 'object' && x !== null ? Object.fromEntries(Object.entries(x).map(([k, v]) => [k, k === 'ref' && typeof v === 'string' ? at(v) : go(v)])) : x;
-  return all.map(b => ({ ...b, id: at(b.id), ...b.key === 'type' && { from: go(b.from), to: go(b.to) } }));
+  return all.map(b => ({ ...b, id: at(b.id), ...b.key === 'type' && { from: go(b.from), to: go(b.to) }, ...b.key === 'field' && { to: (({ after, ...f }: { after?: string }) => ({ ...go(f) as object, after: after && at(after) }))(b.to as { after?: string }) }, ...b.key === 'gone' && { from: go(b.from) } }));
 };
 
 /** UDM with what an edit of the original brings. Nothing if somebody has changed the same thing in another way. */
@@ -121,6 +138,21 @@ export function brought(definitions: Definition[], all: Brought[]): Definition[]
     if (key === 'definition') { if (!d) { if (taken.has(id)) return undefined; out.push(structuredClone(to as Definition)); taken.add(id); } else if (!same(d, to)) return undefined; continue; }
     const e = d ? undefined : out.flatMap(x => 'object' in x.type ? x.type.object.elements : []).find(x => x.id === id), thing = (d ?? e) as unknown as Record<string, unknown> | undefined;
     if (!thing) return undefined;
+    if (key === 'field') {
+      if (!d || !('object' in d.type)) return undefined;
+      const { after, type, ...f } = to as Omit<Element, 'type'> & { type: Whole; after?: string }, { elements } = d.type.object, there = elements.find(x => x.role === f.role && x.name === f.name);
+      if (there) { const { id: _, sensitive: __, type: t, ...own } = there; void [_, __]; if (!same({ ...own, type: whole(byId(), t) }, { ...f, type })) return undefined; continue; }
+      const id = fresh(`${d.id.replace(/^def_/, 'el_')}_${f.name.replace(/[^A-Za-z0-9_-]/g, '_')}`);
+      elements.splice(after === undefined ? 0 : elements.findIndex(x => x.id === after) + 1, 0, { ...f, id, type: build(type, undefined, id) });
+      continue;
+    }
+    if (key === 'gone') {
+      const o = out.map(x => 'object' in x.type ? x.type.object : undefined).find(o => o?.elements.some(x => x.id === id)), there = o?.elements.find(x => x.id === id);
+      if (!o || !there) continue;
+      if (!same({ ...there, id: undefined, sensitive: undefined, type: whole(byId(), there.type) }, { ...from as object, sensitive: undefined })) return undefined;
+      o.elements = o.elements.filter(x => x !== there);
+      continue;
+    }
     if (d && key.startsWith('limit ')) {
       const kind = key.slice(6), own = d.constraints ?? [], one = own.find(c => c.kind === kind);
       if (same(one?.value, to)) continue;

@@ -1,7 +1,7 @@
 import type { Definition, UdmDocument } from '../formats';
 import type { FormatId } from './adapter';
 import { changesSince, elementsOf, importedState, type Companion, type Decision } from './companion';
-import { around, mediaOf, mirrored, placeIn, resolved, stateOf as stateNow, undone, validDecisions, withBrought, type Step } from './decide';
+import { around, before, mediaOf, mirrored, placeIn, resolved, stateOf as stateNow, undone, validDecisions, withBrought, type Step } from './decide';
 import type { Brought } from './follow';
 import { shapeOf } from './jsonReach';
 import { jsonResult } from './jsonResult';
@@ -59,7 +59,8 @@ async function own(request: UpdateRequest): Promise<UpdateAnswer> {
   for (const row of refused().filter(r => !request.scope || r.id === request.scope.id)) {
     if (late()) { answer.unfinished = true; break; }
     if (!changed.has(row.id)) continue;
-    const options: Option[] = [], rest = new Set([...all].filter(id => id !== row.id && changed.has(id))), without = (ids: Set<string>) => ids.size ? undone(doc, companion, ids) : doc;
+    // A definition can only go if nothing uses it any more. So what used it before goes with it, with what was decided about it.
+    const joined = new Set(doc.source?.format === 'xsd' && row.gone ? [...around({ definitions: before(doc, companion) }, [row.id])].filter(id => changed.has(id)) : []), options: Option[] = [], rest = new Set([...all].filter(id => id !== row.id && changed.has(id) && !joined.has(id))), without = (ids: Set<string>) => ids.size ? undone(doc, companion, ids) : doc;
     // What this change refers to can be new itself. Then it stays, because one is nothing without the other.
     let alone = without(rest);
     if (!alone) { for (const r of answer.rows) if (r.text === 'was added' && doc.definitions.some(d => d.id === r.id)) rest.delete(r.id); alone = without(rest); }
@@ -69,7 +70,7 @@ async function own(request: UpdateRequest): Promise<UpdateAnswer> {
       if (!alone || late()) continue;
       // Without knowing everything that changes, nobody could agree to it.
       if (question.shared?.unsure.length) { row.reasons = [...row.reasons, ...doubt(question.shared.unsure)]; continue; }
-      const own = validDecisions(companion, doc).filter(d => d.on === row.id && !rest.has(d.on)), files = first.names ?? [];
+      const own = validDecisions(companion, doc).filter(d => (d.on === row.id || joined.has(d.on)) && !rest.has(d.on)), files = first.names ?? [];
       let failed = '';
       const aboutOf = (way: Way) => `${request.files.findIndex((_, i) => files[i] === way.place.file)}#${way.place.pointer}`;
       /** One answer, tried. It works, or it leads to the next question, or it is nothing. */

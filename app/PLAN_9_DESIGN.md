@@ -1,6 +1,6 @@
 # Phase E: changes in the original of an XSD
 
-**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is complete, see [section 18](#18-what-e3-has-shown). E4 is complete, see [section 19](#19-what-e4-has-shown). E5 and E6 are not started.
+**Status:** approved. E1 is complete, see [section 16](#16-what-e1-has-shown). E2 is complete, see [section 17](#17-what-e2-has-shown). E3 is complete, see [section 18](#18-what-e3-has-shown). E4 is complete, see [section 19](#19-what-e4-has-shown). E5 is complete, see [section 20](#20-what-e5-has-shown). E6 is not started.
 
 Today, an XSD can be imported, and its original can be exported again if nothing was changed. A change in UDM cannot be written into it. Phase E adds this, in the way it works for JSON Schema and OpenAPI.
 
@@ -23,6 +23,7 @@ Today, an XSD can be imported, and its original can be exported again if nothing
 17. [What E2 has shown](#17-what-e2-has-shown)
 18. [What E3 has shown](#18-what-e3-has-shown)
 19. [What E4 has shown](#19-what-e4-has-shown)
+20. [What E5 has shown](#20-what-e5-has-shown)
 
 ## 1. The proposal in short
 
@@ -749,3 +750,91 @@ If a field is there twice, and its two references are in different files, the im
 
 - A new field goes into one file, and its type has to be known there. The rule for references is there already.
 - If E5 should use types of files that are not included yet, it needs a decision: may the application write an `xs:include` or `xs:import`?
+
+## 20. What E5 has shown
+
+**Decision:** the application does not write a new `xs:include`, `xs:import` or prefix. A new field can only use a type that its file can use already.
+
+### What is built
+
+| File in `src/domain/convert` | What it does |
+| --- | --- |
+| `xsdRoom.ts` (new) | Finds the one certain place for a new field, or says why there is none |
+| `xsdUpdate.ts` | Writes new fields and definitions, takes others out, and asks for shared parts |
+| `xsdResult.ts` | Reads the result again: the new part is where it should be, has its type, and the order is the one of UDM |
+| `follow.ts` | Gives a new field to all others that come from the same place of the original, or takes it out there too |
+
+### Where a new field goes
+
+| Where | Rule |
+| --- | --- |
+| `xs:sequence` | After the field that it follows in UDM, and before the next one. The report names both, and the line in the new file |
+| `xs:all` | The same place, but the order has no meaning |
+| A type that extends another one | Only after all fields of the base type |
+| A group that others use too | Behind the group, if there is such a place. Otherwise inside it, and then it is asked |
+| No elements yet | The type gets an `xs:sequence` |
+| An attribute | In the type itself, never in a shared attribute group |
+| A new definition | At the end of the main file, or of a file that all of its users include or import already |
+
+### What is asked
+
+| Change | Why |
+| --- | --- |
+| A field more or less in a shared type, a group or a base type | All others get it too. The list and the questions are the ones of E3 |
+| A definition less | Messages and other files can use its name |
+
+### What is refused
+
+| Case | Why |
+| --- | --- |
+| In a choice, or in a group that can be left out or repeated | UDM does not show it well enough to know the place |
+| Between the fields of a base type | XSD only allows new fields after them |
+| Next to an element that is there several times, or if UDM has another order | The place is not certain |
+| In a type that restricts another one, that is restricted, or that is abstract | Several types would have to change together |
+| In a type that can take the place of an abstract one, if that one is in UDM too | The abstract one would show the field too |
+| The first element of a type, if the base type has text between its elements, or if another type depends on it being empty | XSD does not allow it |
+| It would not be clear if an element belongs to an `xs:any` | XSD does not allow it |
+| A field without the role element or attribute, or a text | XML has no place for it |
+| A new object without a name, if several parts would get it | Each would need a definition of its own |
+| A field that a key needs, or that has a key in it | The key would lose its effect |
+| One of several alternatives is taken out | Choices are only for reading |
+| A definition that is still used | The report names one use with its line |
+| A file is missing | What it uses is not known |
+
+The comment above a removed element stays in the file. The report says so.
+
+### Mistakes that the tests found
+
+| Found by | Mistake |
+| --- | --- |
+| Random schemas | A new field in the middle of a base type was refused without need |
+| Random schemas, `xmllint` | An element that is there twice gave the new field a place that UDM does not say. It is refused now |
+| Real schemas, Java and `xmllint` | A type that extends one with `mixed` got its first element, and the result was no valid XSD. It is refused now |
+| Real schemas | A simple type that nothing used any more stopped the change. It stays in the file and in UDM now |
+| The page | The report did not say the place before the confirmation. It does now |
+
+### The numbers
+
+| Real schemas | |
+| --- | --- |
+| Schemas | 180 (110 of them with several files) |
+| Trial edits, new and removed parts | 2,265 |
+| Written | 1,556, in 152 schemas. 460 of them after confirming |
+| Refused, with a reason | 709 |
+| Valid before, and not valid any more | 0, for Java and for `xmllint` |
+| Edits of E2 to E4, compared with the version before | 2,419, all with the same result |
+
+The time for each run was limited, so the large schemas with several files got only a part of their edits.
+
+| Random schemas | |
+| --- | --- |
+| Written edits | 2,784 |
+| Messages that UDM, Java and `xmllint` were compared on | 91,470 results, all the same |
+| Of these, messages with the new field in a wrong place | 10,510 |
+
+24 faults were put into the code on purpose. The tests noticed 21. One was no real fault. The other two switch off a second check of the result, which only matters if the first part of the code is wrong.
+
+### What it means for E6
+
+- Large schemas are slow: the slowest edit of the real files took about 12 seconds. The goal is 2 seconds for a usual change.
+- New fields next to a choice, and fields in types that take the place of an abstract one, are the refusals that people will meet most.

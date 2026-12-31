@@ -473,7 +473,10 @@ Changes are written into an XSD, in one or several files. The layout, the commen
 - If the original takes any name in a place, messages with the old name can still fit after a new name. The report says so.
 - If a file is missing that could use the place, only descriptions can change.
 - **Several files:** each change goes into the file that says it, and a new name goes into the references and keys of all files. The page names each file that would change before you confirm it. All others stay byte for byte. A file without a namespace that others include counts for each of their namespaces. This is asked, and the page names them. A type can only be used in a file that includes or imports it already.
-- **Not possible yet:** new and removed fields. Choices, the order of elements, restrictions, elements that take the place of others, and namespaces are only for reading.
+- **New fields** go to the place that they have in the schema: the order counts in XML messages. The report says after and before which field it is, and in which line. If the place is not certain, for example in a choice or between the fields of a base type, the change is refused. The role has to be element or attribute.
+- **Removed fields and definitions** are taken out of the file. A comment above stays. A field that a key needs, one of several alternatives, and a definition that something still uses cannot be taken out.
+- New definitions are written at the end of a file that all of their users can use already. No reference to another file is added.
+- **Not possible yet:** choices, the order of elements, restrictions, elements that take the place of others, and namespaces are only for reading.
 
 **What cannot be written into an original JSON Schema**
 
@@ -553,6 +556,6 @@ The application aims at WCAG 2.2 AA. Automatic checks run in both themes; nobody
 - **Mappings:** functions of your own, and tests in words that collect a value from each item of a list. They are shown and kept, but have to be changed in the file. The type of the result of a calculation is not checked.
 - **Schemas:** changing the order of fields, and changing `oneOf` rules or lists of lists.
 - **Integrations:** removing an unused schema or mapping file from the lists of an integration.
-- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), new and removed fields in an original XSD, changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
+- **Import and export:** the cases marked "not built yet" [above](#importing-and-exporting-schemas), changing anything in an OpenAPI file other than its schemas, parameters and headers, exporting the interfaces of an integration as OpenAPI, and an XSD with several namespaces.
 - **Limits that no longer fit:** when a simple type changes, for example from text to number, its limits stay, and the checker does not report them.
 - **Browsers:** tested in Chromium only, not in Firefox or Safari.

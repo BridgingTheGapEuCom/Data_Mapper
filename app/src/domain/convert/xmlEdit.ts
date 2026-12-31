@@ -125,6 +125,16 @@ export class XmlEdit {
     for (let k = 0; k < i; k++) if (this.all.get(`${up}/nodes/${k}`)?.gone) n--;
     return `${around}/nodes/${n}`;
   }
+  /** Where a new element is afterwards, or something inside of it. */
+  placed(node: Fresh): string | undefined {
+    const inside = (f: Fresh, at: string): string | undefined => { if (f === node) return at; for (const [i, c] of (f.nodes ?? []).entries()) { const p = inside(c, `${at}/nodes/${i}`); if (p !== undefined) return p; } return undefined; };
+    for (const [pointer, w] of this.all) for (const [k, { at, node: f }] of w.fresh.entries()) {
+      if (inside(f, '') === undefined) continue;
+      const up = this.moved(pointer), old = this.nodes.get(pointer)!.nodes.filter((c, i) => i < at && !this.all.get(c.pointer)?.gone).length, before = w.fresh.filter((x, i) => x.at < at || (x.at === at && i < k)).length;
+      return up === undefined ? undefined : inside(f, `${up}/nodes/${old + before}`);
+    }
+    return undefined;
+  }
   /** The first place that is not what was collected, or nothing. "root" is the new file, read by itself. */
   different(root: Node): string | undefined {
     const fresh = (f: Fresh, n: Node | undefined, uri: string): boolean => n !== undefined && n.uri === uri && n.local === f.local && same(Object.entries(f.attrs ?? {}), Object.entries(n.attrs)) && n.nodes.length === (f.nodes?.length ?? 0) && (f.nodes ?? []).every((c, i) => fresh(c, n.nodes[i], uri)) && (f.nodes?.length ? true : n.text === (f.text ?? ''));

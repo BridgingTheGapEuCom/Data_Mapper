@@ -178,13 +178,8 @@ class Rules {
     const t = this.p.typeOf(d), v = preset ?? fixed;
     if (v === undefined) return;
     if (this.from(t, { builtIn: 'ID' }) === true) this.say('default', at, 'It is an ID, so it cannot have a default or a fixed value');
-    if (t && 'id' in t && t.what === 'complexType' && !child(t.node, 'simpleContent')) { if (d.what === 'element' && !this.mixed(t)) this.say('default', at, 'It has a default, and its type has no text'); return; }
+    if (t && 'id' in t && t.what === 'complexType' && !child(t.node, 'simpleContent')) { if (d.what === 'element' && !this.p.mixed(t)) this.say('default', at, 'It has a default, and its type has no text'); return; }
     if (this.fits(v, t) === false) this.say('default', at, `The ${preset !== undefined ? 'default' : 'fixed'} value "${v}" does not fit its type`);
-  }
-  private mixed(t: Declaration, depth = 0): boolean {
-    const yes = (n?: Node) => /^\s*(true|1)\s*$/.test(n?.attrs.mixed ?? ''), by = this.p.derivation(t.node), [u] = by ? this.p.used(by, t.source) : [];
-    // A restriction says it again, an extension takes it over.
-    return yes(t.node) || yes(child(t.node, 'complexContent')) || (by !== undefined && isXs(by, 'extension') && ((depth < 100 && u?.to?.what === 'complexType' && this.mixed(u.to, depth + 1)) || u?.name?.local === 'anyType'));
   }
 
   // ---- what is in a type ----
@@ -309,7 +304,7 @@ class Rules {
       const { to } = u, complex = to?.what === 'complexType', builtIn = u.state === 'built-in' ? u.name!.local : undefined, say = (text: string) => this.say('wrong-kind', u, `"${u.written}" ${text}`);
       if (!to && builtIn === undefined) continue;
       if (u.how === 'item' || u.how === 'member' || (u.how === 'type' && isXs(u.node, 'attribute')) || (u.how === 'restricts' && u.from.what === 'simpleType')) { if (complex || builtIn === 'anyType') say('is not a simple type'); } else if (u.how === 'extends' || u.how === 'restricts') {
-        const simple = Boolean(child(u.from.node, 'simpleContent')), text = complex && (this.hasText(to) || (u.how === 'restricts' && child(u.node, 'simpleType') && this.mixed(to)));
+        const simple = Boolean(child(u.from.node, 'simpleContent')), text = complex && (this.hasText(to) || (u.how === 'restricts' && child(u.node, 'simpleType') && this.p.mixed(to)));
         if (simple && (complex ? !text : u.how === 'restricts' || builtIn === 'anyType')) say('has no text that this could start from'); else if (!simple && (complex ? this.hasText(to) : builtIn !== 'anyType')) say('has only a text');
       }
     }

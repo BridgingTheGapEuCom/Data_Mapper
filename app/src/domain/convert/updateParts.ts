@@ -57,7 +57,7 @@ export interface UpdateAnswer {
   /** It is not known whether what is not refused can be written. */ unchecked?: boolean;
 }
 /** A declaration in a file that is written again. "ids" are the fields and definitions that wanted it. */
-export interface Changed { name: string; line?: number; how: 'change' | 'name' | 'reference' | 'new'; ids: string[] }
+export interface Changed { name: string; line?: number; how: 'change' | 'name' | 'reference' | 'new' | 'gone'; ids: string[] }
 export interface Outcome extends UpdateAnswer { reasons: Map<string, Reason[]>; /** What the new original says for others too, and UDM does not say yet. */ brings?: Brought[] }
 
 export const DEFECT = 'The result was checked, and it is not what it should be. So it is not given out, and the original stays as it is. This is a defect of the application';

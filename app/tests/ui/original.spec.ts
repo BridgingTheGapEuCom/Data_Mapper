@@ -773,3 +773,64 @@ test('an XSD: a shared limit that a key compares needs both confirmations, and a
   await expect(save(page)).toBeEnabled();
   expect((await saved(page)).bytes.toString()).toBe(PARTS.replace('value="9"', 'value="5"').replace('<xs:element ref="s:note"/>', '<xs:element name="remark" type="xs:string"/>'));
 });
+
+const ORDERED = `<?xml version="1.0" encoding="UTF-8"?>
+<xs:schema xmlns:xs="http://www.w3.org/2001/XMLSchema">
+  <xs:element name="ship">
+    <xs:complexType>
+      <xs:sequence>
+        <xs:element name="nr" type="xs:string"/>
+        <xs:element name="from" type="Place"/>
+        <xs:element name="to" type="Place"/>
+        <!-- Only for the port -->
+        <xs:element name="dock" type="xs:string"/>
+      </xs:sequence>
+    </xs:complexType>
+  </xs:element>
+  <xs:complexType name="Place">
+    <xs:sequence>
+      <xs:element name="town" type="xs:string"/>
+      <xs:element name="land" type="xs:string"/>
+    </xs:sequence>
+  </xs:complexType>
+</xs:schema>
+`;
+test('an XSD: a new field gets its place in the order, one is taken out, and a shared type asks first, with the keyboard', async ({ page }) => {
+  await simple(page, { name: 'ship.xsd', mimeType: 'application/xml', buffer: Buffer.from(ORDERED) });
+  const add = async (after: RegExp, name: string) => { await form(page).getByRole('treeitem', { name: after }).first().press('Enter'); await form(page).getByRole('button', { name: 'Add field' }).press('Enter'); await page.keyboard.type(name); await page.keyboard.press('Enter'); await expect(form(page).getByRole('treeitem', { name: new RegExp(`^${name}\\b`) }).first()).toBeVisible(); };
+  await form(page).getByRole('treeitem', { name: /^ship\b/ }).last().press('ArrowRight');
+  await add(/^nr\b/, 'line');
+  await form(page).getByRole('treeitem', { name: /^dock\b/ }).first().press('Enter');
+  await form(page).getByRole('button', { name: 'Remove this field' }).press('Enter');
+  await expect(form(page).getByRole('treeitem', { name: /^dock\b/ })).toHaveCount(0);
+  await about(page);
+  await page.getByRole('button', { name: 'Export this schema' }).press('Enter');
+  const report = form(page).getByRole('region', { name: 'Report' }), changed = page.getByRole('region', { name: 'What changed' }), would = report.getByRole('region', { name: 'What this means: change for all uses' });
+  await expect(report).toContainText('2 changes since the import · 2 updated');
+  await expect(report).toContainText('It is new in element "ship", after "nr" and before "from". In messages, it has to be in this place');
+  await expect(report).toContainText('It is in line 7 of the new ship.xsd');
+  await expect(report).toContainText('Messages with "dock" do not fit any more');
+  await expect(report).toContainText('The comment above it stays in the file');
+  await expect(changed).toContainText('<xs:element name="line" type="xs:string" minOccurs="0"/>');
+  await expect(report.getByRole('list', { name: 'Places in ship.xsd' }).getByRole('listitem')).toContainText([/new, next to line 6/, /taken out, line 10/]);
+  for (const colorScheme of ['light', 'dark'] as const) { await page.emulateMedia({ colorScheme }); expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]); }
+  if (process.env.SHOT) { await page.setViewportSize({ width: 1500, height: 1100 }); await page.screenshot({ path: `${process.env.SHOT}-1.png` }); }
+  const first = ORDERED.replace('name="nr" type="xs:string"/>\n', 'name="nr" type="xs:string"/>\n        <xs:element name="line" type="xs:string" minOccurs="0"/>\n').replace('        <xs:element name="dock" type="xs:string"/>\n', '');
+  expect((await saved(page)).bytes.toString()).toBe(first);
+  // The type of a place is used twice, so both get the new field.
+  await page.getByRole('tab', { name: /^ship/ }).first().click();
+  await form(page).getByRole('treeitem', { name: /^from\b/ }).first().press('ArrowRight');
+  await add(/^town\b/, 'code');
+  await page.getByRole('tab', { name: /^Export/ }).click();
+  await expect(report).toContainText('3 changes since the import · 1 to confirm · 2 no problem');
+  await expect(save(page)).toBeDisabled();
+  await report.getByRole('button', { name: 'Look at what it affects and confirm…' }).press('Enter');
+  await expect(would).toContainText('"Place"');
+  await expect(report).toContainText('It is new in type "Place", after "town" and before "land". In messages, it has to be in this place');
+  if (process.env.SHOT) await would.screenshot({ path: `${process.env.SHOT}-2.png` });
+  expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+  for (const box of await would.getByRole('checkbox').all()) await box.press('Space');
+  await would.getByRole('button', { name: 'Apply' }).press('Enter');
+  await expect(save(page)).toBeEnabled();
+  expect((await saved(page)).bytes.toString()).toBe(first.replace('name="town" type="xs:string"/>\n', 'name="town" type="xs:string"/>\n      <xs:element name="code" type="xs:string" minOccurs="0"/>\n'));
+});

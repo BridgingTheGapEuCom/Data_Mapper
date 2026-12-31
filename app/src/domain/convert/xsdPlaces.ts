@@ -235,6 +235,12 @@ export class XsdPlaces {
     try { const n = this.schema.name(name, by, d.source), found = this.find('restricts', n); return found.state === 'built-in' ? n.local : found.to && this.endOf(found.to, depth + 1); } catch (e) { if (!(e instanceof Blocked)) throw e; return undefined; }
   }
   derivation(n: Node): Node | undefined { const c = child(n, 'simpleContent', 'complexContent'); return c && child(c, 'extension', 'restriction'); }
+  /** It can have text between its elements. */
+  mixed(t: Declaration, depth = 0): boolean {
+    const yes = (n?: Node) => /^\s*(true|1)\s*$/.test(n?.attrs.mixed ?? ''), by = this.derivation(t.node), [u] = by ? this.used(by, t.source) : [];
+    // A restriction says it again, an extension takes it over.
+    return yes(t.node) || yes(child(t.node, 'complexContent')) || (by !== undefined && isXs(by, 'extension') && ((depth < 100 && u?.to?.what === 'complexType' && this.mixed(u.to, depth + 1)) || u?.name?.local === 'anyType'));
+  }
   /** All types that are made from this one. */
   derived(d: Declaration): Declaration[] {
     const all = new Set<Declaration>(), open = [d];

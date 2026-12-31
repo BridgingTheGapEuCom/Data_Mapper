@@ -74,7 +74,7 @@ export const others = (o: object) => Object.fromEntries(Object.entries(o).filter
 export function compareVersions(old: Definition[], next: Definition[], same: Record<string, string> = {}): Comparison {
   const a = new Side(old), b = new Side(next), ids = new Map<string, string>(), found = new Map<string, string>(), open: [Definition, Definition][] = [], decided = new Set<string>();
   const nameOf = (s: Side, d: Definition) => (s === b && ids.has(d.id) ? a.definitions.get(ids.get(d.id)!)!.name : undefined) ?? d.name!;
-  const fieldName = (s: Side, id: string) => elementName((s === b && ids.has(id) ? a.fields.get(ids.get(id)!) : undefined)?.element ?? s.fields.get(id)!.element);
+  const fieldName = (s: Side, id: string) => { const e = (s === b && ids.has(id) ? a.fields.get(ids.get(id)!) : undefined)?.element ?? s.fields.get(id)?.element; return e ? elementName(e) : 'a field that is not there'; };
   /** Connects two things, if none of them has a connection already. */
   function link(from: string, to: string) {
     if (found.has(from) || ids.has(to)) return false;

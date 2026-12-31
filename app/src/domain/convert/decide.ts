@@ -51,7 +51,7 @@ function tidy(all: Definition[]): Definition[] | undefined {
   return all.filter(d => used.has(d.id));
 }
 /** The import, with the IDs that its things have now. */
-function before(doc: UdmDocument, c: Companion): Definition[] {
+export function before(doc: UdmDocument, c: Companion): Definition[] {
   const was = importedState(c, elementsOf(doc.definitions), doc.definitions), there = new Set(idsOf(doc.definitions));
   const { ids } = compareVersions(was, doc.definitions, Object.fromEntries(idsOf(was).filter(id => there.has(id)).map(id => [id, id]))), now = new Map([...ids].map(([n, o]) => [o, n]));
   return withIds(was, id => now.get(id) ?? id);

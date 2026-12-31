@@ -115,8 +115,6 @@ const REFUSED: Record<string, [of: string, change: Change, reason: string]> = {
   'several languages': [r(seq('<xs:element name="a" type="xs:string"><xs:annotation><xs:documentation xml:lang="en">One</xs:documentation><xs:documentation xml:lang="de">Eins</xs:documentation></xs:annotation></xs:element>')), u => { u.field('r/a').description = 'Two'; }, 'The original has descriptions in several languages'],
   'a description with elements': [r(seq('<xs:element name="a" type="xs:string"><xs:annotation><xs:documentation>One <b>two</b></xs:documentation></xs:annotation></xs:element>')), u => { u.field('r/a').description = 'Two'; }, 'The description in the original contains elements or comments'],
   'the description of a global element, away': [r(seq('<xs:element ref="g"/>'), '<xs:element name="g" type="xs:string"><xs:annotation><xs:documentation>G</xs:documentation></xs:annotation></xs:element>'), u => { delete u.field('r/g').description; }, 'The description belongs to the global'],
-  'a new field': [r(seq(el('a'))), u => u.add('r', 'b', { builtin: 'string' }), 'A new field cannot be written into the original yet'],
-  'a field less': [r(seq(el('a'), el('b'))), u => u.drop('r/b'), 'A field cannot be taken out of the original yet'],
   'examples': [r(seq(el('a'))), u => { u.field('r/a').examples = ['x']; }, 'XSD has no place for examples'],
   'deprecated': [r(seq(el('a'))), u => { u.field('r/a').deprecated = true; }, 'XSD cannot say that something is deprecated'],
   'no entry twice': [r(seq(el('a', 'xs:string', 'maxOccurs="9"'))), u => u.limit('r/a', 'uniqueItems', true), 'XSD cannot say here that no entry is there twice'],
