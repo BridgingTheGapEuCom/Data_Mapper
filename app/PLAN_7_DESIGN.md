@@ -137,6 +137,53 @@ Two results are not what the [first design](./PLAN_5_DESIGN.md#phase-c-the-desig
 | How many of these edits would be allowed | The same edits, with the limits [above](#additionalproperties): one place, no combination, no dynamic entries, not shared |
 | How many would pass the checks of the export | A trial of the allowed ones |
 
+### What the count has shown
+
+Counted on 1 January 2027, with what was on this computer: 262 public JSON Schemas of 38 packages and projects, in 440 steps from one version to the next. Nothing was downloaded. Some steps overlap, so an edit can be counted twice.
+
+| Edit | Times | Steps with it | Packages |
+| --- | --- | --- | --- |
+| Description | 1,797 | 157 | 24 |
+| A field is added | 1,635 | 230 | 26 |
+| Type | 652 | 71 | 15 |
+| A field is removed | 527 | 69 | 19 |
+| Default | 270 | 61 | 10 |
+| List of values | 231 | 74 | 13 |
+| **Other fields: allowed or not allowed** | **11** | **6** | **4** |
+
+| Question | Answer |
+| --- | --- |
+| How often is the rule changed? | 9 different changes, although 3,018 of the 5,574 compared objects were closed. 6 open an object, 3 close one |
+| How many would be allowed? | 3 of the 9. The others are shared, or have a combination beside them |
+| How many would pass the export? | Not fully known, because the feature is not built. For all 3, the import gives the same UDM before and after |
+| Can the count be trusted? | 159 changes were made on purpose, and it found all of them. An object that was moved or renamed is not matched. Most schemas are settings of programs, not messages between systems |
+
+**The rule matters when an object is new.** 709 new objects with fields were found. In schemas where most objects are closed, 574 of 624 new ones are closed too. Most of them come from 3 packages.
+
+Until now, *Updated original* wrote each new object open, also if all others were closed, and did not say so.
+
+**Decided:** the choice for objects that are there is not built. Instead, a new object is closed if the object around it is closed, and the export says so. This needs no new version of the file with the links.
+
+### New objects, as it is built
+
+It holds for JSON Schema and OpenAPI.
+
+| Case | What is written |
+| --- | --- |
+| The object around it has `additionalProperties: false` or `unevaluatedProperties: false` | The new object gets `additionalProperties: false`, and the report says so |
+| The object around it allows other fields | Nothing, as before |
+| Names with a pattern, such as `x-…`, are allowed beside it | It counts as closed. The pattern is not copied |
+| New objects inside of new ones, in lists, or in place of another type | The same rule |
+| A new definition | Closed only if all objects that use it are closed. Otherwise it stays open, and the report does not mention it |
+| The new object has dynamic entries | They are the rule for other fields, as before |
+
+Objects that are in the original already are never changed by this.
+
+| Check | Result |
+| --- | --- |
+| New objects at 733 places in 203 real schemas | 597 written, 252 of them closed. The others were refused or had to be confirmed, for the same reasons as before |
+| Compared with the version before | The only difference is the new rule, and only where the object around is closed |
+
 ### The recommendations that were made for part 2
 
 | | Question | Recommendation |

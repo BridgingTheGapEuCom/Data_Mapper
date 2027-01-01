@@ -402,6 +402,7 @@ The application understands more of a JSON Schema or OpenAPI file, or of an XSD,
 
 **Updated original with changes** (JSON Schema, as JSON or YAML):
 
+- **A new object** allows no other fields if the object around it allows none in the original (`additionalProperties: false`). The report says so. Objects that are there already stay as they are.
 - Only the places that you changed are different. Everything else stays letter for letter: other keywords, spaces, references, and in YAML also comments and anchors. **Show** has "Only what changed" and each file.
 - **Updated** lists what was written. Below it are things to look at, such as an `x-` keyword that still contains an old name.
 - **Conflict** means that a rule of the original stands against the change, such as `multipleOf` 0.05 for a text. **Not possible** means that the change cannot be written. Both say why, and in which line.
