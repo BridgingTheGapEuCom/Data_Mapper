@@ -14,7 +14,7 @@ export interface OriginalFact {
   /** The fields and definitions of the schema that it is about. */ on: string[];
   /** Everything that this place of the original describes, with "on". */ shared: string[];
   /** The original says it and UDM does not, or UDM says something similar. */ state: 'only' | 'simpler';
-  effect: Effect; title: string; text: string;
+  effect: Effect; title: string; text: string; /** The rule of the report. */ code: string;
   /** Only what is a rule itself, such as a number. Values that can be data are never here. */ value?: string;
   /** The property in the original, as it is written. */ key?: string;
   /** It is about each entry of a list, not about the list. */ entries?: true;
@@ -53,10 +53,10 @@ const CODES: Record<string, string> = {
   order: 'Order', namespaces: 'Namespaces', identity: 'Unique values', derivation: 'Types that can take its place', derived: 'Types that can take its place', abstract: 'Types that can take its place', substitution: 'Elements that can take its place', alternative: 'Depends on an attribute', any: 'Other elements', 'any-attribute': 'Other attributes', mixed: 'Text between elements', union: 'Several types', 'list-in-text': 'A list in one text', choice: 'One of several', 'choice-inside': 'One of several', 'choice-and-field': 'One of several', 'several-times': 'Several times', 'same-field': 'Two with the same name', fixed: 'Always the same value', 'built-in': 'Type', 'no-whiteSpace': 'Spaces', version: 'Version of the format', languages: 'Languages', 'empty-default': 'Default', default: 'Default', 'type-default': 'Default', closed: 'No other fields',
   'only-empty': 'No other fields', repeats: 'Elements that repeat together', style: 'How a value is written', 'same-draft': 'Version of the format', content: 'Kind of content', 'other-content': 'More kinds of content', cookie: 'Cookie', 'optional-body': 'The request can be empty', 'ignored-header': 'Header', 'not-offered': 'About the operation or the service',
 };
-/** Texts of the report that have a value in them. A value can be data, and here it is not needed. */
+/** Texts of the report that have a value in them, which can be data and is not needed here, or that speak of "this file". */
 const WITHOUT_VALUE: Record<string, string> = {
   default: 'The default of the original does not fit the type here, or is no simple value. UDM does not keep it.', fixed: 'It always has the same value in the original. UDM only says a part of this.', number: 'A number in the original is too long for an exact number here.',
-  impossible: 'One of the alternatives can never fit here.',
+  impossible: 'One of the alternatives can never fit here.', order: 'The elements have to be in a certain order. UDM does not say in which one.',
 };
 /** What XSD says about other types and elements that can take the place of these. */
 const XSD_RULES = new Set(['finalDefault', 'blockDefault']);
@@ -110,7 +110,7 @@ export async function originalFacts(request: UpdateRequest): Promise<OriginalFac
     const together = shared.get(place) ?? new Set<string>();
     shared.set(place, together); on.forEach(x => together.add(x));
     if (there) { there.on = [...new Set([...there.on, ...on])]; continue; }
-    all.set(id, { on, shared: [place], state: n.outcome === 'approximated' ? 'simpler' : 'only', ...words, ...v !== undefined && { value: v }, ...key !== undefined && { key: key.replace(/^\{[^}]*\}/, '') }, ...json && ENTRIES.test(part) && { entries: true as const }, ...json && REUSABLE.test(part) && { reusable: true as const }, file, pointer: at, line: file < 0 ? undefined : placed[file]?.parsed.line(at) });
+    all.set(id, { on, shared: [place], state: n.outcome === 'approximated' ? 'simpler' : 'only', ...words, code: n.code, ...v !== undefined && { value: v }, ...key !== undefined && { key: key.replace(/^\{[^}]*\}/, '') }, ...json && ENTRIES.test(part) && { entries: true as const }, ...json && REUSABLE.test(part) && { reusable: true as const }, file, pointer: at, line: file < 0 ? undefined : placed[file]?.parsed.line(at) });
   }
   // A condition is one thing, although it is written as three.
   const has = (f: OriginalFact, k: string) => { const to = f.pointer.replace(/[^/]*$/, k); return [...all.values()].some(o => o.key === k && o.pointer === to && o.file === f.file); };

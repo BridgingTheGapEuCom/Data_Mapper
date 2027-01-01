@@ -494,6 +494,8 @@ Changes are written into an XSD, in one or several files. The layout, the commen
 - For XSD, the start becomes an element, and so does every object that no other definition uses. The others become types. **Namespace** is for all elements.
 - Every XSD with fields needs the one confirmation: XSD needs an order of the elements and forbids other fields, and UDM says nothing about either.
 - XSD always checks dates and times. In JSON Schema, `format` can be only a remark. So dates from a JSON Schema need the confirmation too.
+- The last group of the report, **Not in this file, because UDM does not have it**, lists what only the original says, rules first. Each line leads to the field and to the original. It does not have to be confirmed.
+- If the original is missing or not connected, this group says that it is not known.
 
 ### OpenAPI and interfaces
 

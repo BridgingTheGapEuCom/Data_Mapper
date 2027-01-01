@@ -1,6 +1,6 @@
 # Newer versions, and what another format leaves out
 
-**Phase F of the source-preserving work. Status: approved, with all recommendations.** F1 and F2 are complete, see sections [10](#10-what-f1-has) and [11](#11-what-f2-has). F3 and F4 are not started. The numbers in section 3 come from a trial before anything was built.
+**Phase F of the source-preserving work. Status: approved, with all recommendations.** F1 to F3 are complete, see sections [10](#10-what-f1-has), [11](#11-what-f2-has) and [12](#12-what-f3-has). F4 is not started. The numbers in section 3 come from a trial before anything was built.
 
 The rules for a newer version are approved already, see [the table in PLAN_5_DESIGN.md](./PLAN_5_DESIGN.md#a-newer-version) and decision 6 there. This document says how to build them, and what is still open.
 
@@ -17,6 +17,7 @@ The rules for a newer version are approved already, see [the table in PLAN_5_DES
 9. [Not part of it](#9-not-part-of-it)
 10. [What F1 has](#10-what-f1-has)
 11. [What F2 has](#11-what-f2-has)
+12. [What F3 has](#12-what-f3-has)
 
 ## 1. The problem
 
@@ -211,3 +212,24 @@ There are more questions than in the first trial, because a field that you remov
 The browser tests do the whole way: change, save, newer file, answers with the keyboard, import, undo, save, open again, and export into the new file. They also check JSON Schema, OpenAPI and XSD, and accessibility in both themes.
 
 **A mistake in the browser tests was found and corrected.** A server from an earlier run was still there, so the browser tests from 31 December, 08:16 to F1 had tested an older build. Now they do not start if there is such a server. All of them were run again with the current build.
+
+## 12. What F3 has
+
+The report of **Export → Another format** has a last group, **Not in this file, because UDM does not have it**. It is built in `src/domain/convert/notInFile.ts` from the same facts as **Only in the original** in *Properties*. No format has changed.
+
+- **Rules come first**, then what may be a rule, and remarks last. The same rule in several places is one line that opens.
+- Each line leads to the field, and to the line in the original.
+- **Nothing has to be confirmed** for it.
+- **Only what is in the file counts.** If the export starts with one definition, the rest is only counted in a sentence.
+- It is also there if the format is the one of the original, but made new from UDM. *Updated original* does not have the group, because that file has everything.
+
+| Case | What the group says |
+| --- | --- |
+| An original is missing or was changed, or the schema is not connected | "Not known", with the reason, and the button **Connect with the original**. The file can still be saved |
+| Nothing was found | It says so |
+| The schema was made by hand | There is no such group |
+| The original was read in an older way | It says so, and offers *Read the original again* |
+
+**Two facts are left out, because the new file does have them:** "no other fields" in an XSD, which never allows others, and the namespace, if the same one was given for the new XSD.
+
+The domain tests have all nine combinations of an original and a new file in JSON Schema, OpenAPI and XSD. The browser tests do the same, and also check a missing original, missing links, the keyboard and both themes.

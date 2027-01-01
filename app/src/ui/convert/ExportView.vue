@@ -23,7 +23,8 @@ import ChangedFiles from './ChangedFiles.vue';
 import ChangeForAll from './ChangeForAll.vue';
 import ConversionReport from './ConversionReport.vue';
 import DecisionList from './DecisionList.vue';
-import { changesText, neighbours, othersState, relative, useOriginal } from './original';
+import NotInFile from './NotInFile.vue';
+import { changesText, neighbours, othersState, relative, useOnlyOriginal, useOriginal } from './original';
 import type { Job } from '../../platform/convert';
 import type { Beside } from '../../domain/convert/together';
 import { useWork } from './work';
@@ -54,6 +55,8 @@ watch([() => session.project.value?.files.get(doc.path)?.text, format, start, na
 
 const LINES = 5000, text = computed(() => answer.value?.result);
 const shown = computed(() => { const all = text.value?.split('\n') ?? []; return { text: all.length > LINES ? all.slice(0, LINES).join('\n') : text.value, more: Math.max(0, all.length - LINES) }; });
+// What the original says and a new file cannot, because UDM does not have it.
+const source = useOriginal(session, () => !updating.value && !away.value && originals.value.length ? doc.path : undefined), said = useOnlyOriginal(session, doc.path, source);
 // ---- the original ----
 const link = useOriginal(session, () => updating.value && !away.value ? doc.path : undefined), shownFile = ref(0);
 /** The files with their places relative to each other, so that the references between them work. */
@@ -229,8 +232,10 @@ function save() {
         <p v-else class="muted none">There is no result to show</p>
         <p v-if="shown.more" class="muted more">{{ shown.more.toLocaleString('en') }} more lines are not shown. The saved file is complete.</p>
       </div>
-      <p v-if="originals.length" class="muted from">This report compares the file with UDM, not with the original. <button class="link" @click="session.openDoc('compare', doc.path)">Compare with the original</button> shows what the import changed or lost.</p>
-      <ConversionReport v-model:seen="seen" :conversion="answer" :linked="n => Boolean(n.udm)" @go="session.openDefinition(doc.path, $event.udm!.element ?? $event.udm!.definition)" />
+      <p v-if="originals.length" class="muted from">This report compares the file with UDM. What only the original says is at its end. <button class="link" @click="session.openDoc('compare', doc.path)">Compare with the original</button> shows what the import changed or lost.</p>
+      <ConversionReport v-model:seen="seen" :conversion="answer" :linked="n => Boolean(n.udm)" @go="session.openDefinition(doc.path, $event.udm!.element ?? $event.udm!.definition)">
+        <NotInFile v-if="originals.length && schema && text !== undefined" :doc="schema.doc" :origin="source" :said :format :start="start || undefined" :namespace @go="session.openDefinition(doc.path, $event)" @original="session.showLine" @connect="session.openDoc('connect', doc.path)" @again="session.openDoc('again', doc.path)" />
+      </ConversionReport>
       <div class="foot">
         <button class="bordered" :disabled="Boolean(reason)" :aria-describedby="reason ? 'export-reason' : undefined" @click="save">Save a copy</button>
         <span v-if="reason" id="export-reason" class="muted">{{ reason }}</span><span v-else class="muted">{{ target }}. The project does not change.</span>

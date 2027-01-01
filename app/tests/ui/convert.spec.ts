@@ -194,7 +194,7 @@ test('an imported XSD is exported as XSD and as OpenAPI, with the keyboard, and 
   await expect(page.getByRole('radio', { name: 'Updated original: XSD, 3 files' })).toBeFocused();
   await page.keyboard.press('ArrowDown');
   await format.selectOption('XSD, made new from UDM');
-  await expect(page.getByLabel('Namespace')).toHaveValue('http://shop.example.test/orders');
+  await expect(page.getByLabel('Namespace', { exact: true })).toHaveValue('http://shop.example.test/orders');
   await page.getByLabel('Start with').selectOption({ label: 'Order' });
   await expect(text).toContainText('targetNamespace="http://shop.example.test/orders"');
   await expect(text).toContainText('<xs:element name="Order"');
@@ -203,17 +203,17 @@ test('an imported XSD is exported as XSD and as OpenAPI, with the keyboard, and 
   await seen(page).press('Space');
   await expect(save).toBeEnabled();
   // Another namespace is not another difference, so the confirmation stays. A wrong one is refused.
-  await page.getByLabel('Namespace').fill('urn:a b');
+  await page.getByLabel('Namespace', { exact: true }).fill('urn:a b');
   await expect(page.getByRole('region', { name: 'Report' })).toContainText('without spaces');
   await expect(save).toBeDisabled();
-  await page.getByLabel('Namespace').fill('urn:other');
+  await page.getByLabel('Namespace', { exact: true }).fill('urn:other');
   await expect(text).toContainText('xmlns:tns="urn:other"');
   await seen(page).check();
   let download = page.waitForEvent('download');
   await save.press('Enter');
   expect((await download).suggestedFilename()).toBe('orders-0.1.generated.xsd');
   await format.selectOption('OpenAPI');
-  await expect(page.getByLabel('Namespace')).toHaveCount(0);
+  await expect(page.getByLabel('Namespace', { exact: true })).toHaveCount(0);
   await expect(text).toContainText('"openapi": "3.1.0"');
   await expect(page.getByText('It describes no interface.', { exact: false }).first()).toBeVisible();
   await page.getByLabel('Written as').selectOption('YAML');

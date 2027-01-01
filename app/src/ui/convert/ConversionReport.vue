@@ -41,6 +41,7 @@ const where = (n: Note) => n.external?.file !== undefined ? [n.external.file, ..
         </li>
       </ul>
     </details>
+    <slot />
     <label v-if="!fixed && !known && heavy.length && !groups.some(g => g.outcome === 'blocking')" :for="id" class="seen"><input :id="id" v-model="seen" type="checkbox" /> I have seen the {{ heavy.length === 1 ? 'difference that changes' : `${heavy.length.toLocaleString('en')} differences that change` }} the meaning</label>
   </section>
 </template>
