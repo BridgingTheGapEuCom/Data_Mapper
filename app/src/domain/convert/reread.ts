@@ -383,15 +383,23 @@ class Merge {
     for (const d of this.next) if (this.o.has(d.id)) this.rules(d);
     return this.tidy();
   }
+  /** A simple type had a definition only for its limits. Without them, the new file has the type itself. */
+  private unwrap() {
+    const plain = new Map(this.out.flatMap(d => !d.name && 'builtin' in d.type && !this.n.has(d.id) && Object.keys(d).every(k => k === 'id' || k === 'type') && Object.keys(this.b.get(d.id) ?? {}).length > 2 ? [[d.id, d.type] as const] : []));
+    const now = (t: Type): Type => 'ref' in t ? structuredClone(plain.get(t.ref.definition)) ?? t : 'array' in t ? { array: { ...t.array, items: now(t.array.items) } } : t;
+    if (plain.size) for (const d of this.out) { d.type = now(d.type); for (const e of allParts(d.type)) if (e.type) e.type = now(e.type); }
+  }
   /** Without what nothing leads to any more. What nothing led to before stays. */
   private tidy() {
     const reached = (all: Definition[]) => { const by = byId(all), seen = new Set<string>(), open = all.filter(d => d.name).map(d => d.id); for (let id = open.pop(); id !== undefined; id = open.pop()) { const d = by.get(id); if (!d || seen.has(id)) continue; seen.add(id); open.push(...refs(d.type)); } return seen; };
     const was = reached(this.mine), without = this.out.filter(d => !this.drop.has(d.id)), still = reached(without), stays = (d: Definition) => still.has(d.id) || (this.m.has(d.id) && !was.has(d.id));
     // What nothing leads to any more needs nothing.
     const needed = new Set(without.filter(stays).flatMap(d => refs(d.type)));
-    for (let n = -1; n !== needed.size;) { n = needed.size; for (const d of this.out) if (this.drop.has(d.id) && needed.has(d.id)) for (const r of refs(d.type)) needed.add(r); }
+    // What is needed can need something itself, also through a definition without a name.
+    for (let n = -1; n !== needed.size;) { n = needed.size; for (const d of this.out) if (needed.has(d.id)) for (const r of refs(d.type)) needed.add(r); }
     // A definition has no name in the new file, and only one thing uses it.
     for (const id of this.nameless) if (without.filter(stays).flatMap(d => refs(d.type)).filter(r => r === id).length === 1) delete this.o.get(id)!.name;
+    if (this.other) this.unwrap();
     const all = this.out.filter(d => { if (!this.drop.has(d.id)) return true; if (needed.has(d.id)) this.kept.push(this.at(d.id)); return needed.has(d.id); }), now = reached(all);
     return structuredClone(all.filter(d => d.name || now.has(d.id) || (this.m.has(d.id) && !was.has(d.id))));
   }

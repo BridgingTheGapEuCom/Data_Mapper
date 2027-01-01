@@ -31,6 +31,11 @@ describe.each(FORMATS)('a file in %s', format => {
     expect(titles(m).filter(t => t === 'No other fields').length > 0).toBe(format !== 'xsd');
     expect(text).not.toMatch(/additionalProperties|unevaluatedProperties|xs:any/);
   });
+  test.each([['a length', { minLength: 2 }], ['a length and a pattern', { minLength: 2, pattern: '^a' }], ['a pattern', { pattern: '^a' }], ['a format', { format: 'email' }], ['a description', { description: 'Key' }]])('a rule for the names of all fields, %s: it is missing exactly if the file does not have it', async (_, rule) => {
+    const { i, facts } = await json({ properties: { m: { type: 'object', propertyNames: { ...T, ...rule }, additionalProperties: T } } }), m = notInFile(facts, i.doc, { format }), text = exportSchema({ format, doc: i.doc, namespace: '' }).result!;
+    expect(facts.facts.some(f => f.key === 'propertyNames')).toBe(true);
+    if (format !== 'xsd') expect(titles(m).includes('Names of fields')).toBe(!text.includes('propertyNames'));
+  });
   test('from OpenAPI: also what is about the whole file', async () => {
     const { i, facts } = await read('s.json', api()), m = notInFile(facts, i.doc, { format });
     expect(titles(m)).toContain('Multiple of 0.25');

@@ -164,6 +164,18 @@ describe('the structure', () => {
     const r = merge(await json(root({ a: obj({ q: { $ref: '#/$defs/P' } }) }, { $defs: { P: obj({ x: T }) } }), root({ a: T })));
     expect([r.definitions.map(d => d.name), r.stay]).toEqual([['Order'], []]);
   });
+  test('what stays brings everything that it needs, also through an object without a name', async () => {
+    const before = root({ a: { $ref: '#/$defs/P' } }, { $defs: { P: obj({ q: obj({ r: { $ref: '#/$defs/Q' } }) }), Q: obj({ s: T }) } }), c = await json(before, root({ a: T }), u => { u.field('P/q').description = 'Mine'; });
+    expect(merge(c).asks.map(a => [a.why, a.at])).toEqual([['gone', 'P']]);
+    const r = answered(c, 'mine');
+    expect(r.definitions.flatMap(d => d.name ?? []).sort()).toEqual(['Order', 'P', 'Q']);
+    expect(answered(c, 'next').definitions.map(d => d.name)).toEqual(['Order']);
+  });
+  test('a simple type without its limits needs no definition any more', async () => {
+    const limited = { ...T, maxLength: 5 }, c = await json(root({ a: limited, b: { type: 'array', items: limited } }), root({ a: T, b: { type: 'array', items: T } })), r = merge(c);
+    expect(r.definitions.length).toBe(c.next.conversion.result!.length);
+    expect(r.kept).toEqual([]);
+  });
   test('a default of null goes too', async () => {
     const c = await json(root({ a: { type: ['string', 'null'], default: null } }), root({ a: { type: ['string', 'null'] } }));
     expect('default' in new Udm({ ...c.u.doc, definitions: merge(c).definitions }).field('Order/a')).toBe(false);

@@ -1,6 +1,6 @@
 # Newer versions, and what another format leaves out
 
-**Phase F of the source-preserving work. Status: approved, with all recommendations.** F1 to F3 are complete, see sections [10](#10-what-f1-has), [11](#11-what-f2-has) and [12](#12-what-f3-has). F4 is not started. The numbers in section 3 come from a trial before anything was built.
+**Phase F of the source-preserving work. Status: approved, with all recommendations.** F1 to F4 are complete, see sections [10](#10-what-f1-has), [11](#11-what-f2-has), [12](#12-what-f3-has) and [13](#13-what-f4-has). The numbers in section 3 come from a trial before anything was built.
 
 The rules for a newer version are approved already, see [the table in PLAN_5_DESIGN.md](./PLAN_5_DESIGN.md#a-newer-version) and decision 6 there. This document says how to build them, and what is still open.
 
@@ -18,6 +18,7 @@ The rules for a newer version are approved already, see [the table in PLAN_5_DES
 10. [What F1 has](#10-what-f1-has)
 11. [What F2 has](#11-what-f2-has)
 12. [What F3 has](#12-what-f3-has)
+13. [What F4 has](#13-what-f4-has)
 
 ## 1. The problem
 
@@ -233,3 +234,48 @@ The report of **Export → Another format** has a last group, **Not in this file
 **Two facts are left out, because the new file does have them:** "no other fields" in an XSD, which never allows others, and the namespace, if the same one was given for the new XSD.
 
 The domain tests have all nine combinations of an original and a new file in JSON Schema, OpenAPI and XSD. The browser tests do the same, and also check a missing original, missing links, the keyboard and both themes.
+
+## 13. What F4 has
+
+Real versions of public schemas that were on this computer already. Nothing was downloaded. A step is one version and the next one that was found.
+
+| | JSON Schema | OpenAPI | XSD |
+| --- | ---: | ---: | ---: |
+| Different steps | 440 | 104 | 47 |
+| Could be imported, and were compared | 333 | 89 | 36 |
+| Without changes: exactly the new file, and no question | 333 | 89 | 36 |
+| Changes by hand, 1 or 10 at a time | 3,907 | 1,651 | 499 |
+| Lost without a question | 0 | 0 | 0 |
+| Changed files written into the new original | 1,248 | 316 | 97 |
+| The new original was valid for an independent validator | 1,168 | 280 | 97 |
+| Of these, invalid after the change | 0 | 0 | 0 |
+
+Some OpenAPI steps were tried twice, with other changes. The changes were random. Where a question came up, it was answered with "mine".
+
+- **The validators** are the official descriptions of JSON Schema and OpenAPI, and Java and `xmllint` for XSD.
+- **For 80 JSON Schemas and 36 OpenAPI files nothing can be said,** because the validator refuses the new original too. For the JSON Schemas, the validator got the draft if the file does not name a known one, and the `$id` of the file was left out.
+- **Not every change can be written.** The others were stopped with a conflict, as not possible, or with something to confirm. This is as in phases D and E.
+
+### What was found and corrected
+
+| Problem | Now |
+| --- | --- |
+| You keep a definition that the new file does not have. It needs another one, through an object without a name. The merge stopped with "This is a defect of the application" | What is needed stays too. Each field of the two schemas with this problem was changed in 6 ways, with both answers: 164 of 4,912 tries failed before, none now |
+| A simple type lost its limits in the new file. An empty definition without a name was left | The field has the simple type itself, as in the new file |
+| The group *Not in this file* said that a rule for the names of all fields is missing, but the new JSON Schema or OpenAPI file had it | It is said only if the file does not have it |
+
+The group was made for 524 real originals in all three formats. It took at most 23 ms.
+
+### Large files
+
+Measured outside the browser, with 20 changes:
+
+| File | Fields | Import | Merge |
+| --- | ---: | ---: | ---: |
+| OpenAPI, 3.0 MB | 6,641 | 0.4 s | 1.0 s |
+| OpenAPI, 0.5 MB | 3,509 | 0.2 s | 0.3 s |
+| OpenAPI, 0.5 MB | 1,618 | 0.2 s | 0.2 s |
+
+**The page waits during a merge,** also after each answer. For the largest file this is about a second.
+
+**Slowest is *Updated original* for a large YAML file with several changes.** With 6 changes in 0.4 MB, one check took 8 seconds, and less after each conflict was decided. With one change it took 0.7 seconds. This part is from phase D and was not changed.
