@@ -119,7 +119,7 @@ export type Choices = Record<string, { choice: Choice; for: string }>;
 export interface Ask {
   key: string; /** What it is about. It can be something that only the new reading has. */ id: string; at: string;
   /** Why it is asked. */ why: 'both' | 'used' | 'gone' | 'removed' | 'same' | 'rule';
-  text: string; mine: string; next: string; for: string; chosen?: Choice;
+  text: string; mine: string; next: string; /** What the old file said, if there is another one. */ before?: string; for: string; chosen?: Choice;
 }
 /** Something that was made by hand and that the original has too, and the ID that it has in the new reading. */
 export interface Twin { id: string; at: string }
@@ -155,7 +155,7 @@ class Merge {
     const [x, y, z] = [canon(b), canon(m), canon(n)];
     if (x === z || y === z) return 'mine';
     if (x === y) return 'next';
-    return this.ask({ key: `${id} ${what}`, id, why: 'both', text: label, mine: text(m), next: text(n) }, [b, m, n]) ?? 'mine';
+    return this.ask({ key: `${id} ${what}`, id, why: 'both', text: label, mine: text(m), next: text(n), ...this.other && (this.B.has(id) || this.b.has(id)) && { before: text(b) } }, [b, m, n]) ?? 'mine';
   }
 
   // ---- what has to come along with a type ----
@@ -205,7 +205,7 @@ class Merge {
     if (this.other && wb === wm && this.named(m, n)) { slot.type = structuredClone(n); return true; }
     if (om !== on || (ob !== undefined && ob !== on)) {
       const back = this.lacking(n).filter(d => this.b.has(d.id)), within = wb === wm && this.other && ob !== on && this.within(this.m, m).some(x => this.other!.changed.has(x) && !this.N.has(x)), why = wb !== wm || within ? 'both' : this.used.has(id) || this.within(this.m, m).some(x => this.used.has(x) && !this.N.has(x)) ? 'used' : back.length ? 'removed' : undefined, more = back.length ? `, and bring ${back.map(d => `"${d.name}"`).join(', ')} back` : '';
-      if (why && this.ask({ key: `${id} type`, id, why, text: 'Its type', mine: typeText(this.m, m), next: typeText(this.n, n) + more }, [wb, wm, wn]) !== 'next') return false;
+      if (why && this.ask({ key: `${id} type`, id, why, text: 'Its type', mine: typeText(this.m, m), next: typeText(this.n, n) + more, ...this.other && b && { before: typeText(this.b, b) } }, [wb, wm, wn]) !== 'next') return false;
       // The definitions without a name that the type has now are replaced by those of the new reading.
       for (const l of N.layers) if (l.holder && l.holder !== self?.n) { this.brought.add(l.holder.id); this.put(this.clone(l.holder)); }
       this.bring(N.end);

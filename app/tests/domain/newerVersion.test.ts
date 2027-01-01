@@ -101,6 +101,12 @@ describe.each(FORMATS)('%s', format => {
     expect(say(r.definitions)).toEqual({ id: { need: true }, title: { max: 60, say: 'Mine' } });
     expect(fieldsOf(r.definitions)[1].id).toBe(old);
   });
+  test('a question says what the old file said, and what is gone can be connected', async () => {
+    const c = await open(format, A, { id: { need: true }, name: { max: 60, say: 'Old words' } }, u => u.limit(`${nameOf(u)}/name`, 'maxLength', 80));
+    expect(merge(c).asks[0].before).toContain('50');
+    const g = await open(format, A, { id: { need: true } }, u => { at('name')(u).description = 'Mine'; }), r = merge(g);
+    expect([r.lost.map(t => t.id), r.difference.gone, r.asks[0].before]).toEqual([[at('name')(g.u).id], [], undefined]);
+  });
   test('an answer counts only for what was asked', async () => {
     const c = await open(format, A, { ...A, name: { max: 60, say: 'Old words' } }, u => u.limit(`${nameOf(u)}/name`, 'maxLength', 80)), [a] = merge(c).asks;
     expect(merge(c, {}, { [a.key]: { choice: 'mine', for: a.for } }).open).toBe(0);

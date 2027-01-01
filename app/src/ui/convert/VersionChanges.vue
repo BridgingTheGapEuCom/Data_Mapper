@@ -6,11 +6,12 @@ import type { Comparison, Thing } from '../../domain/convert/versions';
 import type { SchemaUser } from '../../domain/schemaUse';
 import Icon from '../Icon.vue';
 
-const { comparison, title, used, users, decided, fixed, connecting } = defineProps<{
+const { comparison, title, used, users, decided, fixed, connecting, lost = [] } = defineProps<{
   comparison: Comparison; title: string;
   /** How many mappings and integrations use an ID, and which ones. */ used: Map<string, SchemaUser[]>; users: (id: string) => SchemaUser[];
   /** What was decided, in words. */ decided: { id: string; was: string; now: string }[];
   /** Only to look at. */ fixed?: boolean;
+  /** Not in the new version, but changed by hand. Whether it stays is asked above. */ lost?: Thing[];
   /** The other side is the original that the schema was made from, and not something new. */ connecting?: boolean;
 }>();
 const emit = defineEmits<{ decide: [id: string, now: string | undefined]; user: [user: SchemaUser] }>();
@@ -20,14 +21,15 @@ const MANY = 200, FEW = 30, root = useTemplateRef('root'), asked = ref<string>()
 const gone = computed(() => comparison.gone.filter(t => !t.inside || used.has(t.id))), rest = computed(() => comparison.gone.length - gone.value.length);
 const groups = computed(() => [
   { key: 'unclear', title: 'Unclear', text: 'there are several with this name', list: comparison.unclear as Thing[], ask: true, more: 0 },
+  { key: 'lost', title: 'Not in the new file, but changed by you', text: 'decide above, or say what it is now', list: lost, ask: true, more: 0 },
   { key: 'gone', title: connecting ? 'Only in the schema' : fixed ? 'Only in the original' : 'Gone', text: connecting ? 'counts as added after the import' : fixed ? '' : 'not in the new version', list: gone.value as Thing[], ask: true, more: rest.value },
   { key: 'different', title: 'Different', text: connecting ? 'counts as changed after the import' : '', list: comparison.different as (Thing & { text?: string; moved?: boolean })[], ask: false, more: 0 },
   { key: 'added', title: connecting ? 'Only in the original' : fixed ? 'Only in the schema' : 'New', text: connecting ? 'counts as removed after the import' : '', list: comparison.added as Thing[], ask: false, more: 0 },
 ].filter(g => g.list.length || g.more));
 const summary = computed(() => [`${comparison.unchanged.toLocaleString('en')} unchanged`, ...groups.value.filter(g => g.list.length).map(g => `${g.list.length.toLocaleString('en')} ${g.title.toLowerCase()}`)].join(' · '));
-const options = computed(() => { const of = [...comparison.unclear, ...comparison.gone].find(t => t.id === asked.value), f = filter.value.trim().toLowerCase(); return of ? comparison.free.filter(t => t.kind === of.kind && t.at.toLowerCase().includes(f)) : []; });
+const options = computed(() => { const of = [...comparison.unclear, ...comparison.gone, ...lost].find(t => t.id === asked.value), f = filter.value.trim().toLowerCase(); return of ? comparison.free.filter(t => t.kind === of.kind && t.at.toLowerCase().includes(f)) : []; });
 const possible = (t: Thing) => comparison.free.some(x => x.kind === t.kind);
-const long = computed(() => { const of = [...comparison.unclear, ...comparison.gone].find(t => t.id === asked.value); return comparison.free.filter(t => t.kind === of?.kind).length > FEW; });
+const long = computed(() => { const of = [...comparison.unclear, ...comparison.gone, ...lost].find(t => t.id === asked.value); return comparison.free.filter(t => t.kind === of?.kind).length > FEW; });
 const focus = async (selector: string) => { await nextTick(); root.value?.querySelector<HTMLElement>(selector)?.focus(); };
 function ask(t: Thing) { asked.value = t.id; filter.value = ''; void focus('.ask input, .ask select'); }
 function stop() { const id = asked.value; asked.value = undefined; void focus(`[data-ask="${CSS.escape(id ?? '')}"]`); }
@@ -39,6 +41,7 @@ const usedText = (n: number) => `used by ${n}`;
   <section ref="root" class="changes" :aria-label="title">
     <h2>{{ title }}</h2>
     <p>{{ summary }}</p>
+    <slot />
     <details v-if="decided.length" open>
       <summary><Icon name="chevron" /><strong>Decided: {{ decided.length }}</strong><span v-if="!connecting" class="muted">keeps the ID that mappings use</span></summary>
       <ul><li v-for="d in decided" :key="d.id">{{ d.was }} <span class="muted">{{ word }}</span> {{ d.now }} <button class="bordered" :data-back="d.id" :aria-label="`Take back: ${d.was} ${word} ${d.now}`" @click="decide(d.id, undefined)">Take back</button></li></ul>

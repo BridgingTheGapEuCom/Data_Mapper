@@ -14,6 +14,7 @@ import { SchemaModel } from '../../domain/schema';
 import { consequences, schemaUsers, usedIn } from '../../domain/schemaUse';
 import Icon from '../Icon.vue';
 import { useSession, type Doc } from '../session';
+import ConversionQuestions from './ConversionQuestions.vue';
 import ConversionReport from './ConversionReport.vue';
 import { bytesOf, useOriginal } from './original';
 import { useWork } from './work';
@@ -50,7 +51,6 @@ function pick(key: string, value: string) { const { [key]: _, ...rest } = picked
 const used = computed(() => usedIn(session.project.value!, doc.path));
 const result = computed(() => { const s = schema.value, c = companion.value, a = answer.value; return s && c && older(c) && a?.before && a.next && a.import && !a.problem && !busy.value ? reconcile(s.doc, c, { before: a.before, next: a.next, import: a.import }, used.value, choices.value) : undefined; });
 function choose(a: Ask, choice: Choice) { choices.value = { ...choices.value, [a.key]: { choice, for: a.for } }; }
-const WHY: Record<Ask['why'], string> = { both: 'You changed it, and the new reading is different too', used: 'Mappings or integrations use it, and its structure would change', gone: '', removed: '', same: '', rule: '' };
 
 // ---- what is different ----
 const MANY = 200, TOPICS: [RegExp, string][] = [
@@ -135,16 +135,7 @@ async function apply() {
           <h2>{{ summary }}</h2>
           <p v-if="result.problem" class="wrong" role="alert">{{ result.problem }}.</p>
           <p>{{ count(result.ids.same, 'ID stays', 'IDs stay') }} as {{ result.ids.same === 1 ? 'it is' : 'they are' }}, {{ result.ids.added.toLocaleString('en') }} {{ result.ids.added === 1 ? 'is' : 'are' }} new, and {{ result.ids.gone.toLocaleString('en') }} {{ result.ids.gone === 1 ? 'goes' : 'go' }} away.</p>
-          <section v-if="result.asks.length" aria-label="To decide">
-            <h3>To decide: {{ result.asks.length.toLocaleString('en') }}</h3>
-            <fieldset v-for="(a, i) in result.asks" :key="a.key" class="ask">
-              <legend><strong>{{ a.at }}</strong>: {{ a.text }}</legend>
-              <p v-if="WHY[a.why]" class="muted">{{ WHY[a.why] }}.</p>
-              <label><input type="radio" :name="`ask-${doc.id}-${i}`" :checked="a.chosen === 'mine'" @change="choose(a, 'mine')" /> <span>{{ a.why === 'both' || a.why === 'used' ? `Keep what the schema says: ${a.mine}` : a.mine }}</span></label>
-              <label><input type="radio" :name="`ask-${doc.id}-${i}`" :checked="a.chosen === 'next'" @change="choose(a, 'next')" /> <span>{{ a.why === 'both' || a.why === 'used' ? `Take the new reading: ${a.next}` : a.next }}</span></label>
-              <ul v-if="used.has(a.id)" :aria-label="`What uses ${a.at}`"><li v-for="(u, k) in schemaUsers(session.project.value!, doc.path, a.id).slice(0, 10)" :key="k"><button class="link" @click="session.showUser(u)">{{ u.name }}</button> {{ u.text }}</li></ul>
-            </fieldset>
-          </section>
+          <ConversionQuestions :asks="result.asks" source="new reading" :used :users="id => schemaUsers(session.project.value!, doc.path, id)" @choose="choose" @user="session.showUser" />
           <section aria-label="Mappings and integrations">
             <h3>Mappings and integrations</h3>
             <p v-if="!others">Nothing uses this schema.</p>
@@ -183,9 +174,6 @@ async function apply() {
 .changes { padding: 8px var(--edge); }
 .changes section { margin: 8px 0; }
 .changes h3 { font-size: inherit; margin: 6px 0; }
-.ask { border: 1px solid var(--line); border-radius: var(--radius); padding: 6px 10px; margin: 6px 0; }
-.ask legend { padding: 0 4px; overflow-wrap: anywhere; }
-.ask label { display: flex; align-items: baseline; gap: 6px; padding: 4px 0; overflow-wrap: anywhere; }
 .warn, .warning { color: var(--warning); }
 .error { color: var(--error); }
 .sure { display: inline-flex; align-items: center; gap: 6px; min-height: var(--control-height); }

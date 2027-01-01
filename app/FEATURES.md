@@ -522,7 +522,19 @@ UDM keeps neither the order of elements nor namespaces, so almost every XSD need
 - The application never guesses that something was renamed.
 - "Used by" names the mappings and integrations. If they use something that is gone, this has to be confirmed.
 - Mappings are not changed. They stay on their version until you choose the new one in **About this mapping**.
-- "Sensitive" and your descriptions stay. A description in the new file replaces yours, and is listed.
+
+**Your own changes stay.** The application compares what the old file said, your schema, and the new file:
+
+| What changed | What happens |
+| --- | --- |
+| Only the new file | The new file is taken |
+| Only you | Your change stays, and is listed |
+| Both, in different ways | You are asked. *Import* waits for all answers |
+| You changed it, and the new file does not have it any more | You are asked whether it stays |
+| You removed a field, and the new file changed it | You are asked whether it comes back |
+
+- What stays is also a change of the new version, so **Updated original** can write it into the new file.
+- This needs the links to the original, and a new file in the same format. Without them, the page says that your changes are not kept. Only "sensitive" stays then, and descriptions and examples that the new file does not have.
 
 ## Problems, undo and saving
 

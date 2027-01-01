@@ -1,6 +1,6 @@
 # Newer versions, and what another format leaves out
 
-**Phase F of the source-preserving work. Status: approved, with all recommendations.** F1 is complete, see [section 10](#10-what-f1-has). F2 to F4 are not started. The numbers in section 3 come from a trial before anything was built.
+**Phase F of the source-preserving work. Status: approved, with all recommendations.** F1 and F2 are complete, see sections [10](#10-what-f1-has) and [11](#11-what-f2-has). F3 and F4 are not started. The numbers in section 3 come from a trial before anything was built.
 
 The rules for a newer version are approved already, see [the table in PLAN_5_DESIGN.md](./PLAN_5_DESIGN.md#a-newer-version) and decision 6 there. This document says how to build them, and what is still open.
 
@@ -16,6 +16,7 @@ The rules for a newer version are approved already, see [the table in PLAN_5_DES
 8. [To decide](#8-to-decide)
 9. [Not part of it](#9-not-part-of-it)
 10. [What F1 has](#10-what-f1-has)
+11. [What F2 has](#11-what-f2-has)
 
 ## 1. The problem
 
@@ -151,7 +152,7 @@ All recommendations are approved.
 
 ## 10. What F1 has
 
-The merge for a newer file is in `src/domain/convert/newerVersion.ts`. It uses the merge of *Read the original again* in `reread.ts`. **No page uses it yet**, so *Import a newer version* still works as before. No format has changed.
+The merge for a newer file is in `src/domain/convert/newerVersion.ts`. It uses the merge of *Read the original again* in `reread.ts`. *Import a newer version* uses it since F2. No format has changed.
 
 ### How it decides
 
@@ -187,3 +188,26 @@ There are more questions than in the first trial, because a field that you remov
 
 - OpenAPI has the tests, but no real files were tried. This is a part of F4.
 - Real changes can be at other places than the random ones, so the number of questions can be different.
+
+## 11. What F2 has
+
+**Import a newer version** now keeps what you changed by hand. No format has changed.
+
+| Part of the page | What it does |
+| --- | --- |
+| **To decide** | One question for each conflict, with what the old file said. Nothing is chosen beforehand, and *Import* waits for all answers |
+| **Your changes that stay** | They are also changes of the new version, so *Updated original* can write them into the new file |
+| **No changes any more** | The new version says the same as the new file |
+| **You added them, and the new file has them too** | They are connected |
+| **Still there, because something refers to them** | The new file does not have them |
+| **Not in the new file, but changed by you** | The same things are asked about above. **Is now…** connects one with a field of the new file, and its question goes away |
+| The sentence "Your changes are not kept" | For a schema without usable links, with the button **Connect with the original**, and for a file in another format |
+
+- **If the schema is changed in its own tab** while the page is open, everything is compared again. An answer does not count for a question that has changed.
+- **Take over** starts with what the last import took. Before, only the names were compared, so a definition that you had renamed was missed.
+- The page for *Read the original again* has the same questions in the same form.
+- **Undo** takes the new version away. As for every import, there is no *Redo* for a new file. The answers have to be given again.
+
+The browser tests do the whole way: change, save, newer file, answers with the keyboard, import, undo, save, open again, and export into the new file. They also check JSON Schema, OpenAPI and XSD, and accessibility in both themes.
+
+**A mistake in the browser tests was found and corrected.** A server from an earlier run was still there, so the browser tests from 31 December, 08:16 to F1 had tested an older build. Now they do not start if there is such a server. All of them were run again with the current build.

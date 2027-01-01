@@ -4,8 +4,10 @@
 // will be, and what is changed or lost on the way.
 import { computed, nextTick, onMounted, ref, shallowRef, useTemplateRef, watch } from 'vue';
 import { connectedSchema, importedSchema, nextVersion, pathName, usedIds, versionPath } from '../../domain/create';
-import { readCompanion, readingOf } from '../../domain/convert/companion';
+import { placesIn, readCompanion, readingOf } from '../../domain/convert/companion';
 import type { ImportAnswer } from '../../domain/convert/convert';
+import { newerVersion, type NewerVersion } from '../../domain/convert/newerVersion';
+import type { Ask, Choice, Choices } from '../../domain/convert/reread';
 import { isBlocked, toConfirm, type Conversion, type Note } from '../../domain/convert/report';
 import { checkFiles, type SourceFile } from '../../domain/convert/sources';
 import { offers, withInterfaces } from '../../domain/integrationEdit';
@@ -16,7 +18,9 @@ import { schemaUsers, usedIn, type SchemaUser } from '../../domain/schemaUse';
 import type { TreeNode } from '../../domain/tree';
 import { useSession, type Doc } from '../session';
 import TreePanel from '../tree/TreePanel.vue';
+import ConversionQuestions from './ConversionQuestions.vue';
 import ConversionReport from './ConversionReport.vue';
+import KeptChanges from './KeptChanges.vue';
 import VersionChanges from './VersionChanges.vue';
 import { bytesOf } from './original';
 import { useWork } from './work';
@@ -25,7 +29,7 @@ const { doc } = defineProps<{ doc: Doc }>();
 const session = useSession(), { platform } = session, first = useTemplateRef('first'), tree = useTemplateRef('tree');
 const files = shallowRef<SourceFile[]>([]), main = ref(''), chosen = shallowRef<string[]>(), filter = ref(''), seen = ref(false), wrong = ref(''), refused = ref('');
 /** The schema that gets a new version, or that is compared with its original. */
-const base = computed(() => doc.path ? session.project.value?.schemas.find(s => s.path === doc.path) : undefined), looking = doc.kind === 'compare', connecting = doc.kind === 'connect';
+const base = computed(() => doc.path ? session.project.value?.schemas.find(s => s.path === doc.path) : undefined), looking = doc.kind === 'compare', connecting = doc.kind === 'connect', newer = Boolean(doc.path) && !looking && !connecting;
 /** The files are the ones that the schema names, and nothing is chosen. */
 const given = computed(() => looking || (connecting && Boolean(base.value && originalsOf(base.value).length)));
 const kind = ref(''), picked = shallowRef<Record<string, number>>({}), same = shallowRef<Record<string, { id: string; at: string }>>({}), version = ref(base.value ? nextVersion(session.project.value!, base.value.doc) : '');
@@ -55,20 +59,21 @@ async function choose(folder: boolean, more = false) {
     files.value = [...before, ...read];
   } catch (e) { wrong.value = (e as Error).message; }
 }
-watch(main, m => { chosen.value = undefined; kind.value = ''; picked.value = {}; same.value = {}; name.value = fileName(m).replace(/(\.schema)?\.[^.]*$/, ''); });
-/** The links of the schema, if they can be used. */
-function known() { const [at] = linksOf(base.value!) ?? [], c = at === undefined ? undefined : readCompanion(session.project.value!.source.parse(at), base.value!.doc); return c && !('problem' in c) ? c : undefined; }
+watch(main, m => { chosen.value = undefined; kind.value = ''; picked.value = {}; same.value = {}; answers.value = {}; name.value = fileName(m).replace(/(\.schema)?\.[^.]*$/, ''); });
+/** The links of the schema, or why they cannot be used. */
+const linked = computed(() => { const s = base.value, [at] = s ? linksOf(s) ?? [] : []; return !s || at === undefined ? undefined : readCompanion(session.project.value!.source.parse(at), s.doc); });
+const known = () => linked.value && !('problem' in linked.value) ? linked.value : undefined;
 function run(wait = 0) {
   refused.value = '';
   if (!main.value) return void work.clear();
-  work.start(() => platform.convert.importSchema({ files: files.value, main: main.value, chosen: chosen.value, used: [...usedIds(session.project.value!)], version: kind.value || undefined, picked: picked.value, ...(looking || connecting) && base.value && readingOf(known(), base.value.doc) }), wait);
+  work.start(() => platform.convert.importSchema({ files: files.value, main: main.value, chosen: chosen.value, used: [...usedIds(session.project.value!), ...newer && known() ? Object.keys(placesIn(known()!)) : []], version: kind.value || undefined, picked: picked.value, ...(looking || connecting) && base.value && readingOf(known(), base.value.doc) }), wait);
 }
 watch([files, main, kind, picked], () => run());
 function pick(key: string, value: string) { const { [key]: _, ...rest } = picked.value; picked.value = value === '' ? rest : { ...rest, [key]: Number(value) }; }
 // Of a newer version, the definitions that the schema already has are taken over first. The original itself is compared with what was taken from it.
 watch(answer, a => {
   if (!a?.choices.length || chosen.value || !base.value) return;
-  const links = looking || connecting ? known() : undefined, took = links && new Set(links.import.chosen ?? a.choices.map(c => c.key)), names = new Set(base.value.doc.definitions.map(d => d.name)), first = a.choices.filter(c => took ? took.has(c.key) : names.has(c.label)).map(c => c.key);
+  const from = known(), took = from && (!newer || from.import.chosen) && new Set(from.import.chosen ?? a.choices.map(c => c.key)), names = new Set(base.value.doc.definitions.map(d => d.name)), first = a.choices.filter(c => took?.has(c.key) || ((newer || !took) && names.has(c.label))).map(c => c.key);
   if (first.length && first.length < a.choices.length) chosen.value = first;
 });
 watch(chosen, c => { if (c) run(200); });
@@ -84,9 +89,28 @@ const made = computed(() => { const definitions = answer.value?.conversion.resul
 const named = (m: SchemaModel, id: string) => { const key = m.own(id); return key && m.trail(key); };
 /** What was decided, as long as it still means the same thing. Taking over something else can give an ID to another field. */
 const still = computed(() => Object.fromEntries(Object.entries(same.value).filter(([, n]) => made.value && named(made.value, n.id) === n.at).map(([o, n]) => [o, n.id])));
+/** Why changes made by hand cannot be kept. */
+const without = computed(() => {
+  const s = base.value, c = linked.value, format = answer.value?.format;
+  if (!newer || !s || !format) return undefined;
+  if (!c) return { connect: true, text: 'This schema has no links to an original, so it is not known what was changed by hand' };
+  if ('problem' in c) return { connect: true, text: c.problem.replace(/\.$/, '') };
+  return s.doc.source?.format === format.id ? undefined : { connect: false, text: 'The new file has another format than the original of this schema, so the two cannot be brought together' };
+});
+const answers = shallowRef<Choices>({}), away = computed(() => session.active.value?.id !== doc.id);
+function decideOn(a: Ask, choice: Choice) { answers.value = { ...answers.value, [a.key]: { choice, for: a.for } }; }
+/** The new file with the changes made by hand. While another tab is open, the last one stays. */
+let last: NewerVersion | undefined;
+const merge = computed(() => {
+  const s = base.value, a = answer.value, c = known();
+  if (away.value && last) return last;
+  return last = newer && s && c && a?.conversion.result && !without.value ? newerVersion(s.doc, c, { definitions: a.conversion.result, links: a.links }, still.value, answers.value) : undefined;
+});
+/** From the IDs of the new file to the ones that they get. */
+const ids = computed(() => merge.value?.ids ?? comparison.value?.ids);
 const comparison = computed(() => {
   const now = base.value?.doc.definitions, next = answer.value?.conversion.result;
-  return !now || !next ? undefined : looking ? compareVersions(next, now) : compareVersions(now, next, still.value);
+  return merge.value ? merge.value.difference : !now || !next ? undefined : looking ? compareVersions(next, now) : compareVersions(now, next, still.value);
 });
 /** An original comes before the schema, so what is different is said from there. */
 const told = computed(() => {
@@ -106,9 +130,9 @@ const conversion = computed((): Conversion<unknown> | undefined => {
   const moved = c.different.filter(t => t.moved && used.value.has(t.id)).map((t): Note => ({ outcome: 'approximated', code: 'moved', text: 'It is in another place, so mappings that use it have to be corrected for the new version', significant: true, at: t.at, udm: { definition: '', element: t.id } }));
   return { ...a, notes: [...lost, ...moved, ...mapped] };
 });
-const at = (id: string) => looking ? id : comparison.value?.ids.get(id) ?? id;
+const at = (id: string) => looking ? id : ids.value?.get(id) ?? id;
 const decided = computed(() => {
-  const c = comparison.value, now = new Map(c && [...c.ids].map(([n, o]) => [o, n])), before = base.value && new SchemaModel(base.value.doc);
+  const c = comparison.value, now = new Map(c && [...ids.value!].map(([n, o]) => [o, n])), before = base.value && new SchemaModel(base.value.doc);
   return !before ? [] : Object.entries(still.value).filter(([o, n]) => now.get(o) === n).map(([o]) => ({ id: o, was: named(before, o) ?? o, now: same.value[o].at }));
 });
 function decide(id: string, now: string | undefined) { const { [id]: _, ...rest } = same.value; const at = now && made.value && named(made.value, now); same.value = now && at ? { ...rest, [id]: { id: now, at } } : rest; }
@@ -117,7 +141,7 @@ function decide(id: string, now: string | undefined) { const { [id]: _, ...rest 
 const examples = computed(() => (answer.value?.conversion.result ?? []).flatMap(d => allParts(d.type)).filter(e => e.examples?.length).length);
 
 // ---- the result, in the tree of the Schema Editor ----
-const model = computed(() => { const definitions = (looking ? undefined : comparison.value?.definitions) ?? answer.value?.conversion.result; return definitions && new SchemaModel({ id: 'preview', version: '', definitions }); });
+const model = computed(() => { const definitions = (looking ? undefined : merge.value?.definitions ?? comparison.value?.definitions) ?? answer.value?.conversion.result; return definitions && new SchemaModel({ id: 'preview', version: '', definitions }); });
 const roots = computed(() => model.value?.structure() ?? []), expanded = ref<string[]>([]), selected = ref<string>();
 watch(roots, r => { if (!expanded.value.some(k => r.some(n => n.key === k))) expanded.value = r.length === 1 ? [r[0].key] : []; selected.value = undefined; });
 const marks = computed(() => {
@@ -149,7 +173,7 @@ watch(comparison, () => { sure.value = false; });
 /** Why it cannot be imported yet. It is beside the button. */
 const reason = computed(() => {
   const a = answer.value, c = conversion.value;
-  return !a || !c || busy.value ? 'Not read yet' : isBlocked(c) ? `It cannot be ${connecting ? 'connected' : 'imported'}: see what is blocking` : connecting ? (apart.value && !sure.value ? 'Confirm what is not connected first' : '') : toConfirm(c, true).length && !seen.value ? 'Confirm the differences first' : '';
+  return !a || !c || busy.value ? 'Not read yet' : isBlocked(c) ? `It cannot be ${connecting ? 'connected' : 'imported'}: see what is blocking` : merge.value?.problem ? 'It cannot be imported' : merge.value?.open ? `Answer ${merge.value.open === 1 ? '1 question' : `${merge.value.open.toLocaleString('en')} questions`} first` : connecting ? (apart.value && !sure.value ? 'Confirm what is not connected first' : '') : toConfirm(c, true).length && !seen.value ? 'Confirm the differences first' : '';
 });
 async function submit() {
   const a = answer.value;
@@ -164,7 +188,7 @@ async function submit() {
     if (await session.applyFile(session.active.value!, c.edit)) { session.closeDoc(doc.id); await nextTick(); document.getElementById(`tab-${session.docs.active}`)?.focus(); }
     return;
   }
-  const c = importedSchema(session.project.value!, { name: name.value, file: path.value.trim(), format: a.format!.id, definitions: comparison.value?.definitions ?? a.conversion.result, originals, links, ids: comparison.value?.ids, newer: base.value && { path: doc.path, version: version.value } });
+  const c = importedSchema(session.project.value!, { name: name.value, file: path.value.trim(), format: a.format!.id, definitions: merge.value?.definitions ?? comparison.value?.definitions ?? a.conversion.result, originals, links, ids: ids.value, newer: base.value && { path: doc.path, version: version.value } });
   const to = into.value, all = 'refused' in c || !to || !operations.value.length ? c : withInterfaces(session.project.value!, c.edit, to.path, to.id ? { system: to.id } : { name: systemName.value }, operations.value);
   refused.value = 'refused' in all ? all.refused : '';
   if (!('refused' in all) && await session.create('schema', all.edit)) { session.closeDoc(doc.id); await nextTick(); document.getElementById(`tab-${session.docs.active}`)?.focus(); }
@@ -211,7 +235,18 @@ async function submit() {
         </div>
       </div>
       <div class="results">
-        <VersionChanges v-if="told && base" :comparison="told" :used :users :decided :fixed="looking" :connecting :title="looking || connecting ? `The original compared with ${base.doc.name ?? base.path} ${base.doc.version}` : `Compared with ${base.doc.name ?? base.path} ${base.doc.version}`" @decide="decide" @user="session.showUser" />
+        <VersionChanges v-if="told && base" :comparison="told" :used :users :decided :fixed="looking" :connecting :title="looking || connecting ? `The original compared with ${base.doc.name ?? base.path} ${base.doc.version}` : `Compared with ${base.doc.name ?? base.path} ${base.doc.version}`" @decide="decide" @user="session.showUser" :lost="merge?.lost">
+          <template v-if="without">
+            <p><span class="warn">{{ without.text }}. Your changes are not kept.</span> Only "sensitive" stays, and descriptions and examples that the new file does not have.</p>
+            <p v-if="without.connect">To keep your changes, connect the schema first, and then import the newer version again. <button class="bordered" @click="session.openDoc('connect', doc.path)">Connect with the original</button></p>
+          </template>
+          <template v-if="merge">
+            <p v-if="merge.problem" class="wrong" role="alert">{{ merge.problem }}.</p>
+            <ConversionQuestions :asks="merge.asks" source="new file" :used :users @choose="decideOn" @user="session.showUser" />
+            <p v-if="merge.open">Until everything is answered, the lists below and the result show those places as the schema has them now. This is not an answer.</p>
+            <KeptChanges :merge />
+          </template>
+        </VersionChanges>
         <p v-if="examples && !looking && !connecting" class="examples">{{ examples === 1 ? '1 field has examples. They are' : `${examples.toLocaleString('en')} fields have examples. They are` }} taken over into the schema. Examples can contain personal data, so look at them before the schema is shared.</p>
         <ConversionReport v-model:seen="seen" :conversion="conversion ?? answer.conversion" :fixed="looking" :known="connecting" :kept="!looking" :linked="n => Boolean(n.udm && model)" @go="go" @pick="pick" />
       </div>
@@ -238,6 +273,7 @@ async function submit() {
 </template>
 <style scoped>
 @import './convert.css';
+.warn { color: var(--warning); }
 .files { display: grid; gap: 6px; justify-items: start; padding: 8px var(--edge); border-bottom: 1px solid var(--line); max-height: 30%; overflow: auto; flex: none; }
 .files ul { list-style: none; }
 .choices { display: flex; flex-direction: column; gap: 6px; width: 260px; flex: none; padding: 8px 0 0 var(--edge); border-right: 1px solid var(--line); }
