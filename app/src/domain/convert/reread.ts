@@ -17,7 +17,7 @@ import { compareVersions, others, withIds, type Comparison } from './versions';
 // something, or where a mapping uses what would change its structure, the architect decides. There is no standard answer.
 
 export interface RereadRequest { doc: UdmDocument; companion: Companion; files: { path: string; bytes: Uint8Array }[]; /** All IDs of the project. */ used: string[]; /** What was chosen from the alternatives in a note, if it is not the same as before. */ picked?: Record<string, number> }
-interface Read { definitions: Definition[]; links: Record<string, string[]>; notes: Note[]; preserved: number }
+export interface Read { definitions: Definition[]; links: Record<string, string[]>; notes: Note[]; preserved: number }
 export interface RereadAnswer {
   /** Why it cannot be done at all. */ problem?: string;
   /** With the IDs that the schema had after the import. */ before?: Read;
@@ -122,8 +122,10 @@ export interface Ask {
   text: string; mine: string; next: string; for: string; chosen?: Choice;
 }
 /** Something that was made by hand and that the original has too, and the ID that it has in the new reading. */
-interface Twin { id: string; at: string }
-interface Merged { definitions: Definition[]; asks: Ask[]; /** From the IDs of the new reading to the ones of the schema. */ ids: Map<string, string>; twins: Twin[]; /** Something that should go is still needed. */ kept: string[] }
+export interface Twin { id: string; at: string }
+/** The new state is another file, and not another reading of the same one. */
+export interface OtherFile { /** What the architect has decided: from an ID of the schema to one of the new file. */ same: Record<string, string>; /** What was changed by hand since the import. */ changed: Set<string> }
+export interface Merged { definitions: Definition[]; asks: Ask[]; /** From the IDs of the new reading to the ones of the schema. */ ids: Map<string, string>; twins: Twin[]; /** Something that should go is still needed. */ kept: string[] }
 
 class Merge {
   readonly asks: Ask[] = [];
@@ -132,12 +134,13 @@ class Merge {
   private readonly b: All; private readonly m: All; private readonly n: All; private o: All;
   private readonly B: Things; private readonly M: Things; private readonly N: Things; private O: Things;
   private readonly drop = new Set<string>();
-  constructor(private readonly base: Definition[], private readonly mine: Definition[], private readonly next: Definition[], private readonly used: { has: (id: string) => boolean }, private readonly choices: Choices, asks: Ask[]) {
+  constructor(private readonly base: Definition[], private readonly mine: Definition[], private readonly next: Definition[], private readonly used: { has: (id: string) => boolean }, private readonly choices: Choices, asks: Ask[], private readonly other?: OtherFile) {
     this.asks.push(...asks);
     this.out = structuredClone(mine);
     [this.b, this.m, this.n, this.o] = [base, mine, next, this.out].map(byId);
     [this.B, this.M, this.N, this.O] = [base, mine, next, this.out].map(things);
   }
+  private get source() { return this.other ? 'The new file' : 'The new reading'; }
   private fresh() { this.o = byId(this.out); this.O = things(this.out); }
   /** Names of fields that the new reading alone knows are found there. */
   private at(id: string) { return placeIn({ definitions: this.mine }, id) ?? placeIn({ definitions: this.next }, id) ?? id; }
@@ -181,7 +184,7 @@ class Merge {
   /** Something new. If it needs what the architect has removed, this is asked first. */
   private mayAdd(id: string, type: Type, what: string): boolean {
     const back = this.lacking(type).filter(d => this.b.has(d.id));
-    return !back.length || this.ask({ key: `${id} needs`, id, why: 'removed', text: `The new reading has ${what}. It needs ${back.map(d => `"${d.name}"`).join(', ')}, which you removed`, mine: 'Leave it out', next: `Take it over, and bring ${back.map(d => `"${d.name}"`).join(', ')} back` }, back.map(d => d.id)) === 'next';
+    return !back.length || this.ask({ key: `${id} needs`, id, why: 'removed', text: `${this.source} has ${what}. It needs ${back.map(d => `"${d.name}"`).join(', ')}, which you removed`, mine: 'Leave it out', next: `Take it over, and bring ${back.map(d => `"${d.name}"`).join(', ')} back` }, back.map(d => d.id)) === 'next';
   }
 
   /** The fields of the objects without a name that a type has. They go away with it. */
@@ -198,8 +201,10 @@ class Merge {
   private type(id: string, b: Type | undefined, m: Type, n: Type, slot: { type?: Type }, self?: { b?: Definition; m: Definition; n: Definition; o: Definition }): boolean {
     const [B, M, N] = [b && shapeOf(this.b, b, self?.b), shapeOf(this.m, m, self?.m), shapeOf(this.n, n, self?.n)], [wb, wm, wn] = [B && whole(this.b, B), whole(this.m, M), whole(this.n, N)], [ob, om, on] = [B && outline(this.b, B), outline(this.m, M), outline(this.n, N)];
     if (wb === wn || wm === wn) return false;
+    // Something that had no name has one in the new file. It is still the same.
+    if (this.other && wb === wm && this.named(m, n)) { slot.type = structuredClone(n); return true; }
     if (om !== on || (ob !== undefined && ob !== on)) {
-      const back = this.lacking(n).filter(d => this.b.has(d.id)), why = wb !== wm ? 'both' : this.used.has(id) || this.within(this.m, m).some(x => this.used.has(x) && !this.N.has(x)) ? 'used' : back.length ? 'removed' : undefined, more = back.length ? `, and bring ${back.map(d => `"${d.name}"`).join(', ')} back` : '';
+      const back = this.lacking(n).filter(d => this.b.has(d.id)), within = wb === wm && this.other && ob !== on && this.within(this.m, m).some(x => this.other!.changed.has(x) && !this.N.has(x)), why = wb !== wm || within ? 'both' : this.used.has(id) || this.within(this.m, m).some(x => this.used.has(x) && !this.N.has(x)) ? 'used' : back.length ? 'removed' : undefined, more = back.length ? `, and bring ${back.map(d => `"${d.name}"`).join(', ')} back` : '';
       if (why && this.ask({ key: `${id} type`, id, why, text: 'Its type', mine: typeText(this.m, m), next: typeText(this.n, n) + more }, [wb, wm, wn]) !== 'next') return false;
       // The definitions without a name that the type has now are replaced by those of the new reading.
       for (const l of N.layers) if (l.holder && l.holder !== self?.n) { this.brought.add(l.holder.id); this.put(this.clone(l.holder)); }
@@ -249,7 +254,7 @@ class Merge {
     const facts: [keyof Element, string, (v: unknown) => string][] = [['name', 'Its name', said], ['role', 'What it is', said], ['required', 'If it has to be there', v => v ? 'required' : 'optional'], ['nullable', 'Null', v => v ? 'can be null' : 'cannot be null'], ['default', 'Its default', v => v === undefined ? 'none' : said(v)], ['description', 'Its description', v => v === undefined ? 'none' : said(v)],
       ['examples', 'Its examples', v => v === undefined ? 'none' : `${(v as unknown[]).length} ${(v as unknown[]).length === 1 ? 'example' : 'examples'}`], ['deprecated', 'Deprecated', v => v ? 'deprecated' : 'not deprecated'], ['access', 'Only for requests or for responses', v => v === undefined ? 'for both' : v === 'writeOnly' ? 'only for requests' : 'only for responses']];
     for (const [k, label, text] of facts) {
-      if ((b?.[k] ?? m[k] ?? n[k]) === undefined || (k === 'required' && this.ruled.has(id)) || this.fact(id, k, before(k), m[k], n[k], text, label) !== 'next') continue;
+      if ([b, m, n].every(x => x?.[k] === undefined) || (k === 'required' && this.ruled.has(id)) || this.fact(id, k, before(k), m[k], n[k], text, label) !== 'next') continue;
       if (n[k] === undefined) delete o[k]; else Object.assign(o, { [k]: structuredClone(n[k]) });
     }
     if (n.type && m.type) this.type(id, b?.type, m.type, n.type, o);
@@ -259,12 +264,42 @@ class Merge {
     const i = order.indexOf(order.find(y => y.id === x.id)!), has = (y: T) => list.findIndex(z => z.id === y.id), prior = order.slice(0, i).findLast(y => has(y) >= 0), after = order.slice(i + 1).find(y => has(y) >= 0);
     list.splice(prior ? has(prior) + 1 : after ? has(after) : list.length, 0, structuredClone(x));
   }
+  /** The definition behind a type is the same in both files, and only its name is new. */
+  private named(m: Type, n: Type): boolean {
+    const d = 'ref' in n ? this.n.get(n.ref.definition) : undefined;
+    return Boolean(d?.name && 'ref' in m && m.ref.definition === d.id && !this.m.get(d.id)?.name);
+  }
+  /**
+   * Fields that the architect has connected although they are in another object now. They go there with what was changed
+   * by hand. Then only what the new file says is compared, as for all others.
+   */
+  private move(late = false) {
+    for (const [id, { owner, kind }] of this.N) {
+      const from = this.M.get(id), to = this.o.get(owner.id);
+      if (!from || !this.B.has(id) || from.owner.id === owner.id || from.kind !== kind || (kind !== 'field' && kind !== 'option') || this.moved.has(id) || !to) continue;
+      const list = (d: Definition | undefined): Thing[] => !d ? [] : 'object' in d.type ? d.type.object.elements : 'union' in d.type ? d.type.union.options : [], put = (d: Definition, all: Thing[]) => { if ('object' in d.type) d.type.object.elements = all as Element[]; else if ('union' in d.type) d.type.union.options = all as typeof d.type.union.options; };
+      const old = this.o.get(from.owner.id), there = list(to), i = there.findIndex(y => y.id === id);
+      this.moved.add(id);
+      if (old) put(old, list(old).filter(y => y.id !== id));
+      if (i >= 0) there[i] = structuredClone(from.x); else this.insert(there, from.x, list(owner));
+      if (late || !this.m.has(owner.id)) this.late.push(id);
+    }
+    this.fresh();
+  }
+  private readonly moved = new Set<string>();
+  private readonly late: string[] = [];
+  /** What the new file says about a field is not what the old one said. */
+  private differs(id: string): boolean {
+    const [b, n] = [this.B, this.N].map(all => all.get(id)!.x), plain = ({ type: _, ...x }: Thing) => canon(x);
+    return plain(b) !== plain(n) || (b.type !== undefined && n.type !== undefined && whole(this.b, shapeOf(this.b, b.type)) !== whole(this.n, shapeOf(this.n, n.type)));
+  }
   private members(d: Definition) {
     const o = this.o.get(d.id)!, kind = kindOf(d.type);
     if (!kind || kindOf(o.type) !== kind) return;
     const list = (x: Definition | undefined): Thing[] => !x ? [] : 'object' in x.type ? x.type.object.elements : 'union' in x.type ? x.type.union.options : [];
     for (const x of list(d)) {
       if (this.M.has(x.id)) this.thing(x.id);
+      else if (this.other && this.B.has(x.id) && this.differs(x.id) && this.ask({ key: `${x.id} back`, id: x.id, why: 'removed', text: 'You removed it, and it is different in the new file', mine: 'It stays removed', next: 'Take it from the new file' }, [this.B.get(x.id)!.x, x]) === 'next') { this.insert(list(o), x, list(d)); this.bring(x.type!); }
       else if (!this.B.has(x.id) && this.mayAdd(x.id, x.type!, kind === 'union' ? `the kind "${x.name}"` : `the field "${x.name}"`)) { this.insert(list(o), x, list(d)); this.bring(x.type!); }
     }
     for (const x of list(this.b.get(d.id))) if (!this.N.has(x.id) && this.M.has(x.id) && this.gone(x.id)) this.drop.add(x.id);
@@ -275,13 +310,25 @@ class Merge {
     if (!e && before && now?.id === before.id && this.gone(now.id)) delete o.type.object.entries;
   }
   /** Asked also if nobody uses it. A reading that got better should not lose anything. */
-  private gone(id: string) { return this.ask({ key: `${id} gone`, id, why: 'gone', text: 'The new reading does not have it', mine: 'Keep it. It then counts as added by you', next: 'Remove it' }, 0) === 'next'; }
+  private gone(id: string) {
+    if (this.other && !this.touched(id)) return true;
+    return this.ask({ key: `${id} gone`, id, why: 'gone', text: `${this.source} does not have it${this.other ? ', and you changed it' : ''}`, mine: 'Keep it. It then counts as added by you', next: 'Remove it' }, 0) === 'next';
+  }
+  /** It was changed by hand, or something in it that has no other place was. */
+  private touched(id: string): boolean {
+    const { changed } = this.other!, d = this.m.get(id), t = this.M.get(id)?.x.type, all = [id, ...t ? this.within(this.m, t) : [], ...d ? this.within(this.m, d.type) : []];
+    return all.some(x => changed.has(x) && !this.N.has(x));
+  }
   private definition(d: Definition) {
     const [b, m, o] = [this.b, this.m, this.o].map(all => all.get(d.id));
     if (!m || !o) return;
     if (d.name && m.name && this.fact(d.id, 'name', b ? b.name : '\0', m.name, d.name, said, 'Its name') === 'next') o.name = d.name;
+    else if (this.other && d.name && !b?.name && !m.name) o.name = d.name;
+    if (this.other && !d.name && b?.name && m.name === b.name) this.nameless.push(d.id);
     if (!this.type(d.id, b?.type, m.type, d.type, o, { b, m, n: d, o })) this.members(d);
   }
+
+  private readonly nameless: string[] = [];
 
   // ---- the rules between fields ----
   /**
@@ -313,7 +360,7 @@ class Merge {
     if (without.length) {
       const left = leftOf(list, there) ?? [];
       // A rule about something that is gone. If it is a rule of now, the field has just been removed by an answer.
-      if (from === 'next' && this.ask({ key: `${id} part`, id, why: 'rule', text: `The new reading has a rule about ${without.map(x => `"${this.name(x)}"`).join(', ')}, which this schema does not have: ${text(list)}`, mine: 'Leave the rules as they are', next: left.length ? `Take what is left of it: ${text(left)}` : 'Take it out completely, because nothing is left of it' }, [...ns.keys(), 0, ...without]) !== 'next') { list = leftOf(of(o), there) ?? []; from = 'mine'; } else list = left;
+      if (from === 'next' && this.ask({ key: `${id} part`, id, why: 'rule', text: `${this.source} has a rule about ${without.map(x => `"${this.name(x)}"`).join(', ')}, which this schema does not have: ${text(list)}`, mine: 'Leave the rules as they are', next: left.length ? `Take what is left of it: ${text(left)}` : 'Take it out completely, because nothing is left of it' }, [...ns.keys(), 0, ...without]) !== 'next') { list = leftOf(of(o), there) ?? []; from = 'mine'; } else list = left;
     }
     const say = (e: Element, required: boolean) => { const x = this.O.get(e.id)?.x; if (x) x.required = required; };
     if (from === 'next') for (const e of own) say(e, e.required);
@@ -327,7 +374,9 @@ class Merge {
     // New definitions come first, because fields can refer to them.
     for (const d of this.next) if (d.name && !this.b.has(d.id) && !this.o.has(d.id) && this.mayAdd(d.id, d.type, `the definition "${d.name}"`)) { this.insert(this.out, d, this.next.filter(x => x.name)); this.o.set(d.id, this.out.find(x => x.id === d.id)!); this.bring(d.type); }
     this.fresh();
+    if (this.other) this.move();
     for (const d of this.next) if (this.m.has(d.id) && (d.name || kindOf(d.type))) this.definition(d);
+    if (this.other) { this.fresh(); this.move(true); for (const id of this.late) this.thing(id); }
     for (const d of this.base) if (d.name && !this.n.has(d.id) && this.m.has(d.id) && this.gone(d.id)) this.drop.add(d.id);
     for (const d of this.out) { if ('object' in d.type) d.type.object.elements = d.type.object.elements.filter(e => !this.drop.has(e.id)); if ('union' in d.type) d.type.union.options = d.type.union.options.filter(e => !this.drop.has(e.id)); }
     this.fresh();
@@ -337,7 +386,12 @@ class Merge {
   /** Without what nothing leads to any more. What nothing led to before stays. */
   private tidy() {
     const reached = (all: Definition[]) => { const by = byId(all), seen = new Set<string>(), open = all.filter(d => d.name).map(d => d.id); for (let id = open.pop(); id !== undefined; id = open.pop()) { const d = by.get(id); if (!d || seen.has(id)) continue; seen.add(id); open.push(...refs(d.type)); } return seen; };
-    const was = reached(this.mine), without = this.out.filter(d => !this.drop.has(d.id)), needed = new Set(without.flatMap(d => refs(d.type)));
+    const was = reached(this.mine), without = this.out.filter(d => !this.drop.has(d.id)), still = reached(without), stays = (d: Definition) => still.has(d.id) || (this.m.has(d.id) && !was.has(d.id));
+    // What nothing leads to any more needs nothing.
+    const needed = new Set(without.filter(stays).flatMap(d => refs(d.type)));
+    for (let n = -1; n !== needed.size;) { n = needed.size; for (const d of this.out) if (this.drop.has(d.id) && needed.has(d.id)) for (const r of refs(d.type)) needed.add(r); }
+    // A definition has no name in the new file, and only one thing uses it.
+    for (const id of this.nameless) if (without.filter(stays).flatMap(d => refs(d.type)).filter(r => r === id).length === 1) delete this.o.get(id)!.name;
     const all = this.out.filter(d => { if (!this.drop.has(d.id)) return true; if (needed.has(d.id)) this.kept.push(this.at(d.id)); return needed.has(d.id); }), now = reached(all);
     return structuredClone(all.filter(d => d.name || now.has(d.id) || (this.m.has(d.id) && !was.has(d.id))));
   }
@@ -352,31 +406,33 @@ function ruleKey(c: Composition): string {
 const names = (c: Composition): string[] => 'cases' in c ? [c.by, ...c.only ?? [], ...c.cases.flatMap(x => [...x.elements ?? [], ...x.required ?? [], ...Object.entries(x.options ?? {}).flat()])] : c.options.flat();
 
 /** What belongs to what. Only the same name at the same place counts, and both have to come from the same place of the original. */
-function merged(doc: UdmDocument, before: Read, next: Read, used: { has: (id: string) => boolean }, choices: Choices): Merged {
+export function merged(doc: UdmDocument, before: Pick<Read, 'definitions' | 'links'>, next: Pick<Read, 'definitions' | 'links'>, used: { has: (id: string) => boolean }, choices: Choices, other?: OtherFile): Merged {
   const mine = doc.definitions, there = new Set(idsOf(mine)), was = idsOf(before.definitions), same = (ids: Iterable<string>) => Object.fromEntries([...ids].map(x => [x, x]));
   // An ID that is still there is the same thing, whatever it is called now.
   const back = new Map([...compareVersions(before.definitions, mine, same(was.filter(x => there.has(x)))).ids].map(([now, old]) => [old, now]));
   const now = (x: string) => back.get(x) ?? (there.has(x) ? `was ${x}` : x), base = withIds(before.definitions, now);
-  const found = compareVersions(before.definitions, next.definitions).ids, owner = new Map(next.definitions.flatMap(d => allParts(d.type).map(e => [e.id, d.id] as const)));
-  for (const [n, b] of found) { const [x, y] = [next.links[n] ?? [], before.links[b] ?? []]; if ((x.length || y.length) && !x.some(p => y.includes(p))) found.delete(n); }
-  for (const n of found.keys()) if (owner.has(n) && !found.has(owner.get(n)!)) found.delete(n);
+  const found = compareVersions(before.definitions, next.definitions, other?.same).ids, owner = new Map(next.definitions.flatMap(d => allParts(d.type).map(e => [e.id, d.id] as const)));
+  // Places in two files say nothing about each other.
+  if (!other) for (const [n, b] of found) { const [x, y] = [next.links[n] ?? [], before.links[b] ?? []]; if ((x.length || y.length) && !x.some(p => y.includes(p))) found.delete(n); }
+  if (!other) for (const n of found.keys()) if (owner.has(n) && !found.has(owner.get(n)!)) found.delete(n);
   const ids = new Map([...found].map(([n, b]) => [n, now(b)])), own = (x: string) => ids.get(x) ?? x;
   // What the architect has made by hand, and what the original has too: the same name in the same object. A definition
   // can have the same name and be something else, so this is asked.
+  const byHand = Object.fromEntries(Object.entries(other?.same ?? {}).filter(([o]) => !was.includes(o)).map(([o, n]) => [n, o]));
   const asks: Ask[] = [], twins: Twin[] = [], apart = new Set<string>(), known = new Set(idsOf(base));
   for (;;) {
-    const news = withIds(next.definitions, own).map(d => apart.has(d.id) ? { ...d, name: `\0${d.name}` } : d), more = [...compareVersions(news, mine, same(idsOf(news).filter(x => there.has(x)))).ids].filter(([m, n]) => m !== n && !known.has(m) && !known.has(n));
-    const open = more.filter(([m]) => mine.some(d => d.id === m && d.name) && !asks.some(a => a.key === `${m} same`));
+    const news = withIds(next.definitions, own).map(d => apart.has(d.id) ? { ...d, name: `\0${d.name}` } : d), more = [...compareVersions(news, mine, { ...same(idsOf(news).filter(x => there.has(x))), ...byHand }).ids].filter(([m, n]) => m !== n && !known.has(m) && !known.has(n));
+    const open = more.filter(([m, n]) => byHand[n] !== m && mine.some(d => d.id === m && d.name) && !asks.some(a => a.key === `${m} same`));
     for (const [m, n] of open) {
       const d = mine.find(d => d.id === m)!, mark = canon([m, n]), c = choices[`${m} same`], chosen = c?.for === mark ? c.choice : undefined;
-      asks.push({ key: `${m} same`, id: m, at: d.name!, why: 'same', text: 'You made it by hand, and the new reading has a definition with this name', mine: 'They are not the same. Both stay', next: 'They are the same. Yours stays, and is connected with the original', for: mark, chosen });
+      asks.push({ key: `${m} same`, id: m, at: d.name!, why: 'same', text: `You made it by hand, and the new ${other ? 'file' : 'reading'} has a definition with this name`, mine: 'They are not the same. Both stay', next: 'They are the same. Yours stays, and is connected with the original', for: mark, chosen });
       if (chosen !== 'next') apart.add(n);
     }
     if (open.some(([, n]) => apart.has(n))) continue;
     for (const [m, n] of more) { for (const [k, v] of ids) if (v === n) ids.set(k, m); if (!ids.has(n)) ids.set(n, m); twins.push({ id: m, at: '' }); }
     break;
   }
-  const merge = new Merge(base, mine, withIds(next.definitions, own), used, choices, asks), definitions = merge.run();
+  const merge = new Merge(base, mine, withIds(next.definitions, own), used, choices, asks, other), definitions = merge.run();
   return { definitions, asks: merge.asks, ids, twins: twins.filter(t => !mine.some(d => d.id === t.id && !d.name)).map(t => ({ ...t, at: placeIn(doc, t.id) ?? t.id })), kept: merge.kept };
 }
 
@@ -422,7 +478,7 @@ export function reconcile(doc: UdmDocument, companion: Companion, { before, next
   };
 }
 /** Every reference leads somewhere, every rule is about fields of its object, and every ID is there once. This does not know how the result was made. */
-function sound(was: Definition[], now: Definition[]): string | undefined {
+export function sound(was: Definition[], now: Definition[]): string | undefined {
   const wrong = (all: Definition[]) => {
     const ids = idsOf(all), seen = new Set<string>(), there = new Set(all.map(d => d.id)), options = new Set(all.flatMap(d => 'union' in d.type ? d.type.union.options.map(o => o.id) : []));
     return new Set([...ids.filter(x => seen.has(x) || !seen.add(x)).map(x => `"${x}" is there twice`), ...all.flatMap(d => [...refs(d.type).filter(r => !there.has(r)).map(r => `"${r}" is missing`), ...'object' in d.type ? (d.type.object.composition ?? []).flatMap(names).filter(x => !options.has(x) && !(d.type as { object: { elements: Element[] } }).object.elements.some(e => e.id === x)).map(x => `a rule names "${x}"`) : []])]);

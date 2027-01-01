@@ -100,11 +100,17 @@ export function readCompanion(value: unknown, doc: UdmDocument): Companion | { p
   return c.decisions && c.changes ? c : { ...c, decisions: c.decisions ?? [], changes: c.changes ?? [] };
 }
 
-/** What the import gave, as it was. Texts that are only a checksum are taken from the schema, if they are the same. */
-export function importedState(c: Companion, now: Map<string, Element>, definitions: Definition[] = []): Definition[] {
+/** Long texts and examples of definitions, by the checksum that a file with links has of them. */
+export function wordsOf(all: Definition[]): Map<string, unknown> {
+  const out = new Map<string, unknown>(), put = (d: unknown) => { if (typeof d === 'string' && d.length > LONG) out.set(checksum(d), d); };
+  for (const d of all) { put(d.description); for (const e of allParts(d.type)) { put(e.description); if (e.examples) out.set(checksum(JSON.stringify(e.examples)), e.examples); } }
+  return out;
+}
+/** What the import gave, as it was. Texts that are only a checksum are taken from the schema, if they are the same, or from "known". */
+export function importedState(c: Companion, now: Map<string, Element>, definitions: Definition[] = [], known?: Map<string, unknown>): Definition[] {
   const own = new Map(definitions.map(d => [d.id, d.description]));
-  const description = (id: string, d: Words): string => { if (typeof d === 'string') return d; const x = now.get(id)?.description ?? own.get(id); return typeof x === 'string' && x.length > LONG && checksum(x) === d.sha256 ? x : UNKNOWN; };
-  const examples = (id: string, e: unknown[] | { sha256: string }): unknown[] => { if (Array.isArray(e)) return e; const x = now.get(id)?.examples; return x && checksum(JSON.stringify(x)) === e.sha256 ? x : [UNKNOWN]; };
+  const description = (id: string, d: Words): string => { if (typeof d === 'string') return d; const x = now.get(id)?.description ?? own.get(id); return typeof x === 'string' && x.length > LONG && checksum(x) === d.sha256 ? x : known?.get(d.sha256) as string | undefined ?? UNKNOWN; };
+  const examples = (id: string, e: unknown[] | { sha256: string }): unknown[] => { if (Array.isArray(e)) return e; const x = now.get(id)?.examples; return x && checksum(JSON.stringify(x)) === e.sha256 ? x : known?.get(e.sha256) as unknown[] | undefined ?? [UNKNOWN]; };
   const part = ({ id, was: { description: d, ...e } }: WasPart) => ({ ...e, id, ...d !== undefined && { description: description(id, d) } });
   return Object.entries(c.imported).map(([id, { was: { type, composition, description: words, ...rest }, fields = {}, entries }]) => ({
     id, ...rest, ...words !== undefined && { description: description(id, words) },
